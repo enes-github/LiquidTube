@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -133,6 +134,7 @@ import com.enes.liquidtube.ui.components.OverlayController
 import com.enes.liquidtube.ui.components.OverlayHost
 import com.enes.liquidtube.ui.components.bounceClick
 import com.enes.liquidtube.ui.components.isLandscape
+import com.enes.liquidtube.ui.components.isTablet
 import com.enes.liquidtube.ui.glass.GlassBackdrop
 import com.enes.liquidtube.ui.glass.glassSource
 import com.enes.liquidtube.ui.glass.liquidGlass
@@ -181,6 +183,10 @@ private val RailWidth = 68.dp       // landscape: vertical tab rail / search but
 private val RailItem = 58.dp        // one tab in the rail
 private val RailMargin = 14.dp
 private val LandMiniHeight = 58.dp
+
+// Tablets in portrait: the mini-player + tab bar would otherwise stretch the whole width and
+// look stranded. Cap them to this and let the parent center them, like a phone-sized island.
+private val TabletChromeWidth = 540.dp
 
 private val PushEasing = CubicBezierEasing(0.2f, 0.9f, 0.1f, 1f)
 private val TabSpring = spring<Float>(dampingRatio = 0.94f, stiffness = 340f)
@@ -573,9 +579,13 @@ private fun BottomChrome(
     miniModifier: Modifier,
     miniArtModifier: Modifier,
 ) {
+    val tablet = isTablet()
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         BoxWithConstraints(
             Modifier
+                // widthIn must come before fillMaxWidth, or fillMaxWidth pins the width to the
+                // full screen first and the cap never takes effect.
+                .then(if (tablet) Modifier.widthIn(max = TabletChromeWidth) else Modifier)
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(start = ChromeMargin, end = ChromeMargin, bottom = 6.dp),

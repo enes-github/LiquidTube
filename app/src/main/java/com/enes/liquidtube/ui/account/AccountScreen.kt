@@ -117,9 +117,191 @@ fun AccountScreen(onBack: () -> Unit, onSignIn: () -> Unit) {
             }
         }
 
-        Spacer(Modifier.height(36.dp))
+        SettingsCategory(tr("PLAYBACK", "OYNATMA"))
+        SettingsGroup(tr("AUDIO QUALITY", "SES KALİTESİ")) {
+            val premiumOn by connection.settings.premiumAudio.collectAsStateWithLifecycle()
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(tr("Premium Audio (256kbps)", "Premium Ses (256kbps)"), style = AppTheme.type.body, color = c.label)
+                    Text(
+                        tr("Uses your YouTube Music Premium streams. Falls back to standard quality (~150kbps) whenever YouTube blocks them.", "YouTube Music Premium yayınlarınızı kullanır. YouTube engellediğinde standart kaliteye (~150kbps) döner."),
+                        style = AppTheme.type.footnote, color = c.secondaryLabel,
+                    )
+                }
+                Switch(
+                    checked = premiumOn,
+                    onCheckedChange = connection.settings::setPremiumAudio,
+                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
+                )
+            }
+            if (premiumOn) {
+                val pending by connection.upgrader.pending.collectAsStateWithLifecycle()
+                val upgrading by connection.upgrader.running.collectAsStateWithLifecycle()
+                val upgraded = connection.quality.premiumIds.collectAsStateWithLifecycle().value.size
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Text(tr("Upgrade Saved Songs", "Kayıtlı Şarkıları Yükselt"), style = AppTheme.type.body, color = c.label)
+                    Text(
+                        when {
+                            upgrading -> tr("Upgrading to 256kbps\u2026 $pending left", "256kbps'e yükseltiliyor… $pending kaldı")
+                            pending > 0 -> tr("$pending saved songs will be upgraded to 256kbps on Wi-Fi. $upgraded already are.", "$pending kayıtlı şarkı Wi-Fi'da 256kbps'e yükseltilecek. $upgraded tanesi zaten yükseltildi.")
+                            else -> tr("All saved songs are 256kbps ($upgraded).", "Tüm kayıtlı şarkılar 256kbps ($upgraded).")
+                        },
+                        style = AppTheme.type.footnote, color = c.secondaryLabel,
+                    )
+                }
+            }
+        }
         Text(
-            tr("PLAYBACK", "OYNATMA"),
+            if (loggedIn) tr("Premium Audio needs a signed-in YouTube Music Premium account.", "Premium Ses için YouTube Music Premium hesabıyla giriş yapılmalı.")
+            else tr("Sign in to use Premium Audio.", "Premium Ses için giriş yapın."),
+            style = AppTheme.type.footnote,
+            color = c.secondaryLabel,
+            modifier = Modifier.padding(horizontal = Gutter + 16.dp, vertical = 8.dp),
+        )
+
+        SettingsGroup(tr("SOUND", "SES")) {
+            val eq by connection.settings.eqPreset.collectAsStateWithLifecycle()
+            val soundCheck by connection.settings.soundCheck.collectAsStateWithLifecycle()
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(tr("Equalizer", "Ekolayzır"), style = AppTheme.type.body, color = c.label)
+                Spacer(Modifier.height(10.dp))
+                com.enes.liquidtube.ui.components.FilterChips(
+                    options = com.enes.liquidtube.playback.AudioFx.PRESETS,
+                    selected = com.enes.liquidtube.playback.AudioFx.PRESETS.firstOrNull { it.id == eq } ?: com.enes.liquidtube.playback.AudioFx.PRESETS.first(),
+                    label = { it.label },
+                    onSelect = { connection.settings.setEqPreset(it.id) },
+                    edge = 0.dp,
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(tr("Sound Check", "Ses Dengeleme"), style = AppTheme.type.body, color = c.label)
+                    Text(tr("Plays every song at the same volume, using YouTube’s loudness data.", "YouTube'un ses yüksekliği verisiyle her şarkıyı aynı seviyede çalar."), style = AppTheme.type.footnote, color = c.secondaryLabel)
+                }
+                Switch(
+                    checked = soundCheck,
+                    onCheckedChange = connection.settings::setSoundCheck,
+                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
+                )
+            }
+        }
+
+        SettingsGroup(tr("CROSSFADE", "GEÇİŞ EFEKTİ")) {
+            val crossfade by connection.settings.crossfadeSeconds.collectAsStateWithLifecycle()
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(
+                    if (crossfade == 0) tr("Off — gapless", "Kapalı — boşluksuz") else tr("$crossfade seconds", "$crossfade saniye"),
+                    style = AppTheme.type.body, color = c.label,
+                )
+                Text(
+                    tr("Fade songs into each other, like AutoMix. Off plays albums gaplessly.", "Şarkıları AutoMix gibi birbirine geçirir. Kapalıyken albümler boşluksuz çalar."),
+                    style = AppTheme.type.footnote, color = c.secondaryLabel,
+                )
+                Spacer(Modifier.height(10.dp))
+                com.enes.liquidtube.ui.components.FilterChips(
+                    options = listOf(0, 3, 6, 9, 12),
+                    selected = crossfade,
+                    label = { if (it == 0) tr("Off", "Kapalı") else "${it}s" },
+                    onSelect = connection.settings::setCrossfadeSeconds,
+                    edge = 0.dp,
+                )
+            }
+        }
+
+        SettingsGroup(tr("STATIONS", "İSTASYONLAR")) {
+            val style by connection.settings.stationStyle.collectAsStateWithLifecycle()
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(
+                    when (style) {
+                        "familiar" -> tr("Familiar", "Tanıdık")
+                        "discovery" -> tr("Discovery", "Keşif")
+                        else -> tr("Balanced", "Dengeli")
+                    },
+                    style = AppTheme.type.body, color = c.label,
+                )
+                Text(
+                    when (style) {
+                        "familiar" -> tr("Stations and Autoplay mix in your favorites and most-played songs.", "İstasyonlar ve Otomatik Oynatma, favorilerinizi ve en çok dinlediklerinizi karıştırır.")
+                        "discovery" -> tr("Stations and Autoplay skip songs you already play a lot, so you hear new music.", "İstasyonlar ve Otomatik Oynatma çok dinlediğiniz şarkıları atlar, böylece yeni müzik duyarsınız.")
+                        else -> tr("Stations play YouTube Music’s radio as it is.", "İstasyonlar YouTube Music radyosunu olduğu gibi çalar.")
+                    },
+                    style = AppTheme.type.footnote, color = c.secondaryLabel,
+                )
+                Spacer(Modifier.height(10.dp))
+                com.enes.liquidtube.ui.components.FilterChips(
+                    options = listOf("familiar", "balanced", "discovery"),
+                    selected = style,
+                    label = { it.replaceFirstChar { ch -> ch.uppercase() } },
+                    onSelect = connection.settings::setStationStyle,
+                    edge = 0.dp,
+                )
+            }
+        }
+
+        SettingsGroup(tr("LYRICS", "ŞARKI SÖZLERİ")) {
+            val lockLyrics by connection.settings.lockScreenLyrics.collectAsStateWithLifecycle()
+            val translateTo by connection.settings.translateTo.collectAsStateWithLifecycle()
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(tr("Lyrics on Lock Screen", "Kilit Ekranında Sözler"), style = AppTheme.type.body, color = c.label)
+                    Text(
+                        tr("The line being sung shows under the song title on the lock screen and in the notification.", "Söylenen satır, kilit ekranında ve bildirimde şarkı adının altında görünür."),
+                        style = AppTheme.type.footnote, color = c.secondaryLabel,
+                    )
+                }
+                Switch(
+                    checked = lockLyrics,
+                    onCheckedChange = connection.settings::setLockScreenLyrics,
+                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
+                )
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(tr("Translate Lyrics To", "Sözleri Şu Dile Çevir"), style = AppTheme.type.body, color = c.label)
+                Text(
+                    tr("Tap the translate button above the lyrics to show a translation under each line.", "Her satırın altında çeviri görmek için sözlerin üstündeki çeviri düğmesine dokunun."),
+                    style = AppTheme.type.footnote, color = c.secondaryLabel,
+                )
+                Spacer(Modifier.height(10.dp))
+                com.enes.liquidtube.ui.components.FilterChips(
+                    options = com.enes.liquidtube.data.LyricsTranslator.LANGUAGES,
+                    selected = com.enes.liquidtube.data.LyricsTranslator.LANGUAGES.firstOrNull { it.first == translateTo }
+                        ?: com.enes.liquidtube.data.LyricsTranslator.LANGUAGES.first(),
+                    label = { tr(it.second, TRANSLATE_LANG_TR[it.first] ?: it.second) },
+                    onSelect = { connection.settings.setTranslateTo(it.first) },
+                    edge = 0.dp,
+                )
+            }
+            val context = androidx.compose.ui.platform.LocalContext.current
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        runCatching {
+                            context.startActivity(android.content.Intent(android.provider.Settings.ACTION_DREAM_SETTINGS))
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Text(tr("Screen Saver While Charging", "Şarj Olurken Ekran Koruyucu"), style = AppTheme.type.body, color = c.accent)
+                Text(
+                    tr("Shows the cover and the lyrics while your phone charges. Tap, then choose LiquidTube as the screen saver.", "Telefonunuz şarj olurken kapağı ve sözleri gösterir. Dokunun, ardından ekran koruyucu olarak LiquidTube'u seçin."),
+                    style = AppTheme.type.footnote, color = c.secondaryLabel,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(22.dp))
+        Text(
+            tr("MOBILE DATA", "MOBİL VERİ"),
             style = AppTheme.type.footnote,
             color = c.secondaryLabel,
             modifier = Modifier.padding(horizontal = Gutter + 16.dp, vertical = 6.dp),
@@ -149,6 +331,7 @@ fun AccountScreen(onBack: () -> Unit, onSignIn: () -> Unit) {
                 )
             }
         }
+        SettingsCategory(tr("DOWNLOADS & STORAGE", "İNDİRMELER VE DEPOLAMA"))
         SettingsGroup(tr("OFFLINE MIX", "ÇEVRİMDIŞI MİKS")) {
             val smart by connection.settings.smartDownloads.collectAsStateWithLifecycle()
             val size by connection.settings.smartSize.collectAsStateWithLifecycle()
@@ -231,407 +414,6 @@ fun AccountScreen(onBack: () -> Unit, onSignIn: () -> Unit) {
                 )
             }
         }
-
-        SettingsGroup(tr("LYRICS", "ŞARKI SÖZLERİ")) {
-            val lockLyrics by connection.settings.lockScreenLyrics.collectAsStateWithLifecycle()
-            val translateTo by connection.settings.translateTo.collectAsStateWithLifecycle()
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(tr("Lyrics on Lock Screen", "Kilit Ekranında Sözler"), style = AppTheme.type.body, color = c.label)
-                    Text(
-                        tr("The line being sung shows under the song title on the lock screen and in the notification.", "Söylenen satır, kilit ekranında ve bildirimde şarkı adının altında görünür."),
-                        style = AppTheme.type.footnote, color = c.secondaryLabel,
-                    )
-                }
-                Switch(
-                    checked = lockLyrics,
-                    onCheckedChange = connection.settings::setLockScreenLyrics,
-                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
-                )
-            }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(tr("Translate Lyrics To", "Sözleri Şu Dile Çevir"), style = AppTheme.type.body, color = c.label)
-                Text(
-                    tr("Tap the translate button above the lyrics to show a translation under each line.", "Her satırın altında çeviri görmek için sözlerin üstündeki çeviri düğmesine dokunun."),
-                    style = AppTheme.type.footnote, color = c.secondaryLabel,
-                )
-                Spacer(Modifier.height(10.dp))
-                com.enes.liquidtube.ui.components.FilterChips(
-                    options = com.enes.liquidtube.data.LyricsTranslator.LANGUAGES,
-                    selected = com.enes.liquidtube.data.LyricsTranslator.LANGUAGES.firstOrNull { it.first == translateTo }
-                        ?: com.enes.liquidtube.data.LyricsTranslator.LANGUAGES.first(),
-                    label = { tr(it.second, TRANSLATE_LANG_TR[it.first] ?: it.second) },
-                    onSelect = { connection.settings.setTranslateTo(it.first) },
-                    edge = 0.dp,
-                )
-            }
-            val context = androidx.compose.ui.platform.LocalContext.current
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        runCatching {
-                            context.startActivity(android.content.Intent(android.provider.Settings.ACTION_DREAM_SETTINGS))
-                        }
-                    }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-            ) {
-                Text(tr("Screen Saver While Charging", "Şarj Olurken Ekran Koruyucu"), style = AppTheme.type.body, color = c.accent)
-                Text(
-                    tr("Shows the cover and the lyrics while your phone charges. Tap, then choose LiquidTube as the screen saver.", "Telefonunuz şarj olurken kapağı ve sözleri gösterir. Dokunun, ardından ekran koruyucu olarak LiquidTube'u seçin."),
-                    style = AppTheme.type.footnote, color = c.secondaryLabel,
-                )
-            }
-        }
-
-        SettingsGroup(tr("SOUND", "SES")) {
-            val eq by connection.settings.eqPreset.collectAsStateWithLifecycle()
-            val soundCheck by connection.settings.soundCheck.collectAsStateWithLifecycle()
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(tr("Equalizer", "Ekolayzır"), style = AppTheme.type.body, color = c.label)
-                Spacer(Modifier.height(10.dp))
-                com.enes.liquidtube.ui.components.FilterChips(
-                    options = com.enes.liquidtube.playback.AudioFx.PRESETS,
-                    selected = com.enes.liquidtube.playback.AudioFx.PRESETS.firstOrNull { it.id == eq } ?: com.enes.liquidtube.playback.AudioFx.PRESETS.first(),
-                    label = { it.label },
-                    onSelect = { connection.settings.setEqPreset(it.id) },
-                    edge = 0.dp,
-                )
-            }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(tr("Sound Check", "Ses Dengeleme"), style = AppTheme.type.body, color = c.label)
-                    Text(tr("Plays every song at the same volume, using YouTube’s loudness data.", "YouTube'un ses yüksekliği verisiyle her şarkıyı aynı seviyede çalar."), style = AppTheme.type.footnote, color = c.secondaryLabel)
-                }
-                Switch(
-                    checked = soundCheck,
-                    onCheckedChange = connection.settings::setSoundCheck,
-                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
-                )
-            }
-        }
-
-        SettingsGroup(tr("AUTOMATIC", "OTOMATİK")) {
-            val autoResume by connection.settings.autoResume.collectAsStateWithLifecycle()
-            val context = androidx.compose.ui.platform.LocalContext.current
-            // Android 12+: the Nearby devices permission lets it resume even when LiquidTube is closed.
-            val needsPermission = android.os.Build.VERSION.SDK_INT >= 31
-            var btGranted by remember {
-                mutableStateOf(!needsPermission || androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED)
-            }
-            val askBluetooth = androidx.activity.compose.rememberLauncherForActivityResult(
-                androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-            ) { btGranted = it }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(tr("Resume Automatically", "Otomatik Devam Et"), style = AppTheme.type.body, color = c.label)
-                    Text(
-                        tr("Pick up where you left off when you connect headphones, a Bluetooth speaker or your car (if you paused in the last 4 hours).", "Kulaklık, Bluetooth hoparlör veya araba bağlandığında kaldığınız yerden devam eder (son 4 saat içinde durdurduysanız)."),
-                        style = AppTheme.type.footnote, color = c.secondaryLabel,
-                    )
-                }
-                Switch(
-                    checked = autoResume,
-                    onCheckedChange = {
-                        connection.settings.setAutoResume(it)
-                        if (it && !btGranted && needsPermission) askBluetooth.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
-                    },
-                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
-                )
-            }
-            if (autoResume && !btGranted) {
-                Text(
-                    tr("Allow Nearby devices so it also works when LiquidTube is closed", "LiquidTube kapalıyken de çalışması için Yakındaki cihazlar iznini verin"),
-                    style = AppTheme.type.footnote.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-                    color = c.accent,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { askBluetooth.launch(android.Manifest.permission.BLUETOOTH_CONNECT) }
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                )
-            }
-            val alerts by connection.settings.releaseAlerts.collectAsStateWithLifecycle()
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(tr("New Release Alerts", "Yeni Çıkış Bildirimleri"), style = AppTheme.type.body, color = c.label)
-                    Text(
-                        tr("A notification when artists you follow put out something new. They also show on the New tab.", "Takip ettiğiniz sanatçılar yeni bir şey çıkardığında bildirim gelir. Yeni sekmesinde de görünür."),
-                        style = AppTheme.type.footnote, color = c.secondaryLabel,
-                    )
-                }
-                Switch(
-                    checked = alerts,
-                    onCheckedChange = connection.settings::setReleaseAlerts,
-                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
-                )
-            }
-        }
-
-        SettingsGroup(tr("UPDATES", "GÜNCELLEMELER")) {
-            val ctx = androidx.compose.ui.platform.LocalContext.current
-            val updScope = androidx.compose.runtime.rememberCoroutineScope()
-            val autoUpdate by connection.settings.autoUpdateCheck.collectAsStateWithLifecycle()
-            val available by com.enes.liquidtube.data.AppUpdater.available.collectAsStateWithLifecycle()
-            var checking by remember { mutableStateOf(false) }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(
-                    tr("You’re on LiquidTube ", "LiquidTube ") +
-                        com.enes.liquidtube.data.AppUpdater.currentVersionName(ctx) +
-                        tr("", " sürümündesiniz"),
-                    style = AppTheme.type.body, color = c.label,
-                )
-                Text(
-                    available?.let { tr("Version ${it.versionName} is available.", "${it.versionName} sürümü hazır.") }
-                        ?: tr("Updates install straight from GitHub, no store needed.", "Güncellemeler mağaza olmadan doğrudan GitHub’dan yüklenir."),
-                    style = AppTheme.type.footnote,
-                    color = if (available != null) c.accent else c.secondaryLabel,
-                )
-                Spacer(Modifier.height(12.dp))
-                WideButton(
-                    if (available != null) tr("Install Update", "Güncellemeyi Yükle")
-                    else if (checking) tr("Checking…", "Kontrol ediliyor…")
-                    else tr("Check for Updates", "Güncellemeleri Denetle"),
-                ) {
-                    if (available != null) {
-                        com.enes.liquidtube.data.AppUpdater.requestPrompt()
-                    } else if (!checking) {
-                        checking = true
-                        updScope.launch {
-                            val found = com.enes.liquidtube.data.AppUpdater.check(ctx, notify = false)
-                            checking = false
-                            if (found == null) android.widget.Toast.makeText(
-                                ctx, tr("You’re up to date", "En son sürümdesiniz"), android.widget.Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                    }
-                }
-            }
-            HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(tr("Check Automatically", "Otomatik Denetle"), style = AppTheme.type.body, color = c.label)
-                    Text(
-                        tr("Look for a new version in the background and notify you quietly.", "Arka planda yeni sürüm arar ve sessizce bildirir."),
-                        style = AppTheme.type.footnote, color = c.secondaryLabel,
-                    )
-                }
-                Switch(
-                    checked = autoUpdate,
-                    onCheckedChange = connection.settings::setAutoUpdateCheck,
-                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
-                )
-            }
-        }
-
-        SettingsGroup(tr("HELP", "YARDIM")) {
-            val ctx = androidx.compose.ui.platform.LocalContext.current
-            val helpScope = androidx.compose.runtime.rememberCoroutineScope()
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(
-                    tr("Something not working? Send a report with your app version, phone model and recent log. It opens as a GitHub issue you can read and edit before sending. No account details are included.",
-                        "Bir şey çalışmıyor mu? Uygulama sürümü, telefon modeli ve son kayıtlarla bir rapor gönderin. Göndermeden önce okuyup düzenleyebileceğiniz bir GitHub sayfası olarak açılır. Hesap bilgileri eklenmez."),
-                    style = AppTheme.type.footnote, color = c.secondaryLabel,
-                )
-                Spacer(Modifier.height(12.dp))
-                WideButton(tr("Report a Problem", "Sorun Bildir")) {
-                    helpScope.launch { com.enes.liquidtube.data.ProblemReport.send(ctx, null) }
-                }
-            }
-        }
-
-        SettingsGroup(tr("STATIONS", "İSTASYONLAR")) {
-            val style by connection.settings.stationStyle.collectAsStateWithLifecycle()
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(
-                    when (style) {
-                        "familiar" -> tr("Familiar", "Tanıdık")
-                        "discovery" -> tr("Discovery", "Keşif")
-                        else -> tr("Balanced", "Dengeli")
-                    },
-                    style = AppTheme.type.body, color = c.label,
-                )
-                Text(
-                    when (style) {
-                        "familiar" -> tr("Stations and Autoplay mix in your favorites and most-played songs.", "İstasyonlar ve Otomatik Oynatma, favorilerinizi ve en çok dinlediklerinizi karıştırır.")
-                        "discovery" -> tr("Stations and Autoplay skip songs you already play a lot, so you hear new music.", "İstasyonlar ve Otomatik Oynatma çok dinlediğiniz şarkıları atlar, böylece yeni müzik duyarsınız.")
-                        else -> tr("Stations play YouTube Music’s radio as it is.", "İstasyonlar YouTube Music radyosunu olduğu gibi çalar.")
-                    },
-                    style = AppTheme.type.footnote, color = c.secondaryLabel,
-                )
-                Spacer(Modifier.height(10.dp))
-                com.enes.liquidtube.ui.components.FilterChips(
-                    options = listOf("familiar", "balanced", "discovery"),
-                    selected = style,
-                    label = { it.replaceFirstChar { ch -> ch.uppercase() } },
-                    onSelect = connection.settings::setStationStyle,
-                    edge = 0.dp,
-                )
-            }
-        }
-
-        SettingsGroup(tr("CROSSFADE", "GEÇİŞ EFEKTİ")) {
-            val crossfade by connection.settings.crossfadeSeconds.collectAsStateWithLifecycle()
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(
-                    if (crossfade == 0) tr("Off — gapless", "Kapalı — boşluksuz") else tr("$crossfade seconds", "$crossfade saniye"),
-                    style = AppTheme.type.body, color = c.label,
-                )
-                Text(
-                    tr("Fade songs into each other, like AutoMix. Off plays albums gaplessly.", "Şarkıları AutoMix gibi birbirine geçirir. Kapalıyken albümler boşluksuz çalar."),
-                    style = AppTheme.type.footnote, color = c.secondaryLabel,
-                )
-                Spacer(Modifier.height(10.dp))
-                com.enes.liquidtube.ui.components.FilterChips(
-                    options = listOf(0, 3, 6, 9, 12),
-                    selected = crossfade,
-                    label = { if (it == 0) tr("Off", "Kapalı") else "${it}s" },
-                    onSelect = connection.settings::setCrossfadeSeconds,
-                    edge = 0.dp,
-                )
-            }
-        }
-
-        SettingsGroup(tr("APPEARANCE", "GÖRÜNÜM")) {
-            val accent by connection.settings.accent.collectAsStateWithLifecycle()
-            val refraction by connection.settings.glassRefraction.collectAsStateWithLifecycle()
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(tr("Accent Color", "Vurgu Rengi"), style = AppTheme.type.body, color = c.label)
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    com.enes.liquidtube.ui.theme.AccentPalette.forEachIndexed { i, (name, color) ->
-                        Box(
-                            Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(color)
-                                .clickable { connection.settings.setAccent(i) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (i == accent) Icon(Icons.Rounded.Check, name, tint = Color.White, modifier = Modifier.size(20.dp))
-                        }
-                    }
-                    // From the artwork: follows the colours of the song that's playing.
-                    val artwork = com.enes.liquidtube.ui.theme.ACCENT_ARTWORK
-                    Box(
-                        Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(androidx.compose.ui.graphics.Brush.sweepGradient(com.enes.liquidtube.ui.theme.AccentPalette.map { it.second } + com.enes.liquidtube.ui.theme.AccentPalette.first().second))
-                            .clickable { connection.settings.setAccent(artwork) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            if (accent == artwork) Icons.Rounded.Check else Icons.Rounded.Image,
-                            tr("From Artwork", "Kapaktan"), tint = Color.White, modifier = Modifier.size(if (accent == artwork) 20.dp else 17.dp),
-                        )
-                    }
-                }
-                if (accent == com.enes.liquidtube.ui.theme.ACCENT_ARTWORK) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(tr("Follows the colours of the cover that’s playing.", "Çalan şarkının kapak renklerini izler."), style = AppTheme.type.footnote, color = c.secondaryLabel)
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(tr("Glass Refraction", "Cam Kırılması"), style = AppTheme.type.body, color = c.label)
-                    Text(
-                        tr("Bend light at the edges of glass. Turn off for plain frosted glass and longer battery life.", "Camın kenarlarında ışığı büker. Düz buzlu cam ve daha uzun pil ömrü için kapatın."),
-                        style = AppTheme.type.footnote, color = c.secondaryLabel,
-                    )
-                }
-                Switch(
-                    checked = refraction,
-                    onCheckedChange = connection.settings::setGlassRefraction,
-                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
-                )
-            }
-        }
-
-        SettingsGroup(tr("LANGUAGE", "DİL")) {
-            val appLanguage by connection.settings.appLanguage.collectAsStateWithLifecycle()
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(tr("App Language", "Uygulama Dili"), style = AppTheme.type.body, color = c.label)
-                Text(
-                    tr("The language of the app, and of YouTube Music’s recommendations and charts.",
-                        "Uygulamanın ve YouTube Music önerilerinin, listelerinin dili."),
-                    style = AppTheme.type.footnote, color = c.secondaryLabel,
-                )
-                Spacer(Modifier.height(10.dp))
-                val options = remember { connection.settings.languageOptions() }
-                com.enes.liquidtube.ui.components.FilterChips(
-                    options = options,
-                    selected = options.firstOrNull { it.code == appLanguage } ?: options.first(),
-                    label = { opt -> if (opt.code.isEmpty()) tr("Phone Language", "Telefon Dili") else opt.nativeName },
-                    onSelect = { opt -> connection.settings.setAppLanguage(opt.code) },
-                    edge = 0.dp,
-                )
-            }
-        }
-
-        SettingsGroup(tr("AUDIO QUALITY", "SES KALİTESİ")) {
-            val premiumOn by connection.settings.premiumAudio.collectAsStateWithLifecycle()
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(tr("Premium Audio (256kbps)", "Premium Ses (256kbps)"), style = AppTheme.type.body, color = c.label)
-                    Text(
-                        tr("Uses your YouTube Music Premium streams. Falls back to standard quality (~150kbps) whenever YouTube blocks them.", "YouTube Music Premium yayınlarınızı kullanır. YouTube engellediğinde standart kaliteye (~150kbps) döner."),
-                        style = AppTheme.type.footnote, color = c.secondaryLabel,
-                    )
-                }
-                Switch(
-                    checked = premiumOn,
-                    onCheckedChange = connection.settings::setPremiumAudio,
-                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
-                )
-            }
-            if (premiumOn) {
-                val pending by connection.upgrader.pending.collectAsStateWithLifecycle()
-                val upgrading by connection.upgrader.running.collectAsStateWithLifecycle()
-                val upgraded = connection.quality.premiumIds.collectAsStateWithLifecycle().value.size
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Text(tr("Upgrade Saved Songs", "Kayıtlı Şarkıları Yükselt"), style = AppTheme.type.body, color = c.label)
-                    Text(
-                        when {
-                            upgrading -> tr("Upgrading to 256kbps\u2026 $pending left", "256kbps'e yükseltiliyor… $pending kaldı")
-                            pending > 0 -> tr("$pending saved songs will be upgraded to 256kbps on Wi-Fi. $upgraded already are.", "$pending kayıtlı şarkı Wi-Fi'da 256kbps'e yükseltilecek. $upgraded tanesi zaten yükseltildi.")
-                            else -> tr("All saved songs are 256kbps ($upgraded).", "Tüm kayıtlı şarkılar 256kbps ($upgraded).")
-                        },
-                        style = AppTheme.type.footnote, color = c.secondaryLabel,
-                    )
-                }
-            }
-        }
-        Text(
-            if (loggedIn) tr("Premium Audio needs a signed-in YouTube Music Premium account.", "Premium Ses için YouTube Music Premium hesabıyla giriş yapılmalı.")
-            else tr("Sign in to use Premium Audio.", "Premium Ses için giriş yapın."),
-            style = AppTheme.type.footnote,
-            color = c.secondaryLabel,
-            modifier = Modifier.padding(horizontal = Gutter + 16.dp, vertical = 8.dp),
-        )
 
         // Backup & restore: favorites, stats, settings and history in a file you keep.
         val context = androidx.compose.ui.platform.LocalContext.current
@@ -757,8 +539,243 @@ fun AccountScreen(onBack: () -> Unit, onSignIn: () -> Unit) {
                 }
             }
         }
+        SettingsCategory(tr("GENERAL", "GENEL"))
+        SettingsGroup(tr("AUTOMATIC", "OTOMATİK")) {
+            val autoResume by connection.settings.autoResume.collectAsStateWithLifecycle()
+            val context = androidx.compose.ui.platform.LocalContext.current
+            // Android 12+: the Nearby devices permission lets it resume even when LiquidTube is closed.
+            val needsPermission = android.os.Build.VERSION.SDK_INT >= 31
+            var btGranted by remember {
+                mutableStateOf(!needsPermission || androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            }
+            val askBluetooth = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+            ) { btGranted = it }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(tr("Resume Automatically", "Otomatik Devam Et"), style = AppTheme.type.body, color = c.label)
+                    Text(
+                        tr("Pick up where you left off when you connect headphones, a Bluetooth speaker or your car (if you paused in the last 4 hours).", "Kulaklık, Bluetooth hoparlör veya araba bağlandığında kaldığınız yerden devam eder (son 4 saat içinde durdurduysanız)."),
+                        style = AppTheme.type.footnote, color = c.secondaryLabel,
+                    )
+                }
+                Switch(
+                    checked = autoResume,
+                    onCheckedChange = {
+                        connection.settings.setAutoResume(it)
+                        if (it && !btGranted && needsPermission) askBluetooth.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
+                    },
+                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
+                )
+            }
+            if (autoResume && !btGranted) {
+                Text(
+                    tr("Allow Nearby devices so it also works when LiquidTube is closed", "LiquidTube kapalıyken de çalışması için Yakındaki cihazlar iznini verin"),
+                    style = AppTheme.type.footnote.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                    color = c.accent,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { askBluetooth.launch(android.Manifest.permission.BLUETOOTH_CONNECT) }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+            }
+            val alerts by connection.settings.releaseAlerts.collectAsStateWithLifecycle()
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(tr("New Release Alerts", "Yeni Çıkış Bildirimleri"), style = AppTheme.type.body, color = c.label)
+                    Text(
+                        tr("A notification when artists you follow put out something new. They also show on the New tab.", "Takip ettiğiniz sanatçılar yeni bir şey çıkardığında bildirim gelir. Yeni sekmesinde de görünür."),
+                        style = AppTheme.type.footnote, color = c.secondaryLabel,
+                    )
+                }
+                Switch(
+                    checked = alerts,
+                    onCheckedChange = connection.settings::setReleaseAlerts,
+                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
+                )
+            }
+        }
+
+        SettingsGroup(tr("APPEARANCE", "GÖRÜNÜM")) {
+            val accent by connection.settings.accent.collectAsStateWithLifecycle()
+            val refraction by connection.settings.glassRefraction.collectAsStateWithLifecycle()
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(tr("Accent Color", "Vurgu Rengi"), style = AppTheme.type.body, color = c.label)
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    com.enes.liquidtube.ui.theme.AccentPalette.forEachIndexed { i, (name, color) ->
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(color)
+                                .clickable { connection.settings.setAccent(i) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (i == accent) Icon(Icons.Rounded.Check, name, tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    // From the artwork: follows the colours of the song that's playing.
+                    val artwork = com.enes.liquidtube.ui.theme.ACCENT_ARTWORK
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(androidx.compose.ui.graphics.Brush.sweepGradient(com.enes.liquidtube.ui.theme.AccentPalette.map { it.second } + com.enes.liquidtube.ui.theme.AccentPalette.first().second))
+                            .clickable { connection.settings.setAccent(artwork) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (accent == artwork) Icons.Rounded.Check else Icons.Rounded.Image,
+                            tr("From Artwork", "Kapaktan"), tint = Color.White, modifier = Modifier.size(if (accent == artwork) 20.dp else 17.dp),
+                        )
+                    }
+                }
+                if (accent == com.enes.liquidtube.ui.theme.ACCENT_ARTWORK) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(tr("Follows the colours of the cover that’s playing.", "Çalan şarkının kapak renklerini izler."), style = AppTheme.type.footnote, color = c.secondaryLabel)
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(tr("Glass Refraction", "Cam Kırılması"), style = AppTheme.type.body, color = c.label)
+                    Text(
+                        tr("Bend light at the edges of glass. Turn off for plain frosted glass and longer battery life.", "Camın kenarlarında ışığı büker. Düz buzlu cam ve daha uzun pil ömrü için kapatın."),
+                        style = AppTheme.type.footnote, color = c.secondaryLabel,
+                    )
+                }
+                Switch(
+                    checked = refraction,
+                    onCheckedChange = connection.settings::setGlassRefraction,
+                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
+                )
+            }
+        }
+
+        SettingsGroup(tr("LANGUAGE", "DİL")) {
+            val appLanguage by connection.settings.appLanguage.collectAsStateWithLifecycle()
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(tr("App Language", "Uygulama Dili"), style = AppTheme.type.body, color = c.label)
+                Text(
+                    tr("The language of the app, and of YouTube Music’s recommendations and charts.",
+                        "Uygulamanın ve YouTube Music önerilerinin, listelerinin dili."),
+                    style = AppTheme.type.footnote, color = c.secondaryLabel,
+                )
+                Spacer(Modifier.height(10.dp))
+                val options = remember { connection.settings.languageOptions() }
+                com.enes.liquidtube.ui.components.FilterChips(
+                    options = options,
+                    selected = options.firstOrNull { it.code == appLanguage } ?: options.first(),
+                    label = { opt -> if (opt.code.isEmpty()) tr("Phone Language", "Telefon Dili") else opt.nativeName },
+                    onSelect = { opt -> connection.settings.setAppLanguage(opt.code) },
+                    edge = 0.dp,
+                )
+            }
+        }
+
+        SettingsCategory(tr("ABOUT", "HAKKINDA"))
+        SettingsGroup(tr("UPDATES", "GÜNCELLEMELER")) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val updScope = androidx.compose.runtime.rememberCoroutineScope()
+            val autoUpdate by connection.settings.autoUpdateCheck.collectAsStateWithLifecycle()
+            val available by com.enes.liquidtube.data.AppUpdater.available.collectAsStateWithLifecycle()
+            var checking by remember { mutableStateOf(false) }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(
+                    tr("You’re on LiquidTube ", "LiquidTube ") +
+                        com.enes.liquidtube.data.AppUpdater.currentVersionName(ctx) +
+                        tr("", " sürümündesiniz"),
+                    style = AppTheme.type.body, color = c.label,
+                )
+                Text(
+                    available?.let { tr("Version ${it.versionName} is available.", "${it.versionName} sürümü hazır.") }
+                        ?: tr("Updates install straight from GitHub, no store needed.", "Güncellemeler mağaza olmadan doğrudan GitHub’dan yüklenir."),
+                    style = AppTheme.type.footnote,
+                    color = if (available != null) c.accent else c.secondaryLabel,
+                )
+                Spacer(Modifier.height(12.dp))
+                WideButton(
+                    if (available != null) tr("Install Update", "Güncellemeyi Yükle")
+                    else if (checking) tr("Checking…", "Kontrol ediliyor…")
+                    else tr("Check for Updates", "Güncellemeleri Denetle"),
+                ) {
+                    if (available != null) {
+                        com.enes.liquidtube.data.AppUpdater.requestPrompt()
+                    } else if (!checking) {
+                        checking = true
+                        updScope.launch {
+                            val found = com.enes.liquidtube.data.AppUpdater.check(ctx, notify = false)
+                            checking = false
+                            if (found == null) android.widget.Toast.makeText(
+                                ctx, tr("You’re up to date", "En son sürümdesiniz"), android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(tr("Check Automatically", "Otomatik Denetle"), style = AppTheme.type.body, color = c.label)
+                    Text(
+                        tr("Look for a new version in the background and notify you quietly.", "Arka planda yeni sürüm arar ve sessizce bildirir."),
+                        style = AppTheme.type.footnote, color = c.secondaryLabel,
+                    )
+                }
+                Switch(
+                    checked = autoUpdate,
+                    onCheckedChange = connection.settings::setAutoUpdateCheck,
+                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
+                )
+            }
+        }
+
+        SettingsGroup(tr("HELP", "YARDIM")) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val helpScope = androidx.compose.runtime.rememberCoroutineScope()
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(
+                    tr("Something not working? Send a report with your app version, phone model and recent log. It opens as a GitHub issue you can read and edit before sending. No account details are included.",
+                        "Bir şey çalışmıyor mu? Uygulama sürümü, telefon modeli ve son kayıtlarla bir rapor gönderin. Göndermeden önce okuyup düzenleyebileceğiniz bir GitHub sayfası olarak açılır. Hesap bilgileri eklenmez."),
+                    style = AppTheme.type.footnote, color = c.secondaryLabel,
+                )
+                Spacer(Modifier.height(12.dp))
+                WideButton(tr("Report a Problem", "Sorun Bildir")) {
+                    helpScope.launch { com.enes.liquidtube.data.ProblemReport.send(ctx, null) }
+                }
+            }
+        }
+
         Spacer(Modifier.height(140.dp))
     }
+}
+
+/** A bold heading that groups the settings sections under it by what they do. */
+@Composable
+private fun SettingsCategory(title: String) {
+    val c = AppTheme.colors
+    Spacer(Modifier.height(34.dp))
+    Text(
+        title,
+        style = AppTheme.type.title2,
+        color = c.label,
+        modifier = Modifier.padding(horizontal = Gutter + 16.dp, vertical = 2.dp),
+    )
 }
 
 @Composable

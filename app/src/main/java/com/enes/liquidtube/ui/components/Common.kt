@@ -83,6 +83,17 @@ fun isLandscape(): Boolean {
 }
 
 /**
+ * True on tablets: the shortest screen edge is at least 600dp (Android's sw600dp cut-off).
+ * Orientation-independent on purpose, so a phone held sideways is never mistaken for a tablet
+ * and keeps its phone layout.
+ */
+@Composable
+fun isTablet(): Boolean {
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    return config.smallestScreenWidthDp >= 600
+}
+
+/**
  * The width card sizes are based on. On a wide screen cards keep their phone size, so more
  * of them fit across instead of each one growing huge.
  */

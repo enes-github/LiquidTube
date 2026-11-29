@@ -113,7 +113,7 @@ fun FeedScreen(
             )
         },
     ) {
-    ScreenScaffold(title, trailing = { AccountButton() }) {
+    ScreenScaffold(title) {
         if (online && !healthy) {
             item(key = "health") {
                 EmptyState(

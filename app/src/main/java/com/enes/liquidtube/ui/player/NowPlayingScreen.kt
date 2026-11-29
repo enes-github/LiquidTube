@@ -269,10 +269,14 @@ fun NowPlayingScreen(
             current.id, lines, com.enes.liquidtube.data.LyricsTranslator.target(translateTo),
         )
     }
+    val tablet = com.enes.liquidtube.ui.components.isTablet()
+    // Buttons in the Now Playing header are bigger on a tablet, where 40dp looks tiny.
+    val headerButton = if (tablet) 52.dp else 40.dp
     val translateButton: @Composable () -> Unit = {
         CircleButton(
             Icons.Rounded.Translate, if (translateOn) tr("Hide Translation", "Çeviriyi Gizle") else tr("Translate", "Çevir"),
             modifier = Modifier.graphicsLayer { alpha = if (translateOn) 1f else 0.55f },
+            size = headerButton,
             onClick = { connection.settings.setTranslateLyrics(!translateOn) },
         )
         Spacer(Modifier.width(10.dp))
@@ -375,7 +379,8 @@ fun NowPlayingScreen(
                         .displayCutoutPadding()
                         .padding(start = 32.dp, end = 32.dp, top = 6.dp, bottom = 10.dp),
                 ) {
-                    val gap = 48.dp
+                    // Tablets have a lot of width to spare: push the two halves further apart.
+                    val gap = if (tablet) 72.dp else 48.dp
                     val controlsWidth = (maxWidth - gap) * 0.5f
                     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                         AnimatedContent(
@@ -385,11 +390,32 @@ fun NowPlayingScreen(
                             label = "panelLand",
                         ) { panel ->
                             when (panel) {
-                                PanelMode.Artwork -> LandscapeCover(
+                                PanelMode.Artwork -> if (tablet) {
+                                    // Tablet: a real, big cover on the left (no flying cover, and no
+                                    // title here — the title lives on the right now).
+                                    androidx.compose.foundation.layout.BoxWithConstraints(
+                                        Modifier.fillMaxSize(), contentAlignment = Alignment.Center,
+                                    ) {
+                                        val side = minOf(maxWidth, maxHeight).coerceAtLeast(120.dp)
+                                        val shape = RoundedCornerShape(18.dp)
+                                        Box(
+                                            Modifier.size(side)
+                                                .shadow(28.dp, shape, ambientColor = Color.Black.copy(alpha = 0.5f), spotColor = Color.Black.copy(alpha = 0.6f))
+                                                .clip(shape),
+                                        ) { Artwork(current.thumbnailUrl, Modifier.fillMaxSize(), corner = 18.dp) }
+                                    }
+                                } else LandscapeCover(
                                     current, isFavorite, openArtist, toggleFavorite,
                                     onSlot = { bigSlot.coords = it },
                                 ) { SongMoreMenu(current, connection, onCollapse) }
-                                PanelMode.Lyrics -> Box(Modifier.fillMaxSize().padding(top = 8.dp)) {
+                                PanelMode.Lyrics -> Box(
+                                    Modifier.fillMaxSize().padding(
+                                        // Tablets: give the lyrics a wide, calm margin so they
+                                        // stop reading like a packed page of a book.
+                                        if (tablet) PaddingValues(top = 44.dp, bottom = 44.dp, start = 28.dp, end = 40.dp)
+                                        else PaddingValues(top = 8.dp)
+                                    )
+                                ) {
                                     LyricsPanel(
                                         lyrics, lyricsLoading, positionMs, connection::seekTo,
                                         full = false, onToggleFull = {}, onShare = shareLyrics,
@@ -415,36 +441,24 @@ fun NowPlayingScreen(
                         ) {
                             Row {
                                 Spacer(Modifier.width(gap))
-                                Column(
-                                    Modifier.width(controlsWidth).fillMaxHeight(),
-                                    verticalArrangement = Arrangement.Center,
-                                ) {
-                                    // The song, above the controls, while lyrics or the queue are open.
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        visible = mode != PanelMode.Artwork,
-                                        enter = androidx.compose.animation.expandVertically(spring(dampingRatio = 0.86f, stiffness = 300f)) + fadeIn(tween(260, delayMillis = 80)),
-                                        exit = androidx.compose.animation.shrinkVertically(spring(dampingRatio = 0.86f, stiffness = 300f)) + fadeOut(tween(140)),
-                                    ) {
-                                        LandscapeHeader(
-                                            current, isFavorite, toggleFavorite,
-                                            onSlot = { smallSlot.coords = it },
-                                            extra = if (mode == PanelMode.Lyrics) lyricsButtons else ({}),
-                                        )
-                                    }
+                                // The controls: scrubber, transport, volume and the tab row.
+                                // On a tablet they breathe a little more between rows.
+                                val vgap = if (tablet) 16.dp else 4.dp
+                                val controlsBody: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
                                     Scrubber(
                                         positionMs, durationMs, onSeek = connection::seekTo,
                                         badge = if (current.id in premiumIds) "256 kbps" else null,
                                     )
-                                    Spacer(Modifier.height(4.dp))
+                                    Spacer(Modifier.height(vgap))
                                     Transport(
                                         isPlaying = isPlaying,
                                         onPrevious = connection::skipPrevious,
                                         onToggle = connection::togglePlayPause,
                                         onNext = connection::skipNext,
                                     )
-                                    Spacer(Modifier.height(4.dp))
+                                    Spacer(Modifier.height(vgap))
                                     VolumeRow()
-                                    Spacer(Modifier.height(14.dp))
+                                    Spacer(Modifier.height(if (tablet) 22.dp else 14.dp))
                                     Row(
                                         Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -460,6 +474,127 @@ fun NowPlayingScreen(
                                         ) { mode = if (mode == PanelMode.Queue) PanelMode.Artwork else PanelMode.Queue }
                                     }
                                 }
+                                // The song (big cover + title) that sits above the controls while
+                                // lyrics or the queue are open.
+                                val header: @Composable () -> Unit = {
+                                    LandscapeHeader(
+                                        current, isFavorite, toggleFavorite,
+                                        onSlot = { smallSlot.coords = it },
+                                        extra = if (mode == PanelMode.Lyrics) lyricsButtons else ({}),
+                                        big = tablet,
+                                    )
+                                }
+                                if (tablet) {
+                                    // Crossfade between the artwork view (song info above the
+                                    // controls) and the lyrics/queue view (big poster cover above
+                                    // the controls), so switching panels animates smoothly.
+                                    AnimatedContent(
+                                        targetState = mode != PanelMode.Artwork,
+                                        transitionSpec = { fadeIn(tween(300, delayMillis = 40)) togetherWith fadeOut(tween(200)) },
+                                        modifier = Modifier.width(controlsWidth).fillMaxHeight(),
+                                        label = "rightLand",
+                                    ) { songOpen ->
+                                        if (songOpen) {
+                                            // Lyrics/queue: a big cover, centered, with the title,
+                                            // artist and buttons laid over the artwork itself. The
+                                            // controls keep their place at the bottom, gap between.
+                                            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                                                val coverSide = minOf(maxWidth, maxHeight - 320.dp).coerceIn(180.dp, 460.dp)
+                                                val coverShape = RoundedCornerShape(18.dp)
+                                                Column(Modifier.fillMaxSize().padding(vertical = 20.dp)) {
+                                                    Box(
+                                                        Modifier
+                                                            .align(Alignment.CenterHorizontally)
+                                                            .size(coverSide)
+                                                            .shadow(26.dp, coverShape, ambientColor = Color.Black.copy(alpha = 0.5f), spotColor = Color.Black.copy(alpha = 0.6f))
+                                                            .clip(coverShape),
+                                                    ) {
+                                                        Artwork(current.thumbnailUrl, Modifier.fillMaxSize(), corner = 18.dp)
+                                                        // Scrims keep the overlaid text/buttons legible.
+                                                        Box(
+                                                            Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(0.34f)
+                                                                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.42f), Color.Transparent))),
+                                                        )
+                                                        Box(
+                                                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.52f)
+                                                                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))),
+                                                        )
+                                                        Row(
+                                                            Modifier.align(Alignment.TopEnd).padding(12.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                        ) {
+                                                            if (mode == PanelMode.Lyrics) lyricsButtons()
+                                                            CircleButton(
+                                                                if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                                                tr("Favorite", "Favori"), onClick = toggleFavorite,
+                                                            )
+                                                        }
+                                                        Column(Modifier.align(Alignment.BottomStart).padding(18.dp)) {
+                                                            Text(current.title, style = AppTheme.type.title1, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                            Text(current.artists, style = AppTheme.type.title3, color = Color.White.copy(alpha = 0.82f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        }
+                                                    }
+                                                    Spacer(Modifier.height(28.dp))
+                                                    Spacer(Modifier.weight(1f))
+                                                    controlsBody()
+                                                }
+                                            }
+                                        } else {
+                                            // Artwork: the song info sits just above the controls as one
+                                            // cohesive block, centered — not stretched to the edges.
+                                            Column(
+                                                Modifier.fillMaxSize(),
+                                                verticalArrangement = Arrangement.Center,
+                                            ) {
+                                                TitleRow(current, isFavorite, openArtist, toggleFavorite) {
+                                                    SongMoreMenu(current, connection, onCollapse)
+                                                }
+                                                Spacer(Modifier.height(30.dp))
+                                                Scrubber(
+                                                    positionMs, durationMs, onSeek = connection::seekTo,
+                                                    badge = if (current.id in premiumIds) "256 kbps" else null,
+                                                )
+                                                Spacer(Modifier.height(18.dp))
+                                                Transport(
+                                                    isPlaying = isPlaying,
+                                                    onPrevious = connection::skipPrevious,
+                                                    onToggle = connection::togglePlayPause,
+                                                    onNext = connection::skipNext,
+                                                )
+                                                Spacer(Modifier.height(18.dp))
+                                                VolumeRow()
+                                                Spacer(Modifier.height(24.dp))
+                                                Row(
+                                                    Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    ToggleIcon(
+                                                        Icons.Rounded.FormatQuote, tr("Lyrics", "Sözler"), mode == PanelMode.Lyrics, topColor,
+                                                        dimmed = !lyricsLoading && lyrics == null,
+                                                    ) { mode = if (mode == PanelMode.Lyrics) PanelMode.Artwork else PanelMode.Lyrics }
+                                                    OutputButton(topColor)
+                                                    ToggleIcon(
+                                                        Icons.AutoMirrored.Rounded.QueueMusic, tr("Playing Next", "Sıradaki"), mode == PanelMode.Queue, topColor,
+                                                    ) { mode = if (mode == PanelMode.Queue) PanelMode.Artwork else PanelMode.Queue }
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    // Phones in landscape: unchanged.
+                                    Column(
+                                        Modifier.width(controlsWidth).fillMaxHeight(),
+                                        verticalArrangement = Arrangement.Center,
+                                    ) {
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = mode != PanelMode.Artwork,
+                                            enter = androidx.compose.animation.expandVertically(spring(dampingRatio = 0.86f, stiffness = 300f)) + fadeIn(tween(260, delayMillis = 80)),
+                                            exit = androidx.compose.animation.shrinkVertically(spring(dampingRatio = 0.86f, stiffness = 300f)) + fadeOut(tween(140)),
+                                        ) { header() }
+                                        controlsBody()
+                                    }
+                                }
                             }
                         }
                     }
@@ -469,6 +604,9 @@ fun NowPlayingScreen(
                 // The one cover, flying between its big spot and the header above the controls.
                 // Its size and position are worked out during layout, from where the two slots
                 // are in this very frame, so it lands exactly in place with no jump at the end.
+                // Tablets draw their own covers (a big left cover in artwork, a poster on the
+                // right for lyrics/queue), so the flyer is phone-only here.
+                if (!tablet) {
                 val t = collapse
                 LandscapeFlyingCover(
                     url = current.thumbnailUrl,
@@ -516,6 +654,7 @@ fun NowPlayingScreen(
                     corner = (14f - 6f * t).dp,
                     shadow = (28f * (1f - t) + 6f * t).dp,
                 )
+                }
             } else {
             FullBleedArtwork(
                 url = current.thumbnailUrl,
@@ -527,7 +666,11 @@ fun NowPlayingScreen(
 
             Column(
                 Modifier
-                    .fillMaxSize()
+                    // Tablets: keep the player a centered, phone-width column so the sliders and
+                    // buttons don't stretch across the whole slab (the artwork behind stays full).
+                    .then(if (tablet) Modifier.align(Alignment.TopCenter).widthIn(max = 600.dp) else Modifier)
+                    .fillMaxWidth()
+                    .fillMaxHeight()
                     .statusBarsPadding()
                     .navigationBarsPadding()
                     .padding(horizontal = 30.dp),
@@ -551,15 +694,15 @@ fun NowPlayingScreen(
                     when (panel) {
                         PanelMode.Artwork -> Column(Modifier.fillMaxSize()) {
                             Spacer(Modifier.weight(1f))
-                            TitleRow(current, isFavorite, openArtist, toggleFavorite) {
-                                SongMoreMenu(current, connection, onCollapse)
+                            TitleRow(current, isFavorite, openArtist, toggleFavorite, big = tablet) {
+                                SongMoreMenu(current, connection, onCollapse, big = tablet)
                             }
                         }
                         PanelMode.Lyrics -> Column(Modifier.fillMaxSize()) {
-                            CompactHeader(current, isFavorite, toggleFavorite, headerArt) {
+                            CompactHeader(current, isFavorite, toggleFavorite, headerArt, big = tablet) {
                                 if (lyrics != null) {
                                     translateButton()
-                                    CircleButton(Icons.Rounded.Share, tr("Share Lyrics", "Sözleri Paylaş"), onClick = {
+                                    CircleButton(Icons.Rounded.Share, tr("Share Lyrics", "Sözleri Paylaş"), size = headerButton, onClick = {
                                         val l = lyrics
                                         val synced = l?.synced
                                         val i = synced?.indexOfLast { it.timeMs <= positionMs + 300 }?.coerceAtLeast(0) ?: 0
@@ -571,6 +714,7 @@ fun NowPlayingScreen(
                                     CircleButton(
                                         if (lyricsFull) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
                                         if (lyricsFull) tr("Exit Full Screen", "Tam Ekrandan Çık") else tr("Full Screen", "Tam Ekran"),
+                                        size = headerButton,
                                         onClick = { lyricsFull = !lyricsFull },
                                     )
                                     Spacer(Modifier.width(10.dp))
@@ -583,7 +727,7 @@ fun NowPlayingScreen(
                             )
                         }
                         PanelMode.Queue -> Column(Modifier.fillMaxSize()) {
-                            CompactHeader(current, isFavorite, toggleFavorite, headerArt)
+                            CompactHeader(current, isFavorite, toggleFavorite, headerArt, big = tablet)
                             QueuePanel(
                                 upNext = upNext,
                                 connection = connection,
@@ -762,7 +906,7 @@ private fun FullBleedArtwork(
 private const val CoverAspect = 0.76f
 
 @Composable
-private fun SongMoreMenu(song: SongItem, connection: PlayerConnection, onCollapse: () -> Unit) {
+private fun SongMoreMenu(song: SongItem, connection: PlayerConnection, onCollapse: () -> Unit, big: Boolean = false) {
     val menus = com.enes.liquidtube.ui.components.LocalMenus.current ?: return
     val overlay = com.enes.liquidtube.ui.components.LocalOverlay.current
     var coords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
@@ -773,6 +917,7 @@ private fun SongMoreMenu(song: SongItem, connection: PlayerConnection, onCollaps
     // Tap opens the menu; hold opens it too and lets you steer it like a joystick.
     CircleButton(
         Icons.Rounded.MoreHoriz, tr("More", "Daha Fazla"),
+        size = if (big) 54.dp else 40.dp,
         modifier = Modifier.onGloballyPositioned { coords = it }.menuButton(Offset(0f, 40f)) {
             val at = coords?.localToRoot(Offset(0f, 40f)) ?: Offset.Zero
 
@@ -919,7 +1064,7 @@ private fun LandscapeCover(
         Column(Modifier.width(side)) {
             Box(Modifier.size(side).onPlaced(onSlot))
             Spacer(Modifier.height(14.dp))
-            TitleRow(song, isFavorite, onArtist, onFavorite, more)
+            TitleRow(song, isFavorite, onArtist, onFavorite, trailing = more)
         }
     }
 }
@@ -932,13 +1077,19 @@ private fun LandscapeHeader(
     onFavorite: () -> Unit,
     onSlot: (androidx.compose.ui.layout.LayoutCoordinates) -> Unit,
     extra: @Composable () -> Unit,
+    big: Boolean = false,
 ) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(52.dp).onPlaced(onSlot))
-        Spacer(Modifier.width(14.dp))
+    // Tablets get a far bigger cover and title here, so the song doesn't shrink to a
+    // tiny strip when lyrics or the queue take the other side.
+    val coverSize = if (big) 150.dp else 52.dp
+    val titleStyle = if (big) AppTheme.type.title1 else AppTheme.type.headline
+    val artistStyle = if (big) AppTheme.type.title3 else AppTheme.type.subhead
+    Row(Modifier.fillMaxWidth().padding(bottom = if (big) 0.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(coverSize).onPlaced(onSlot))
+        Spacer(Modifier.width(if (big) 20.dp else 14.dp))
         Column(Modifier.weight(1f)) {
-            Text(song.title, style = AppTheme.type.headline, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(song.artists, style = AppTheme.type.subhead, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song.title, style = titleStyle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song.artists, style = artistStyle, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(12.dp))
         extra()
@@ -1000,20 +1151,22 @@ private fun TitleRow(
     isFavorite: Boolean,
     onArtist: (() -> Unit)?,
     onFavorite: () -> Unit,
+    big: Boolean = false,
     trailing: @Composable () -> Unit,
 ) {
+    val titleSize = if (big) 28.sp else 22.sp
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(
                 song.title,
-                style = AppTheme.type.title3.copy(fontWeight = FontWeight.Bold, fontSize = 22.sp),
+                style = AppTheme.type.title3.copy(fontWeight = FontWeight.Bold, fontSize = titleSize),
                 color = Color.White,
                 maxLines = 1,
                 modifier = Modifier.basicMarquee(initialDelayMillis = 2500),
             )
             Text(
                 song.artists,
-                style = AppTheme.type.title3.copy(fontWeight = FontWeight.Normal, fontSize = 22.sp),
+                style = AppTheme.type.title3.copy(fontWeight = FontWeight.Normal, fontSize = titleSize),
                 color = LocalTint.current,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1021,7 +1174,10 @@ private fun TitleRow(
             )
         }
         Spacer(Modifier.width(12.dp))
-        CircleButton(if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline, tr("Favorite", "Favori"), onClick = onFavorite)
+        CircleButton(
+            if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline, tr("Favorite", "Favori"),
+            size = if (big) 54.dp else 40.dp, onClick = onFavorite,
+        )
         Spacer(Modifier.width(12.dp))
         trailing()
     }
@@ -1033,31 +1189,43 @@ private fun CompactHeader(
     isFavorite: Boolean,
     onFavorite: () -> Unit,
     artModifier: Modifier,
+    big: Boolean = false,
     extra: @Composable () -> Unit = {},
 ) {
-    Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Artwork(song.thumbnailUrl, artModifier.size(64.dp), corner = 8.dp)
-        Spacer(Modifier.width(14.dp))
+    // On a tablet the header cover, title and buttons are much larger, and the whole row
+    // takes more vertical room so the lyrics/queue below it don't dominate the screen.
+    val coverSize = if (big) 104.dp else 64.dp
+    val titleStyle = if (big) AppTheme.type.title2 else AppTheme.type.headline
+    val artistStyle = if (big) AppTheme.type.headline else AppTheme.type.subhead
+    Row(
+        Modifier.fillMaxWidth().padding(top = if (big) 34.dp else 20.dp, bottom = if (big) 22.dp else 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Artwork(song.thumbnailUrl, artModifier.size(coverSize), corner = if (big) 12.dp else 8.dp)
+        Spacer(Modifier.width(if (big) 20.dp else 14.dp))
         Column(Modifier.weight(1f)) {
-            Text(song.title, style = AppTheme.type.headline, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(song.artists, style = AppTheme.type.subhead, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song.title, style = titleStyle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song.artists, style = artistStyle, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(12.dp))
         extra()
-        CircleButton(if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline, tr("Favorite", "Favori"), onClick = onFavorite)
+        CircleButton(
+            if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline, tr("Favorite", "Favori"),
+            size = if (big) 52.dp else 40.dp, onClick = onFavorite,
+        )
     }
 }
 
 @Composable
-private fun CircleButton(icon: ImageVector, description: String, modifier: Modifier = Modifier, onClick: (() -> Unit)?) {
+private fun CircleButton(icon: ImageVector, description: String, modifier: Modifier = Modifier, size: Dp = 40.dp, onClick: (() -> Unit)?) {
     Box(
         modifier
-            .size(40.dp)
+            .size(size)
             .then(if (onClick != null) Modifier.bounceClick(pressedScale = 0.85f, onClick = onClick) else Modifier)
             .glassChip(tint = Color.White.copy(alpha = 0.18f), rim = 0.6f),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, description, tint = Color.White, modifier = Modifier.size(22.dp))
+        Icon(icon, description, tint = Color.White, modifier = Modifier.size(size * 0.55f))
     }
 }
 
@@ -1311,7 +1479,10 @@ private fun QueuePanel(
         }
     }
     val haptic = LocalHapticFeedback.current
-    val rowPx = with(LocalDensity.current) { QueueRowHeight.toPx() }
+    // Tablets get taller queue rows with bigger art and text.
+    val tablet = com.enes.liquidtube.ui.components.isTablet()
+    val rowHeight = if (tablet) 78.dp else QueueRowHeight
+    val rowPx = with(LocalDensity.current) { rowHeight.toPx() }
 
     // Drag-to-reorder state (positions within the up-next list).
     var dragFrom by remember { mutableIntStateOf(-1) }
@@ -1409,6 +1580,8 @@ private fun QueuePanel(
                                 onClick = { connection.playAt(entry.index) },
                                 handle = Modifier,
                                 showHandle = false,
+                                rowHeight = rowHeight,
+                                big = tablet,
                             )
                         }
                         item(key = "history-end") {
@@ -1448,6 +1621,8 @@ private fun QueuePanel(
                                     alpha = if (isDragged) 0f else 1f
                                 },
                             onClick = { connection.playAt(entry.index) },
+                            rowHeight = rowHeight,
+                            big = tablet,
                             handle = Modifier.pointerInput(entry.index, upNext.size) {
                                 detectDragGestures(
                                     onDragStart = {
@@ -1498,6 +1673,8 @@ private fun QueuePanel(
                         .padding(horizontal = 6.dp),
                     onClick = {},
                     handle = Modifier,
+                    rowHeight = rowHeight,
+                    big = tablet,
                 )
             }
             // "Removed · Undo", floating at the bottom for a few seconds.
@@ -1608,7 +1785,8 @@ private fun SwipeToRemove(enabled: Boolean, onRemove: () -> Unit, content: @Comp
                 Modifier
                     .align(Alignment.CenterEnd)
                     .width(with(density) { revealed.toDp() })
-                    .height(QueueRowHeight - 8.dp)
+                    .fillMaxHeight()
+                    .padding(vertical = 4.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color(0xFFFF453A))
                     .clickable { commitRemove() },
@@ -1624,14 +1802,22 @@ private fun SwipeToRemove(enabled: Boolean, onRemove: () -> Unit, content: @Comp
 }
 
 @Composable
-private fun QueueRow(song: SongItem, modifier: Modifier, onClick: () -> Unit, handle: Modifier, showHandle: Boolean = true) {
+private fun QueueRow(
+    song: SongItem,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    handle: Modifier,
+    showHandle: Boolean = true,
+    rowHeight: Dp = QueueRowHeight,
+    big: Boolean = false,
+) {
     val menus = com.enes.liquidtube.ui.components.LocalMenus.current
     // The song (tap to play, hold for its menu) and the grabber (drag to reorder) are
     // separate touch areas, so reordering never opens the menu.
     Row(
         modifier
             .fillMaxWidth()
-            .height(QueueRowHeight),
+            .height(rowHeight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -1641,15 +1827,15 @@ private fun QueueRow(song: SongItem, modifier: Modifier, onClick: () -> Unit, ha
                 .pressMenu(onClick = onClick, menu = { menus?.song(song) }, highlight = true),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Artwork(song.thumbnailUrl, Modifier.size(46.dp), corner = 7.dp)
-            Spacer(Modifier.width(12.dp))
+            Artwork(song.thumbnailUrl, Modifier.size(if (big) 58.dp else 46.dp), corner = if (big) 9.dp else 7.dp)
+            Spacer(Modifier.width(if (big) 16.dp else 12.dp))
             Column(Modifier.weight(1f)) {
-                Text(song.title, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Medium), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(song.artists, style = AppTheme.type.footnote, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(song.title, style = (if (big) AppTheme.type.body else AppTheme.type.subhead).copy(fontWeight = FontWeight.Medium), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(song.artists, style = if (big) AppTheme.type.subhead else AppTheme.type.footnote, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (showHandle) Box(handle.size(width = 52.dp, height = QueueRowHeight), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.DragHandle, tr("Reorder", "Sırala"), tint = Dim, modifier = Modifier.size(24.dp))
+        if (showHandle) Box(handle.size(width = if (big) 60.dp else 52.dp, height = rowHeight), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.DragHandle, tr("Reorder", "Sırala"), tint = Dim, modifier = Modifier.size(if (big) 28.dp else 24.dp))
         }
     }
 }
@@ -1684,6 +1870,8 @@ private fun LyricsPanel(
     translations: List<String>? = null,
 ) {
     val synced = lyrics?.synced
+    val plainSize = if (com.enes.liquidtube.ui.components.isTablet()) 30.sp else 24.sp
+    val plainStyle = LyricStyle.copy(fontSize = plainSize, lineHeight = plainSize * 1.33f)
     Box(Modifier.fillMaxSize()) {
     when {
         loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1700,7 +1888,7 @@ private fun LyricsPanel(
                     // Each line with its translation under it.
                     Column(Modifier.padding(vertical = 16.dp)) {
                         plainLines.forEachIndexed { i, l ->
-                            Text(l, style = LyricStyle.copy(fontSize = 24.sp, lineHeight = 32.sp), color = Color.White.copy(alpha = 0.9f))
+                            Text(l, style = plainStyle, color = Color.White.copy(alpha = 0.9f))
                             if (translations[i].isNotBlank()) {
                                 Text(translations[i], style = TranslationStyle, color = Color.White.copy(alpha = 0.55f), modifier = Modifier.padding(bottom = 10.dp))
                             }
@@ -1709,7 +1897,7 @@ private fun LyricsPanel(
                 } else {
                     Text(
                         lyrics.plain.orEmpty(),
-                        style = LyricStyle.copy(fontSize = 24.sp, lineHeight = 32.sp),
+                        style = plainStyle,
                         color = Color.White.copy(alpha = 0.9f),
                         modifier = Modifier.padding(vertical = 16.dp),
                     )
@@ -1723,6 +1911,9 @@ private fun LyricsPanel(
 
 @Composable
 private fun SyncedLyrics(lines: List<LyricLine>, positionMs: Long, onSeek: (Long) -> Unit, source: String, onShare: (List<String>, Long?) -> Unit, translations: List<String>? = null) {
+    // Tablets get larger lyrics with more air between lines, so they don't read as a cramped block.
+    val tablet = com.enes.liquidtube.ui.components.isTablet()
+    val lyricStyle = if (tablet) LyricStyle.copy(fontSize = 38.sp, lineHeight = 47.sp) else LyricStyle
     val active = lines.indexOfLast { it.timeMs <= positionMs + 300 }
     // Positions arrive every 250ms; advance smoothly between them for word-by-word fill.
     var smoothPos by remember { mutableLongStateOf(positionMs) }
@@ -1784,12 +1975,12 @@ private fun SyncedLyrics(lines: List<LyricLine>, positionMs: Long, onSeek: (Long
                             },
                         )
                     }
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = if (tablet) 15.dp else 10.dp),
             ) {
             Text(
                 if (isActive && line.text.isNotBlank()) karaoke(line.text, line.timeMs, end, smoothPos)
                 else androidx.compose.ui.text.AnnotatedString(line.text.ifBlank { "• • •" }),
-                style = LyricStyle,
+                style = lyricStyle,
                 color = Color.White.copy(alpha = alpha),
                 modifier = Modifier.fillMaxWidth(),
             )

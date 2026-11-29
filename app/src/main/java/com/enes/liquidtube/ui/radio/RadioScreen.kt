@@ -59,7 +59,6 @@ import com.enes.liquidtube.ui.components.ScreenScaffold
 import com.enes.liquidtube.ui.components.SectionHeader
 import com.enes.liquidtube.ui.components.appear
 import com.enes.liquidtube.ui.components.pressMenu
-import com.enes.liquidtube.ui.home.AccountButton
 import com.enes.liquidtube.ui.theme.AppTheme
 import com.enes.innertube.models.SongItem
 
@@ -102,7 +101,7 @@ fun RadioScreen() {
     val featured = featuredStations()
     val genres = genreStations()
 
-    ScreenScaffold(tr("Radio", "Radyo"), trailing = { AccountButton() }) {
+    ScreenScaffold(tr("Radio", "Radyo")) {
         item(key = "featured") {
             BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp).appear(0)) {
                 val cardWidth = phoneWidth(maxWidth) - Gutter * 2 - 20.dp
