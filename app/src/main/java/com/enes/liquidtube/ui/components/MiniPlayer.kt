@@ -3,6 +3,7 @@ package com.enes.liquidtube.ui.components
 import com.enes.liquidtube.ui.theme.tr
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
@@ -73,12 +74,27 @@ fun MiniPlayer(
                 detectHorizontalDragGestures(
                     onDragEnd = {
                         val dx = swipe.value
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        // Slide the old song out just far enough to be fully faded (so the swap is
+                        // hidden), switch, drop the new song in on the other side, then let it glide
+                        // home on one continuous spring — no stiff "wall" or holding on the old song.
+                        val hide = w * 0.6f
                         scope.launch {
                             when {
-                                dx < -swipeThreshold -> { swipe.animateTo(-size.width.toFloat() * 0.6f, tween(140)); connection.skipNext(); swipe.snapTo(size.width * 0.4f) }
-                                dx > swipeThreshold -> { swipe.animateTo(size.width.toFloat() * 0.6f, tween(140)); connection.skipPrevious(); swipe.snapTo(-size.width * 0.4f) }
+                                dx <= -swipeThreshold -> {
+                                    swipe.animateTo(-hide, tween(120, easing = FastOutLinearInEasing))
+                                    connection.skipNext()
+                                    swipe.snapTo(hide)
+                                    swipe.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 280f))
+                                }
+                                dx >= swipeThreshold -> {
+                                    swipe.animateTo(hide, tween(120, easing = FastOutLinearInEasing))
+                                    connection.skipPrevious()
+                                    swipe.snapTo(-hide)
+                                    swipe.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 280f))
+                                }
+                                else -> swipe.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 420f))
                             }
-                            swipe.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
                         }
                     },
                 ) { change, dragAmount ->
@@ -92,7 +108,8 @@ fun MiniPlayer(
         Row(
             Modifier.graphicsLayer {
                 translationX = swipe.value
-                alpha = 1f - (kotlin.math.abs(swipe.value) / (size.width.coerceAtLeast(1f))).coerceIn(0f, 0.7f)
+                // Fade right down to nothing by ~60% of the width, so the song swaps while hidden.
+                alpha = (1f - kotlin.math.abs(swipe.value) / (size.width.coerceAtLeast(1f) * 0.6f)).coerceIn(0f, 1f)
             },
             verticalAlignment = Alignment.CenterVertically,
         ) {

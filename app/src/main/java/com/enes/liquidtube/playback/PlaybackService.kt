@@ -424,6 +424,8 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
      */
     private var tail: ExoPlayer? = null
     private var tailStartMs = -1L          // position in the ending song where the overlap starts
+    private var tailWarmStart = -1L        // slightly before that, where the muted warm-up begins
+    private var tailWarmed = false         // the tail is already playing (muted) and warm
     private var handoffAt = 0L             // uptime when the overlap began; 0 = none
     private var ourTransition = false
     private var softStartAt = 0L           // manual skips fade in briefly
@@ -444,7 +446,8 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 val t = tail ?: return
-                if (handoffAt > 0) { if (isPlaying) t.play() else t.pause() }
+                // Keep the tail in step with pause/resume both while it warms up and during the overlap.
+                if (handoffAt > 0 || tailWarmed) { if (isPlaying) t.play() else t.pause() }
             }
         })
 
@@ -484,10 +487,15 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
         val pos = player.currentPosition
         val start = duration - fade
 
-        // 3. Shortly before the overlap, get the tail ready at the overlap point.
-        if (tail == null && pos >= start - 2500 && pos < start) {
+        // 3. Well before the overlap, get the tail ready at the overlap point. The lead is
+        //    generous so a streaming tail has time to buffer and be READY by the handoff;
+        //    a tail that loads late is the main cause of a missing or abrupt crossfade.
+        if (tail == null && pos >= start - 8000 && pos < start) {
             val item = player.currentMediaItem ?: return
             tailStartMs = start
+            // Prepared a touch before the overlap so the warm-up can start aligned with the
+            // main player (it plays the same stretch) rather than a seek-back later.
+            tailWarmStart = (start - 600).coerceAtLeast(0L)
             tail = ExoPlayer.Builder(this)
                 .setMediaSourceFactory(sourceFactory)
                 .setAudioAttributes(
@@ -495,26 +503,44 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
                     false,
                 )
                 .build().apply {
-                    setMediaItem(item, start)
-                    volume = 1f
+                    setMediaItem(item, tailWarmStart)
+                    volume = 0f
                     playWhenReady = false
                     prepare()
                 }
-            Log.i(TAG, "Crossfade: preparing tail at ${start}ms of ${item.mediaId}")
+            Log.i(TAG, "Crossfade: preparing tail at ${tailWarmStart}ms of ${item.mediaId}")
+        }
+
+        // 3b. Just before the overlap, start the tail muted and (near-)aligned so its audio
+        //     pipeline is already running. Taking it over at the handoff is then a volume
+        //     flip, not an AudioTrack cold start — which is what caused the little cut-off.
+        val warm = tail
+        if (warm != null && !tailWarmed && tailWarmStart >= 0 && pos >= tailWarmStart && pos < tailStartMs) {
+            if (warm.playbackState == Player.STATE_READY) {
+                warm.volume = 0f
+                warm.play()
+                tailWarmed = true
+            }
         }
 
         // 4. Overlap point reached: tail takes over the ending, player moves on.
         val t = tail
         if (t != null && pos >= tailStartMs) {
             if (t.playbackState == Player.STATE_READY) {
-                t.seekTo(pos)
-                t.play()
+                if (!tailWarmed) {
+                    // Tail only just became ready (warm-up never ran): start it now. Realign only
+                    // if we arrived noticeably late — a tiny offset isn't worth a decoder flush.
+                    if (pos - tailStartMs > 150) t.seekTo(pos)
+                    t.play()
+                }
+                // It was warming at volume 0; take over the ending at full now, seamlessly.
+                t.volume = 1f
                 ourTransition = true
                 player.volume = 0f
                 player.seekToNextMediaItem()
                 handoffAt = now
-                Log.i(TAG, "Crossfade: overlap started (${fade}ms)")
-            } else if (pos > tailStartMs + 1500) {
+                Log.i(TAG, "Crossfade: overlap started (${fade}ms, warmed=$tailWarmed)")
+            } else if (pos > tailStartMs + 3000) {
                 // Tail couldn't load in time: fall back to plain fade-out of this song.
                 releaseTail()
             }
@@ -527,6 +553,8 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
         tail?.release()
         tail = null
         tailStartMs = -1L
+        tailWarmStart = -1L
+        tailWarmed = false
         handoffAt = 0L
     }
 

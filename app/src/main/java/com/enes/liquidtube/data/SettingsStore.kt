@@ -58,6 +58,16 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_DATA_SAVER, enabled).apply()
     }
 
+    private val _boxyNowPlaying = MutableStateFlow(prefs.getBoolean(KEY_BOXY_NOW_PLAYING, false))
+    /** Portrait Now Playing: a smaller square "boxy" cover over a blurred backdrop
+     *  (the landscape look) instead of the full-bleed cropped artwork. */
+    val boxyNowPlaying: StateFlow<Boolean> = _boxyNowPlaying.asStateFlow()
+
+    fun setBoxyNowPlaying(enabled: Boolean) {
+        _boxyNowPlaying.value = enabled
+        prefs.edit().putBoolean(KEY_BOXY_NOW_PLAYING, enabled).apply()
+    }
+
     private val _autoplay = MutableStateFlow(prefs.getBoolean(KEY_AUTOPLAY, true))
     /** Keep the music going with similar songs when the queue runs out (the ∞ button). */
     val autoplay: StateFlow<Boolean> = _autoplay.asStateFlow()
@@ -253,6 +263,7 @@ class SettingsStore @Inject constructor(
         const val KEY_SMART_SIZE = "smart_size"
         const val KEY_SMART_CELL = "smart_cellular"
         const val KEY_DATA_SAVER = "data_saver"
+        const val KEY_BOXY_NOW_PLAYING = "boxy_now_playing"
         const val KEY_AUTOPLAY = "autoplay"
         const val KEY_CROSSFADE = "crossfade_s"
         const val KEY_ACCENT = "accent"

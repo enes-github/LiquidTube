@@ -63,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.enes.liquidtube.playback.LocalPlayerConnection
 import com.enes.liquidtube.ui.theme.AppTheme
 import com.enes.liquidtube.ui.glass.glassChip
@@ -125,10 +127,15 @@ fun Modifier.bounceClick(pressedScale: Float = 0.96f, onClick: () -> Unit): Modi
 }
 
 @Composable
-fun Artwork(url: String?, modifier: Modifier = Modifier, corner: Dp = 8.dp, small: Boolean = false) {
+fun Artwork(url: String?, modifier: Modifier = Modifier, corner: Dp = 8.dp, small: Boolean = false, crossfadeMs: Int = 0) {
     // Small thumbnails (rows, menus) ask YouTube for a 226px image instead of 544px:
     // a quarter of the bytes, so long lists fill in much faster.
-    val model = if (small && url != null) remember(url) { com.enes.innertube.hiResThumbnail(url, 226) } else url
+    val src = if (small && url != null) remember(url) { com.enes.innertube.hiResThumbnail(url, 226) } else url
+    // Opt-in crossfade (the Now Playing cover) so a song change melts instead of popping.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val model: Any? = if (crossfadeMs > 0 && src != null) {
+        remember(src) { ImageRequest.Builder(context).data(src).crossfade(crossfadeMs).build() }
+    } else src
     val c = AppTheme.colors
     val shape = RoundedCornerShape(corner)
     Box(

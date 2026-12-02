@@ -662,6 +662,27 @@ fun AccountScreen(onBack: () -> Unit, onSignIn: () -> Unit) {
                     colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
                 )
             }
+            val boxyArt by connection.settings.boxyNowPlaying.collectAsStateWithLifecycle()
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(tr("Boxy Cover Art", "Kutu Kapak"), style = AppTheme.type.body, color = c.label)
+                    Text(
+                        tr(
+                            "Portrait Now Playing shows a smaller square cover over a blurred background, like the landscape view, instead of the full-screen artwork.",
+                            "Dikey Çalınıyor ekranı, tam ekran kapak yerine yatay görünümdeki gibi bulanık arka plan üzerinde daha küçük kare bir kapak gösterir.",
+                        ),
+                        style = AppTheme.type.footnote, color = c.secondaryLabel,
+                    )
+                }
+                Switch(
+                    checked = boxyArt,
+                    onCheckedChange = connection.settings::setBoxyNowPlaying,
+                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
+                )
+            }
         }
 
         SettingsGroup(tr("LANGUAGE", "DİL")) {

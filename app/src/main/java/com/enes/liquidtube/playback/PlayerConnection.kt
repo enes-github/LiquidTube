@@ -206,6 +206,11 @@ class PlayerConnection @Inject constructor(
     private val _repeatMode = MutableStateFlow(Player.REPEAT_MODE_OFF)
     val repeatMode: StateFlow<Int> = _repeatMode.asStateFlow()
 
+    private val _advanceForward = MutableStateFlow(true)
+    /** Whether the last song change moved forward (next/autoplay) or back (previous) — so the
+     *  Now Playing cover can slide in from the matching side. */
+    val advanceForward: StateFlow<Boolean> = _advanceForward.asStateFlow()
+
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = sync(player)
 
@@ -215,6 +220,8 @@ class PlayerConnection @Inject constructor(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // Songs ending into the next one (autoplay / gapless / crossfade) advance forward.
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) _advanceForward.value = true
             controller?.let(::saveSession)
             mediaItem?.toSong()?.let {
                 library.addRecent(it)
@@ -555,20 +562,54 @@ class PlayerConnection @Inject constructor(
         s.artists.split(" & ", ", ", " feat", " ft.", " x ", " X ", " and ").first().trim().lowercase()
 
     /**
-     * Keeps a list's order but never lets the same artist play twice in a row when
-     * there's another song to put between (stations and autoplay).
+     * Keeps a list's order but spaces the same artist out: it won't place an artist again
+     * while one of their last [gap] songs is still in view, pulling a later, different
+     * artist forward instead. Falls back to the next song when the list leaves no choice
+     * (e.g. one artist dominates). Used by stations and autoplay.
      */
-    private fun spreadArtists(songs: List<SongItem>, after: SongItem?): List<SongItem> {
+    private fun spreadArtists(songs: List<SongItem>, after: SongItem?, gap: Int = 3): List<SongItem> {
         val pending = songs.toMutableList()
         val out = ArrayList<SongItem>(songs.size)
-        var last = after?.let(::primaryArtist)
+        val recent = ArrayDeque<String>()
+        after?.let { recent.addLast(primaryArtist(it)) }
         while (pending.isNotEmpty()) {
-            val i = pending.indexOfFirst { primaryArtist(it) != last }.let { if (it < 0) 0 else it }
+            val i = pending.indexOfFirst { primaryArtist(it) !in recent }.let { if (it < 0) 0 else it }
             val next = pending.removeAt(i)
             out += next
-            last = primaryArtist(next)
+            recent.addLast(primaryArtist(next))
+            while (recent.size > gap) recent.removeFirst()
         }
         return out
+    }
+
+    /**
+     * A loose identity for a song: its title and primary artist with version noise stripped,
+     * so the single and its "(Official Video)" / "- Official Music Video" / "(Audio)" land on
+     * the same key. Lets the station drop near-duplicates it would otherwise play back to back.
+     */
+    private fun songKey(s: SongItem): String {
+        val title = s.title.lowercase()
+            .replace(Regex("\\([^)]*\\)"), " ")        // (Official Video), (feat. X), (Remastered)
+            .replace(Regex("\\[[^\\]]*]"), " ")        // [Official Audio]
+            .replace(
+                Regex("\\s*[-–—]?\\s*(official\\s+)?(music\\s+|lyric[s]?\\s+)?(video|audio|visuali[sz]er|mv)\\s*$"),
+                " ",
+            )
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
+        return "$title|${primaryArtist(s)}"
+    }
+
+    /** Drops near-duplicates (single vs video version, the same song twice) from a station,
+     *  keeping the first of each and anything matching [seed] or an [alreadyQueued] key. */
+    private fun dedupeSongs(
+        songs: List<SongItem>,
+        seed: SongItem?,
+        alreadyQueued: Set<String> = emptySet(),
+    ): List<SongItem> {
+        val seen = HashSet(alreadyQueued)
+        seed?.let { seen += songKey(it) }
+        return songs.filter { seen.add(songKey(it)) }
     }
 
     fun playNext(song: SongItem) = withController { c ->
@@ -613,9 +654,9 @@ class PlayerConnection @Inject constructor(
         }
     }
 
-    fun skipNext() = withController { c -> if (c.hasNextMediaItem()) c.seekToNextMediaItem() }
+    fun skipNext() = withController { c -> _advanceForward.value = true; if (c.hasNextMediaItem()) c.seekToNextMediaItem() }
 
-    fun skipPrevious() = withController { c -> c.seekToPrevious() }
+    fun skipPrevious() = withController { c -> _advanceForward.value = false; c.seekToPrevious() }
 
     fun seekTo(ms: Long) {
         _positionMs.value = ms
@@ -690,9 +731,11 @@ class PlayerConnection @Inject constructor(
         }
         val seed = c.currentMediaItem?.mediaId ?: return
         radioJob = scope.launch {
-            val existing = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }.toSet()
+            val existingSongs = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).toSong() }
+            val existing = existingSongs.map { it.id }.toSet()
+            val existingKeys = existingSongs.map { songKey(it) }.toSet()
             val seedSong = c.currentMediaItem?.toSong()
-            val more = shapeStation(repository.radio(seed).filterNot { it.id in existing }, seedSong)
+            val more = shapeStation(repository.radio(seed).filterNot { it.id in existing }, seedSong, existingKeys)
                 .filterNot { it.id in existing }.take(25)
             if (more.isNotEmpty()) withController { it.addMediaItems(more.map { s -> s.toMediaItem() }) }
         }
@@ -757,8 +800,12 @@ class PlayerConnection @Inject constructor(
      * same artists into YouTube's radio, "discovery" drops songs you already play a lot,
      * "balanced" leaves the radio as it is.
      */
-    private fun shapeStation(radio: List<SongItem>, seed: SongItem?): List<SongItem> =
-        spreadArtists(shapeStationRaw(radio, seed), seed)
+    private fun shapeStation(
+        radio: List<SongItem>,
+        seed: SongItem?,
+        alreadyQueued: Set<String> = emptySet(),
+    ): List<SongItem> =
+        spreadArtists(dedupeSongs(shapeStationRaw(radio, seed), seed, alreadyQueued), seed)
 
     private fun shapeStationRaw(radio: List<SongItem>, seed: SongItem?): List<SongItem> {
         val counts = library.playCounts.value
@@ -924,10 +971,13 @@ class PlayerConnection @Inject constructor(
         _isBuffering.value = state == Player.STATE_BUFFERING
         if (p.mediaItemCount == 0) {
             if (radioJob?.isActive != true && pending.isEmpty()) _current.value = null
+            _durationMs.value = 0L
         } else {
             p.currentMediaItem?.toSong()?.let { _current.value = it }
+            // Keep the last known duration while a new song's is still unknown, so the progress
+            // bar doesn't flash to zero (and glitch) for a frame at a song change / crossfade.
+            p.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.let { _durationMs.value = it }
         }
-        _durationMs.value = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
         _positionMs.value = p.currentPosition
         _shuffle.value = p.shuffleModeEnabled || smartOrder != null
         _repeatMode.value = p.repeatMode

@@ -8,6 +8,9 @@ import android.app.Activity
 import android.media.AudioManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -89,6 +92,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.BlendMode
@@ -120,6 +124,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
+import coil3.request.crossfade
 import coil3.request.transformations
 import coil3.toBitmap
 import com.enes.liquidtube.playback.PlayerConnection
@@ -227,6 +232,7 @@ fun NowPlayingScreen(
     val song by connection.current.collectAsStateWithLifecycle()
     val current = song ?: return
     val isPlaying by connection.isPlaying.collectAsStateWithLifecycle()
+    val advanceForward by connection.advanceForward.collectAsStateWithLifecycle()
     val positionMs by connection.positionMs.collectAsStateWithLifecycle()
     val durationMs by connection.durationMs.collectAsStateWithLifecycle()
     val upNext by connection.upNext.collectAsStateWithLifecycle()
@@ -245,6 +251,7 @@ fun NowPlayingScreen(
     }
     val palette = rememberArtworkPalette(current.thumbnailUrl)
     val topColor = palette.top
+    val boxyArt by connection.settings.boxyNowPlaying.collectAsStateWithLifecycle()
 
     var lyrics by remember(current.id) { mutableStateOf<Lyrics?>(null) }
     var lyricsLoading by remember(current.id) { mutableStateOf(true) }
@@ -656,13 +663,19 @@ fun NowPlayingScreen(
                 )
                 }
             } else {
-            FullBleedArtwork(
-                url = current.thumbnailUrl,
-                palette = palette,
-                sharp = mode == PanelMode.Artwork,
-                isPlaying = isPlaying,
-                artModifier = if (mode == PanelMode.Artwork) artModifier else Modifier,
-            )
+            if (boxyArt) {
+                // Boxy: the landscape look in portrait — a blurred backdrop with a smaller
+                // square cover (drawn in the Artwork panel below) instead of full-bleed art.
+                LandscapeBackdrop(current.thumbnailUrl, palette)
+            } else {
+                FullBleedArtwork(
+                    url = current.thumbnailUrl,
+                    palette = palette,
+                    sharp = mode == PanelMode.Artwork,
+                    isPlaying = isPlaying,
+                    artModifier = if (mode == PanelMode.Artwork) artModifier else Modifier,
+                )
+            }
 
             Column(
                 Modifier
@@ -693,7 +706,29 @@ fun NowPlayingScreen(
                     val headerArt = if (mode != PanelMode.Artwork) artModifier else Modifier
                     when (panel) {
                         PanelMode.Artwork -> Column(Modifier.fillMaxSize()) {
-                            Spacer(Modifier.weight(1f))
+                            if (boxyArt) {
+                                // The cover slides in from the side the song came from (next from the
+                                // right, previous from the left), the old one sliding out the other way.
+                                AnimatedContent(
+                                    targetState = current,
+                                    contentKey = { it.id },
+                                    transitionSpec = {
+                                        val dir = if (advanceForward) 1 else -1
+                                        val slideSpec = spring<IntOffset>(dampingRatio = 0.9f, stiffness = 260f)
+                                        (slideInHorizontally(slideSpec) { w -> dir * w } + fadeIn(tween(260))) togetherWith
+                                            (slideOutHorizontally(slideSpec) { w -> -dir * w } + fadeOut(tween(260)))
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    label = "boxyCover",
+                                ) { s ->
+                                    // Only the settling cover carries the shared-element key, so the
+                                    // mini-player → full-screen morph never sees two with the same id.
+                                    val art = if (mode == PanelMode.Artwork && transition.targetState == EnterExitState.Visible) artModifier else Modifier
+                                    BigArtwork(s.thumbnailUrl, isPlaying, Modifier.fillMaxSize(), art)
+                                }
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
                             TitleRow(current, isFavorite, openArtist, toggleFavorite, big = tablet) {
                                 SongMoreMenu(current, connection, onCollapse, big = tablet)
                             }
@@ -804,7 +839,16 @@ private fun FullBleedArtwork(
         ImageRequest.Builder(context)
             .data(url)
             .size(544)
+            .crossfade(380)   // melt between songs instead of a hard pop on next/prev/gapless
             .transformations(ProgressiveArtTransformation(CoverAspect))
+            .build()
+    }
+    // The sharp cover is cropped taller than square, so it gets zoomed in. Pull a much
+    // larger source than the 544px list art so that zoom stays crisp instead of mushy.
+    val sharpCover = remember(url) {
+        ImageRequest.Builder(context)
+            .data(url?.let { com.enes.innertube.hiResThumbnail(it, 1200) })
+            .crossfade(380)
             .build()
     }
 
@@ -844,9 +888,10 @@ private fun FullBleedArtwork(
                 },
         ) {
             AsyncImage(
-                model = url,
+                model = sharpCover,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -902,8 +947,9 @@ private fun FullBleedArtwork(
 /**
  * Cover box aspect. Like Apple Music, the art is cropped taller than square (losing a
  * little at the sides) so it reaches down to the title before the blur takes over.
+ * Kept gentle (nearer square) so a square cover is only lightly zoomed and stays sharp.
  */
-private const val CoverAspect = 0.76f
+private const val CoverAspect = 0.84f
 
 @Composable
 private fun SongMoreMenu(song: SongItem, connection: PlayerConnection, onCollapse: () -> Unit, big: Boolean = false) {
@@ -1127,11 +1173,19 @@ private fun BigArtwork(url: String?, isPlaying: Boolean, modifier: Modifier, art
         spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow),
         label = "artScale",
     )
-    Box(modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        modifier.fillMaxWidth().padding(vertical = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Fit the square to whichever is smaller, so it never overflows a short screen.
+        val full = minOf(maxWidth, maxHeight).coerceAtLeast(120.dp)
+        // The paused-shrink is folded into the real size (not a draw-time scale): the shared
+        // element that flies in from the mini player follows the layout bounds, so when paused
+        // it lands already small instead of arriving full size and then snapping smaller.
+        val side = full * scale
         Box(
             Modifier
-                .aspectRatio(1f)
-                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .size(side)
                 .shadow(
                     elevation = 28.dp,
                     shape = RoundedCornerShape(12.dp),
@@ -1139,7 +1193,7 @@ private fun BigArtwork(url: String?, isPlaying: Boolean, modifier: Modifier, art
                     spotColor = Color.Black.copy(alpha = 0.6f),
                 ),
         ) {
-            Artwork(url, artModifier.fillMaxSize(), corner = 12.dp)
+            Artwork(url, artModifier.fillMaxSize(), corner = 12.dp, crossfadeMs = 380)
         }
     }
 }
@@ -1744,6 +1798,7 @@ private fun QueueToggle(icon: ImageVector, label: String, active: Boolean, accen
 private fun SwipeToRemove(enabled: Boolean, onRemove: () -> Unit, content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
+    val collapse = remember { Animatable(1f) }   // 1 = full height, 0 = closed away
     val density = LocalDensity.current
     val revealPx = with(density) { 92.dp.toPx() }
     var widthPx by remember { mutableFloatStateOf(1f) }
@@ -1751,15 +1806,25 @@ private fun SwipeToRemove(enabled: Boolean, onRemove: () -> Unit, content: @Comp
 
     fun commitRemove() {
         scope.launch {
-            offset.animateTo(-widthPx, tween(200))
+            // Slide the row out, then collapse its height so the list closes the gap
+            // smoothly instead of the row just vanishing.
+            offset.animateTo(-widthPx, tween(150))
+            collapse.animateTo(0f, tween(210))
             remove()
             offset.snapTo(0f)
+            collapse.snapTo(1f)
         }
     }
 
     Box(
         Modifier
             .fillMaxWidth()
+            .clipToBounds()
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val h = (placeable.height * collapse.value).roundToInt().coerceAtLeast(0)
+                layout(placeable.width, h) { placeable.place(0, 0) }
+            }
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
@@ -1781,19 +1846,22 @@ private fun SwipeToRemove(enabled: Boolean, onRemove: () -> Unit, content: @Comp
     ) {
         val revealed = -offset.value
         if (revealed > 0.5f) {
-            Box(
-                Modifier
-                    .align(Alignment.CenterEnd)
-                    .width(with(density) { revealed.toDp() })
-                    .fillMaxHeight()
-                    .padding(vertical = 4.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFFF453A))
-                    .clickable { commitRemove() },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (revealed > revealPx * 0.6f) {
-                    Text(tr("Remove", "Kaldır"), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1)
+            // matchParentSize pins this layer to the row's real height (the list measures
+            // rows with unbounded height, so a bare fillMaxHeight would collapse to a sliver).
+            Box(Modifier.matchParentSize()) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .width(with(density) { revealed.toDp() })
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFFF453A))
+                        .clickable { commitRemove() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (revealed > revealPx * 0.6f) {
+                        Text(tr("Remove", "Kaldır"), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1)
+                    }
                 }
             }
         }
