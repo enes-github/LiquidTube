@@ -625,6 +625,24 @@ class PlayerConnection @Inject constructor(
 
     private fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
+    private val stationArtworkCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /**
+     * A representative artist portrait for a Radio station tile — the top (most popular right now)
+     * artist for the seed. Cached so revisiting Radio is instant. Null when nothing matched, so the
+     * tile can fall back to its plain gradient.
+     */
+    suspend fun stationArtwork(seed: String): String? {
+        stationArtworkCache[seed]?.let { return it }
+        val page = repository.searchFiltered(seed, com.enes.innertube.models.SearchFilter.Artists).getOrNull()
+        val url = page?.items
+            ?.filterIsInstance<com.enes.innertube.models.CollectionItem>()
+            ?.firstOrNull { it.type == com.enes.innertube.models.CollectionType.ARTIST && !it.thumbnailUrl.isNullOrBlank() }
+            ?.thumbnailUrl
+        if (url != null) stationArtworkCache[seed] = url
+        return url
+    }
+
     /** Search a seed query and start a radio from the top result (Radio stations). */
     fun playFromQuery(query: String) {
         scope.launch {
@@ -894,6 +912,53 @@ class PlayerConnection @Inject constructor(
         }
     }
 
+    /**
+     * Read a public Spotify / Apple Music playlist link and rebuild it here: each song is
+     * searched on YouTube Music and the best match kept, then a new playlist is created from
+     * the matches. [onProgress] runs on the main thread as it works; [onResult] gives the
+     * outcome (or the failure) at the end.
+     */
+    fun importPlaylist(
+        url: String,
+        onProgress: (done: Int, total: Int, name: String) -> Unit,
+        onResult: (Result<ImportOutcome>) -> Unit,
+    ) {
+        scope.launch {
+            val source = repository.importSource(url).getOrElse { onResult(Result.failure(it)); return@launch }
+            val total = source.tracks.size
+            if (total == 0) { onResult(Result.failure(IllegalStateException("empty"))); return@launch }
+            onProgress(0, total, source.title)
+            val ids = ArrayList<String>(total)
+            val missed = ArrayList<String>()
+            source.tracks.forEachIndexed { i, track ->
+                val query = listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(" ")
+                val match = repository.searchSongs(query).getOrNull()?.let { pickMatch(it, track) }
+                if (match != null) ids.add(match.id)
+                else missed.add(listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(" — "))
+                onProgress(i + 1, total, source.title)
+            }
+            val name = source.title.ifBlank { tr("Imported Playlist", "İçe Aktarılan Liste") }
+            val playlistId = if (ids.isNotEmpty()) repository.createPlaylist(name, ids).getOrNull() else null
+            onResult(Result.success(ImportOutcome(playlistId, name, ids.size, total, missed)))
+        }
+    }
+
+    /** The YouTube Music result that best matches an imported track, or null if none is close. */
+    private fun pickMatch(results: List<SongItem>, track: com.enes.innertube.ImportedTrack): SongItem? {
+        if (results.isEmpty()) return null
+        fun tokens(s: String) = com.enes.liquidtube.data.FuzzySearch.normalize(s).split(' ').filter { it.isNotBlank() }.toSet()
+        val wantTitle = tokens(track.title)
+        val wantArtist = tokens(track.artist)
+        if (wantTitle.isEmpty()) return results.first()
+        val best = results.maxBy { r ->
+            val titleHit = (tokens(r.title) intersect wantTitle).size
+            val artistHit = (tokens(r.artists) intersect wantArtist).size
+            titleHit * 2 + artistHit
+        }
+        // Keep it only if it shares at least one title word, so a failed search doesn't add a wrong song.
+        return best.takeIf { (tokens(it.title) intersect wantTitle).isNotEmpty() }
+    }
+
     fun removeFromPlaylist(playlistId: String, song: SongItem, onDone: () -> Unit) {
         val setId = song.setVideoId ?: return toast(tr("Can't remove this song", "Bu şarkı kaldırılamıyor"))
         scope.launch {
@@ -1117,10 +1182,14 @@ class PlayerConnection @Inject constructor(
         val pos = c.currentPosition + 250
         var key: Any? = song.id
         var progress: Float? = null
+        var next2 = "" // the lines after next, for the roomier 4x3 / 4x4 lyrics widget
+        var next3 = ""
         val (prev, line, next) = when {
             synced != null && synced.isNotEmpty() -> {
                 val i = synced.indexOfLast { it.timeMs <= pos }
                 key = song.id to i
+                next2 = synced.getOrNull(i + 2)?.text.orEmpty()
+                next3 = synced.getOrNull(i + 3)?.text.orEmpty()
                 if (i < 0) Triple("", "♪", synced.first().text)
                 else {
                     // How far into the line we are, for the word-by-word fill: the line
@@ -1138,12 +1207,15 @@ class PlayerConnection @Inject constructor(
             }
             lyrics?.plain != null -> {
                 val lines = lyrics.plain.orEmpty().lines().filter { it.isNotBlank() }
+                next2 = lines.getOrNull(2).orEmpty()
+                next3 = lines.getOrNull(3).orEmpty()
                 Triple("", lines.firstOrNull().orEmpty(), lines.getOrNull(1).orEmpty())
             }
             widgetLyricsJob?.isActive == true -> Triple("", "…", "")
             else -> Triple("", tr("No lyrics for this song", "Bu şarkının sözleri yok"), "")
         }
-        if (onWidget) widget.update(context, song.title, song.artists, song.thumbnailUrl, key, prev, line, next, progress, c.isPlaying)
+        val fav = library.favorites.value.any { it.id == song.id }
+        if (onWidget) widget.update(context, song.title, song.artists, song.thumbnailUrl, key, prev, line, next, progress, c.isPlaying, fav, next2, next3)
         // Lock screen: only real sung lines (intros and gaps show the artist as usual).
         LockScreenLyrics.publish(
             if (onLockScreen && synced != null && line.isNotBlank() && line != "♪" && pos >= (synced.firstOrNull()?.timeMs ?: 0L)) "♪ $line" else null,
@@ -1223,3 +1295,14 @@ class PlayerConnection @Inject constructor(
         }
     }
 }
+
+/** The result of importing a Spotify / Apple Music playlist link. */
+data class ImportOutcome(
+    /** The created YouTube Music playlist id (without the "VL" browse prefix), or null if nothing matched. */
+    val playlistId: String?,
+    val name: String,
+    val matched: Int,
+    val total: Int,
+    /** "Title — Artist" for each source track no match was found for. */
+    val missed: List<String>,
+)

@@ -514,9 +514,17 @@ private fun TabNavHost(tab: Tab, controller: NavHostController) {
                     onOpenList = { kind -> controller.navigate(if (kind == "replay") "replay" else "library/songs/$kind") },
                     onOpenLibrary = { kind -> controller.navigate("library/grid/$kind") },
                 )
-                Tab.Search -> SearchScreen()
+                Tab.Search -> SearchScreen(onShowMoreHistory = { controller.navigate("search/history") })
             }
           }
+        }
+        composable("search/history") {
+            Page {
+                com.enes.liquidtube.ui.search.SearchHistoryScreen(
+                    onBack = { controller.popBackStack() },
+                    onRun = { controller.popBackStack() },
+                )
+            }
         }
         composable("library/songs/{kind}") { entry ->
             Page { SongListScreen(kind = entry.arguments?.getString("kind") ?: "recents", onBack = { controller.popBackStack() }) }
@@ -546,7 +554,43 @@ private fun TabNavHost(tab: Tab, controller: NavHostController) {
             Page { CollectionScreen(onBack = { controller.popBackStack() }) }
         }
         composable("account") {
-            Page { AccountScreen(onBack = { controller.popBackStack() }, onSignIn = { controller.navigate("login") }) }
+            Page {
+                com.enes.liquidtube.ui.account.AccountScreen(
+                    onBack = { controller.popBackStack() },
+                    onSignIn = { controller.navigate("login") },
+                    onOpen = { route -> controller.navigate(route) },
+                )
+            }
+        }
+        composable(com.enes.liquidtube.ui.account.SettingsRoute.PLAYBACK) {
+            Page { com.enes.liquidtube.ui.account.PlaybackSettingsScreen(onBack = { controller.popBackStack() }) }
+        }
+        composable(com.enes.liquidtube.ui.account.SettingsRoute.LYRICS) {
+            Page { com.enes.liquidtube.ui.account.LyricsSettingsScreen(onBack = { controller.popBackStack() }) }
+        }
+        composable(com.enes.liquidtube.ui.account.SettingsRoute.DOWNLOADS) {
+            Page { com.enes.liquidtube.ui.account.DownloadsSettingsScreen(onBack = { controller.popBackStack() }) }
+        }
+        composable(com.enes.liquidtube.ui.account.SettingsRoute.APPEARANCE) {
+            Page { com.enes.liquidtube.ui.account.AppearanceSettingsScreen(onBack = { controller.popBackStack() }) }
+        }
+        composable(com.enes.liquidtube.ui.account.SettingsRoute.GENERAL) {
+            Page { com.enes.liquidtube.ui.account.GeneralSettingsScreen(onBack = { controller.popBackStack() }) }
+        }
+        composable(com.enes.liquidtube.ui.account.SettingsRoute.ABOUT) {
+            Page { com.enes.liquidtube.ui.account.AboutSettingsScreen(onBack = { controller.popBackStack() }) }
+        }
+        composable(com.enes.liquidtube.ui.account.SettingsRoute.BACKUP) {
+            Page { com.enes.liquidtube.ui.account.BackupSettingsScreen(onBack = { controller.popBackStack() }) }
+        }
+        composable(com.enes.liquidtube.ui.account.SettingsRoute.IMPORT) {
+            Page {
+                com.enes.liquidtube.ui.account.ImportScreen(
+                    onBack = { controller.popBackStack() },
+                    onOpenCollection = { id -> controller.navigate("collection/$id") },
+                    onSignIn = { controller.navigate("login") },
+                )
+            }
         }
         composable("login") {
             Page { LoginScreen(onDone = { controller.popBackStack() }) }
@@ -1031,4 +1075,9 @@ object PendingNav {
     val collection = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     /** App-icon shortcut asked to open Search. */
     val openSearch = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** The "Show more" history page asked the Search tab to run something. */
+    val search = kotlinx.coroutines.flow.MutableStateFlow<PendingSearch?>(null)
 }
+
+/** [remember] = false for genre tiles, which record themselves rather than as a typed search. */
+data class PendingSearch(val query: String, val remember: Boolean = true)

@@ -36,25 +36,20 @@ data class SearchUiState(
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val repository: MusicRepository,
-    @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
+    private val searchHistory: com.enes.liquidtube.data.SearchHistory,
 ) : ViewModel() {
 
-    private val prefs = context.getSharedPreferences("search", android.content.Context.MODE_PRIVATE)
-    private val _history = MutableStateFlow(
-        prefs.getString("history", null)?.split("\n")?.filter { it.isNotBlank() }.orEmpty()
-    )
-    /** Recently searched queries, newest first. */
-    val history: StateFlow<List<String>> = _history.asStateFlow()
+    /** Everything you searched or opened from search, newest first. */
+    val history: StateFlow<List<com.enes.liquidtube.data.SearchEntry>> = searchHistory.entries
 
-    private fun remember(q: String) {
-        _history.value = (listOf(q) + _history.value.filterNot { it.equals(q, ignoreCase = true) }).take(10)
-        prefs.edit().putString("history", _history.value.joinToString("\n")).apply()
-    }
+    fun clearHistory() = searchHistory.clear()
+    fun removeHistory(entry: com.enes.liquidtube.data.SearchEntry) = searchHistory.remove(entry)
 
-    fun clearHistory() {
-        _history.value = emptyList()
-        prefs.edit().remove("history").apply()
-    }
+    /** You opened this from the current results: remember the page itself. */
+    fun recordOpened(entry: com.enes.liquidtube.data.SearchEntry) = searchHistory.addOpened(entry, _state.value.query)
+
+    /** A genre tile or history entry that isn't a typed search: remember it. */
+    fun record(entry: com.enes.liquidtube.data.SearchEntry) = searchHistory.add(entry)
 
     private val _state = MutableStateFlow(SearchUiState())
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
@@ -116,11 +111,12 @@ class SearchViewModel @Inject constructor(
         queries.value = value
     }
 
-    fun searchNow(query: String = _state.value.query) {
+    /** [remember] = false for runs that aren't a typed search (a genre tile records itself). */
+    fun searchNow(query: String = _state.value.query, remember: Boolean = true) {
         _state.update { it.copy(query = query) }
         val q = query.trim()
         if (q.isNotEmpty()) {
-            remember(q)
+            if (remember) searchHistory.add(com.enes.liquidtube.data.SearchEntry.Query(q))
             viewModelScope.launch { run(q) }
         }
     }

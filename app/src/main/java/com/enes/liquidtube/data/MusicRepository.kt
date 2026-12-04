@@ -37,6 +37,10 @@ class MusicRepository {
 
     suspend fun searchSongs(query: String): Result<List<SongItem>> = io("searchSongs") { InnerTube.searchSongs(query) }
 
+    /** Read a public Spotify / Apple Music playlist link into a list of title+artist pairs. */
+    suspend fun importSource(url: String): Result<com.enes.innertube.ImportedPlaylist> =
+        io("importSource") { com.enes.innertube.PlaylistImport.fetch(url) }
+
     suspend fun search(query: String): Result<SearchResults> = io("search") { InnerTube.search(query) }
 
     suspend fun home(): Result<List<FeedShelf>> = io("home") { InnerTube.home() }

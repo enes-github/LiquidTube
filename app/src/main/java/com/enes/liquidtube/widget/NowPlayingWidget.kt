@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.util.SizeF
 import android.widget.RemoteViews
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
@@ -80,8 +81,8 @@ object WidgetState {
             if (artUrl != null) {
                 scope.launch {
                     val request = ImageRequest.Builder(app)
-                        .data(com.enes.innertube.hiResThumbnail(artUrl, 226))
-                        .size(226)
+                        .data(com.enes.innertube.hiResThumbnail(artUrl, 512))
+                        .size(400)
                         .allowHardware(false)
                         .build()
                     val result = SingletonImageLoader.get(app).execute(request)
@@ -99,28 +100,57 @@ object WidgetState {
         val manager = AppWidgetManager.getInstance(context)
         val ids = manager.getAppWidgetIds(ComponentName(context, NowPlayingWidget::class.java))
         if (ids.isEmpty()) return
-        val views = RemoteViews(context.packageName, R.layout.widget_now_playing).apply {
-            setTextViewText(R.id.widget_title, title ?: "Not Playing")
-            setTextViewText(R.id.widget_artist, artist ?: "LiquidTube")
-            val a = art
-            if (a != null) setImageViewBitmap(R.id.widget_art, a) else setImageViewResource(R.id.widget_art, android.R.color.transparent)
-            setImageViewResource(R.id.widget_play, if (playing) R.drawable.ic_w_pause else R.drawable.ic_w_play)
-            setImageViewResource(R.id.widget_fav, if (favorite) R.drawable.ic_w_star else R.drawable.ic_w_star_outline)
-            setOnClickPendingIntent(R.id.widget_play, action(context, NowPlayingWidget.ACTION_PLAY, 1))
-            setOnClickPendingIntent(R.id.widget_next, action(context, NowPlayingWidget.ACTION_NEXT, 2))
-            setOnClickPendingIntent(R.id.widget_prev, action(context, NowPlayingWidget.ACTION_PREV, 3))
-            setOnClickPendingIntent(R.id.widget_fav, action(context, NowPlayingWidget.ACTION_FAV, 4))
-            setOnClickPendingIntent(
-                R.id.widget_art,
-                PendingIntent.getActivity(
-                    context, 5,
-                    Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                ),
-            )
-        }
+        // One widget, three layouts; the launcher swaps between them live as it's resized.
+        // Keys are the smallest size each layout is allowed to take (dp): the launcher picks
+        // the largest layout that fits. Small (cover + play) is the floor, so everything
+        // down to 2x2 has a layout. See widget_now_playing_info.xml for the resize bounds.
+        val small = RemoteViews(context.packageName, R.layout.widget_now_playing_small).also { bindSmall(context, it) }
+        val wide = RemoteViews(context.packageName, R.layout.widget_now_playing).also { bindFull(context, it) }
+        val card = RemoteViews(context.packageName, R.layout.widget_now_playing_card).also { bindFull(context, it) }
+        // Thresholds are the smallest size (dp) each layout may take; the launcher picks the
+        // largest that fits. 'small' (cover + button) must cover everything up to ~2 columns,
+        // so the row/card thresholds sit above a 2-column width (which can be ~170dp+ on some
+        // launchers) — otherwise a narrow 2xN would wrongly pick the 4-column row and clip.
+        val views = RemoteViews(
+            mapOf(
+                SizeF(100f, 100f) to small,   // 1-2 columns, any height: cover + play button
+                SizeF(208f, 104f) to wide,    // 3-4 columns, short: the horizontal row
+                SizeF(208f, 172f) to card,    // 3-4 columns, tall: the art-forward card
+            ),
+        )
         manager.updateAppWidget(ids, views)
     }
+
+    /** 2x2: cover art plus the play/pause button that lifts out of its corner. */
+    private fun bindSmall(context: Context, v: RemoteViews) {
+        val a = art
+        if (a != null) v.setImageViewBitmap(R.id.widget_art, a) else v.setImageViewResource(R.id.widget_art, android.R.color.transparent)
+        v.setImageViewResource(R.id.widget_play_icon, if (playing) R.drawable.ic_w_pause else R.drawable.ic_w_play)
+        v.setOnClickPendingIntent(R.id.widget_play, action(context, NowPlayingWidget.ACTION_PLAY, 1))
+        v.setOnClickPendingIntent(R.id.widget_art, openApp(context))
+    }
+
+    /** The wide row and the big card: both carry title, artist and the full controls. */
+    private fun bindFull(context: Context, v: RemoteViews) {
+        v.setTextViewText(R.id.widget_title, title ?: "Not Playing")
+        v.setTextViewText(R.id.widget_artist, artist ?: "LiquidTube")
+        val a = art
+        if (a != null) v.setImageViewBitmap(R.id.widget_art, a) else v.setImageViewResource(R.id.widget_art, android.R.color.transparent)
+        v.setImageViewResource(R.id.widget_play, if (playing) R.drawable.ic_w_pause else R.drawable.ic_w_play)
+        v.setImageViewResource(R.id.widget_fav, if (favorite) R.drawable.ic_w_star else R.drawable.ic_w_star_outline)
+        v.setOnClickPendingIntent(R.id.widget_play, action(context, NowPlayingWidget.ACTION_PLAY, 1))
+        v.setOnClickPendingIntent(R.id.widget_next, action(context, NowPlayingWidget.ACTION_NEXT, 2))
+        v.setOnClickPendingIntent(R.id.widget_prev, action(context, NowPlayingWidget.ACTION_PREV, 3))
+        v.setOnClickPendingIntent(R.id.widget_fav, action(context, NowPlayingWidget.ACTION_FAV, 4))
+        v.setOnClickPendingIntent(R.id.widget_art, openApp(context))
+    }
+
+    private fun openApp(context: Context): PendingIntent =
+        PendingIntent.getActivity(
+            context, 5,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
 
     private fun action(context: Context, action: String, code: Int): PendingIntent =
         PendingIntent.getBroadcast(

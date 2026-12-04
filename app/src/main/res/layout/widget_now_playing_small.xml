@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2x2: no card — the cover on the wallpaper, with a large translucent liquid-glass
+     play/pause button that grows out past its bottom-end corner onto the wallpaper.
+     The tint lives on the button only (its frosted glass fill); the cover is untinted. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="3dp">
+
+    <ImageView
+        android:id="@+id/widget_art"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginEnd="22dp"
+        android:layout_marginBottom="22dp"
+        android:background="@drawable/widget_cover_bg"
+        android:clipToOutline="true"
+        android:scaleType="centerCrop" />
+
+    <!-- Half on the cover, half spilling onto the wallpaper beyond its corner. -->
+    <FrameLayout
+        android:id="@+id/widget_play"
+        android:layout_width="72dp"
+        android:layout_height="72dp"
+        android:layout_gravity="bottom|end"
+        android:background="@drawable/widget_play_btn_bg">
+
+        <ImageView
+            android:id="@+id/widget_play_icon"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:padding="21dp"
+            android:src="@drawable/ic_w_play" />
+    </FrameLayout>
+</FrameLayout>

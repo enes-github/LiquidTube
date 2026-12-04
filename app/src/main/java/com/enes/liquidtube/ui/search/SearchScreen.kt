@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,7 +30,19 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.Celebration
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Piano
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.WifiOff
@@ -50,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -75,40 +89,87 @@ import com.enes.innertube.models.SongItem
 import com.enes.liquidtube.ui.theme.AppTheme
 import com.enes.liquidtube.ui.components.ScreenScaffold
 import com.enes.liquidtube.ui.components.appear
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.HorizontalDivider
-import com.enes.liquidtube.ui.glass.glassChip
+import com.enes.liquidtube.data.SearchEntry
+import com.enes.liquidtube.ui.components.NavActions
+import kotlinx.coroutines.launch
 
-private data class Category(private val en: String, val query: String, val colors: List<Color>) {
+internal data class Category(
+    val en: String,
+    val query: String,
+    val colors: List<Color>,
+    val icon: ImageVector,
+    /** Seed for the currently-popular artist portrait shown on the tile. */
+    val artistSeed: String,
+) {
     /** Shown on the tile, in the app's language. */
     val name: String get() = tr(en, CATEGORY_TR[en] ?: en)
 }
 
 private val CATEGORY_TR = mapOf("Pop" to "Pop", "Hip-Hop" to "Hip-Hop", "Chill" to "Sakin", "Rock" to "Rock", "Dance" to "Dans", "Workout" to "Spor", "Focus" to "Odaklanma", "Indie" to "Indie", "Jazz" to "Caz", "Turkish" to "Türkçe", "Classical" to "Klasik", "R&B" to "R&B", "Party" to "Parti", "Romance" to "Romantik", "Sleep" to "Uyku", "Feel Good" to "Keyifli")
 
-private val categories = listOf(
-    Category("Pop", "pop hits", listOf(Color(0xFFFF2D92), Color(0xFFFF6B6B))),
-    Category("Hip-Hop", "hip hop hits", listOf(Color(0xFF6A3093), Color(0xFFA044FF))),
-    Category("Chill", "chill vibes", listOf(Color(0xFF2193B0), Color(0xFF6DD5ED))),
-    Category("Rock", "rock hits", listOf(Color(0xFF373B44), Color(0xFF4286F4))),
-    Category("Dance", "dance hits", listOf(Color(0xFFF953C6), Color(0xFFB91D73))),
-    Category("R&B", "rnb hits", listOf(Color(0xFF8E2DE2), Color(0xFF4A00E0))),
-    Category("Workout", "workout hits", listOf(Color(0xFFED213A), Color(0xFF93291E))),
-    Category("Focus", "focus music", listOf(Color(0xFF11998E), Color(0xFF38EF7D))),
-    Category("Indie", "indie hits", listOf(Color(0xFFF7971E), Color(0xFFFFD200))),
-    Category("Jazz", "jazz essentials", listOf(Color(0xFF1D2B64), Color(0xFFF8CDDA))),
-    Category("Turkish", "türkçe pop hits", listOf(Color(0xFFE52D27), Color(0xFFB31217))),
-    Category("Classical", "classical essentials", listOf(Color(0xFF603813), Color(0xFFB29F94))),
+internal val categories = listOf(
+    Category("Pop", "pop hits", listOf(Color(0xFFFF2D92), Color(0xFFFF6B6B)), Icons.Rounded.MusicNote, "pop"),
+    Category("Hip-Hop", "hip hop hits", listOf(Color(0xFF6A3093), Color(0xFFA044FF)), Icons.Rounded.Bolt, "rap"),
+    Category("Chill", "chill vibes", listOf(Color(0xFF2193B0), Color(0xFF6DD5ED)), Icons.Rounded.AcUnit, "lofi"),
+    Category("Rock", "rock hits", listOf(Color(0xFF373B44), Color(0xFF4286F4)), Icons.Rounded.Album, "rock"),
+    Category("Dance", "dance hits", listOf(Color(0xFFF953C6), Color(0xFFB91D73)), Icons.Rounded.Celebration, "dance music"),
+    Category("R&B", "rnb hits", listOf(Color(0xFF8E2DE2), Color(0xFF4A00E0)), Icons.Rounded.Headphones, "r&b"),
+    Category("Workout", "workout hits", listOf(Color(0xFFED213A), Color(0xFF93291E)), Icons.Rounded.FitnessCenter, "trap"),
+    Category("Focus", "focus music", listOf(Color(0xFF11998E), Color(0xFF38EF7D)), Icons.Rounded.CenterFocusStrong, "ambient"),
+    Category("Indie", "indie hits", listOf(Color(0xFFF7971E), Color(0xFFFFD200)), Icons.Rounded.Brush, "indie"),
+    Category("Jazz", "jazz essentials", listOf(Color(0xFF1D2B64), Color(0xFFF8CDDA)), Icons.Rounded.Piano, "jazz"),
+    Category("Turkish", "türkçe pop hits", listOf(Color(0xFFE52D27), Color(0xFFB31217)), Icons.Rounded.Public, "türkçe pop"),
+    Category("Classical", "classical essentials", listOf(Color(0xFF603813), Color(0xFFB29F94)), Icons.Rounded.LibraryMusic, "classical"),
 )
 
+internal fun categoryNamed(en: String) = categories.firstOrNull { it.en == en }
+
 @Composable
-fun SearchScreen(viewModel: SearchViewModel = hiltViewModel()) {
+fun SearchScreen(onShowMoreHistory: () -> Unit = {}, viewModel: SearchViewModel = hiltViewModel()) {
     val gridAcross = if (com.enes.liquidtube.ui.components.isLandscape()) 4 else 2
     val connection = LocalPlayerConnection.current ?: return
     val state by viewModel.state.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
     val showCategories = state.query.isBlank()
-    val nav = LocalNavActions.current
+    val baseNav = LocalNavActions.current
+    // Every artist / album / playlist opened from results (the shelves open pages themselves)
+    // is remembered, so "Recently Searched" can reopen the page directly.
+    val nav = remember(baseNav, state.results, state.filtered) {
+        val shown = buildList {
+            state.results.topCollection?.let { add(it) }
+            addAll(state.results.artists); addAll(state.results.albums); addAll(state.results.playlists)
+            addAll(state.filtered.filterIsInstance<CollectionItem>())
+        }
+        NavActions(
+            openCollection = { id ->
+                shown.firstOrNull { it.browseId == id }?.let { viewModel.recordOpened(SearchEntry.Collection(it)) }
+                baseNav.openCollection(id)
+            },
+            openAccount = baseNav.openAccount,
+            openSection = baseNav.openSection,
+            openAddSongs = baseNav.openAddSongs,
+        )
+    }
+
+    // The "Show more" page asked to run a search.
+    LaunchedEffect(Unit) {
+        com.enes.liquidtube.ui.navigation.PendingNav.search.collect { req ->
+            if (req != null) {
+                com.enes.liquidtube.ui.navigation.PendingNav.search.value = null
+                keyboard?.hide()
+                viewModel.searchNow(req.query, req.remember)
+            }
+        }
+    }
+
+    // A currently-popular artist portrait per genre tile (fetched in parallel, cached).
+    val artwork = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+    LaunchedEffect(Unit) {
+        categories.forEach { cat ->
+            launch { connection.stationArtwork(cat.artistSeed)?.let { artwork[cat.en] = it } }
+        }
+    }
     // The field owns its text (synchronously): routing every keystroke through the view
     // model's flow and back can drop fast keystrokes. Outside changes (a category, a
     // recent search, the clear button) still flow in.
@@ -165,6 +226,7 @@ fun SearchScreen(viewModel: SearchViewModel = hiltViewModel()) {
     val noResults = !state.isLoading && state.query.trim().length >= 2 &&
         (if (filtering) state.filtered.isEmpty() else state.results.isEmpty)
 
+    androidx.compose.runtime.CompositionLocalProvider(LocalNavActions provides nav) {
     ScreenScaffold(tr("Search", "Ara"), state = listState) {
         item(key = "field") {
             SearchField(
@@ -221,21 +283,31 @@ fun SearchScreen(viewModel: SearchViewModel = hiltViewModel()) {
                             )
                         }
                     }
-                    itemsIndexed(history.take(6), key = { _, q -> "h-$q" }) { i, q ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .pressMenu(onClick = { keyboard?.hide(); viewModel.searchNow(q) }, menu = null, highlight = true)
-                                .padding(start = Gutter)
-                                .appear(i),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Rounded.History, null, tint = c.secondaryLabel, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(14.dp))
-                            Box(Modifier.weight(1f).height(48.dp), contentAlignment = Alignment.CenterStart) {
-                                Text(q, style = AppTheme.type.body, color = c.label, maxLines = 1)
-                                HorizontalDivider(Modifier.align(Alignment.BottomStart), thickness = 0.5.dp, color = c.separator)
-                            }
+                    val shown = history.take(RECENT_SHOWN)
+                    itemsIndexed(shown, key = { _, e -> "h-${e.key}" }) { i, entry ->
+                        HistoryEntryRow(
+                            entry,
+                            showDivider = i != shown.lastIndex || history.size > RECENT_SHOWN,
+                            onClick = {
+                                keyboard?.hide()
+                                openHistoryEntry(entry, viewModel, connection, baseNav)
+                            },
+                            onRemove = { viewModel.removeHistory(entry) },
+                            modifier = Modifier.appear(i),
+                        )
+                    }
+                    if (history.size > RECENT_SHOWN) {
+                        item(key = "recent-more") {
+                            Text(
+                                tr("Show more", "Daha fazla göster"),
+                                style = AppTheme.type.subhead.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                                color = c.accent,
+                                modifier = Modifier
+                                    .padding(start = Gutter - 6.dp, top = 2.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { keyboard?.hide(); onShowMoreHistory() }
+                                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                            )
                         }
                     }
                 }
@@ -246,9 +318,12 @@ fun SearchScreen(viewModel: SearchViewModel = hiltViewModel()) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         pair.forEach { cat ->
-                            CategoryTile(cat, Modifier.weight(1f)) {
+                            com.enes.liquidtube.ui.components.DuotoneTile(
+                                cat.name, cat.colors, cat.icon, artwork[cat.en], Modifier.weight(1f),
+                            ) {
                                 keyboard?.hide()
-                                viewModel.searchNow(cat.query)
+                                viewModel.record(SearchEntry.Genre(cat.en))
+                                viewModel.searchNow(cat.query, remember = false)
                             }
                         }
                     }
@@ -267,17 +342,23 @@ fun SearchScreen(viewModel: SearchViewModel = hiltViewModel()) {
             filtering -> filteredResults(
                 state.filtered,
                 loadingMore = state.loadingMore,
-                onSong = { songs, i -> keyboard?.hide(); connection.play(songs, i) },
+                onSong = { songs, i ->
+                    keyboard?.hide()
+                    songs.getOrNull(i)?.let { viewModel.recordOpened(SearchEntry.Song(it)) }
+                    connection.play(songs, i)
+                },
                 onCollection = { keyboard?.hide(); nav.openCollection(it.browseId) },
             )
             else -> searchResults(state.results, onSong = {
                 keyboard?.hide()
+                viewModel.recordOpened(SearchEntry.Song(it))
                 connection.playSong(it)
             }, onCollection = {
                 keyboard?.hide()
                 nav.openCollection(it.browseId)
             }, onSeeAll = viewModel::setFilter)
         }
+    }
     }
 }
 
@@ -418,24 +499,6 @@ private fun SearchFilter.localizedLabel(): String = when (this) {
     SearchFilter.Playlists -> tr("Playlists", "Çalma Listeleri")
     SearchFilter.Community -> tr("Community Playlists", "Topluluk Listeleri")
     SearchFilter.Videos -> tr("Videos", "Videolar")
-}
-
-@Composable
-private fun CategoryTile(category: Category, modifier: Modifier, onClick: () -> Unit) {
-    Box(
-        modifier
-            .aspectRatio(1.6f)
-            .bounceClick(onClick = onClick)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Brush.linearGradient(category.colors)),
-    ) {
-        Text(
-            category.name,
-            style = AppTheme.type.headline,
-            color = Color.White,
-            modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
-        )
-    }
 }
 
 /** A song from your own library matching the search; [line] = the lyric that matched. */

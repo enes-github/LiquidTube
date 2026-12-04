@@ -34,14 +34,22 @@ import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -61,6 +69,7 @@ import com.enes.liquidtube.ui.components.appear
 import com.enes.liquidtube.ui.components.pressMenu
 import com.enes.liquidtube.ui.theme.AppTheme
 import com.enes.innertube.models.SongItem
+import kotlinx.coroutines.launch
 
 import com.enes.liquidtube.ui.theme.tr
 
@@ -70,6 +79,8 @@ private data class Station(
     val query: String,
     val colors: List<Color>,
     val icon: ImageVector = Icons.Rounded.Sensors,
+    /** Seed used to pull a representative (currently popular) artist portrait for the tile. */
+    val artistSeed: String = query,
 )
 
 @Composable
@@ -81,14 +92,14 @@ private fun featuredStations() = listOf(
 
 @Composable
 private fun genreStations() = listOf(
-    Station(tr("Pop", "Pop"), "", "pop hits", listOf(Color(0xFFFF2D92), Color(0xFFFF6477)), Icons.Rounded.MusicNote),
-    Station(tr("Hip-Hop", "Hip-Hop"), "", "hip hop hits", listOf(Color(0xFF8E2DE2), Color(0xFFFA2D48)), Icons.Rounded.Bolt),
-    Station(tr("Rock", "Rock"), "", "rock classics", listOf(Color(0xFF3A3A3C), Color(0xFF8E8E93)), Icons.Rounded.Album),
-    Station(tr("Electronic", "Elektronik"), "", "electronic dance hits", listOf(Color(0xFF00B4DB), Color(0xFF0083B0)), Icons.Rounded.Sensors),
-    Station(tr("R&B", "R&B"), "", "rnb hits", listOf(Color(0xFF7F00FF), Color(0xFFE100FF)), Icons.Rounded.Headphones),
-    Station(tr("Jazz", "Caz"), "", "jazz classics", listOf(Color(0xFF1D976C), Color(0xFF93F9B9)), Icons.Rounded.Piano),
-    Station(tr("Party", "Parti"), "", "party hits", listOf(Color(0xFFF7971E), Color(0xFFFFD200)), Icons.Rounded.Celebration),
-    Station(tr("Workout", "Spor"), "", "workout motivation", listOf(Color(0xFFED213A), Color(0xFF93291E)), Icons.Rounded.FitnessCenter),
+    Station(tr("Pop", "Pop"), "", "pop hits", listOf(Color(0xFFFF2D92), Color(0xFFFF6477)), Icons.Rounded.MusicNote, artistSeed = "pop"),
+    Station(tr("Hip-Hop", "Hip-Hop"), "", "hip hop hits", listOf(Color(0xFF8E2DE2), Color(0xFFFA2D48)), Icons.Rounded.Bolt, artistSeed = "rap"),
+    Station(tr("Rock", "Rock"), "", "rock classics", listOf(Color(0xFF3A3A3C), Color(0xFF8E8E93)), Icons.Rounded.Album, artistSeed = "rock"),
+    Station(tr("Electronic", "Elektronik"), "", "electronic dance hits", listOf(Color(0xFF00B4DB), Color(0xFF0083B0)), Icons.Rounded.Sensors, artistSeed = "edm"),
+    Station(tr("R&B", "R&B"), "", "rnb hits", listOf(Color(0xFF7F00FF), Color(0xFFE100FF)), Icons.Rounded.Headphones, artistSeed = "r&b"),
+    Station(tr("Jazz", "Caz"), "", "jazz classics", listOf(Color(0xFF1D976C), Color(0xFF93F9B9)), Icons.Rounded.Piano, artistSeed = "jazz"),
+    Station(tr("Party", "Parti"), "", "party hits", listOf(Color(0xFFF7971E), Color(0xFFFFD200)), Icons.Rounded.Celebration, artistSeed = "dance pop"),
+    Station(tr("Workout", "Spor"), "", "workout motivation", listOf(Color(0xFFED213A), Color(0xFF93291E)), Icons.Rounded.FitnessCenter, artistSeed = "trap"),
 )
 
 @Composable
@@ -100,6 +111,15 @@ fun RadioScreen() {
     val personal = recents.distinctBy { it.artists.substringBefore(",").substringBefore(" & ").trim() }.take(10)
     val featured = featuredStations()
     val genres = genreStations()
+
+    // A real, currently-popular artist portrait per genre tile. Fetched in parallel, cached in the
+    // connection so revisiting Radio is instant; tiles without a match stay on their plain gradient.
+    val artwork = remember { mutableStateMapOf<String, String>() }
+    LaunchedEffect(Unit) {
+        genres.forEach { station ->
+            launch { connection.stationArtwork(station.artistSeed)?.let { artwork[station.name] = it } }
+        }
+    }
 
     ScreenScaffold(tr("Radio", "Radyo")) {
         item(key = "featured") {
@@ -148,7 +168,9 @@ fun RadioScreen() {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     pair.forEach { station ->
-                        GenreTile(station, Modifier.weight(1f)) { connection.playFromQuery(station.query) }
+                        com.enes.liquidtube.ui.components.DuotoneTile(
+                            station.name, station.colors, station.icon, artwork[station.name], Modifier.weight(1f),
+                        ) { connection.playFromQuery(station.query) }
                     }
                 }
             }
@@ -250,25 +272,3 @@ private fun PersonalStationCard(song: SongItem, modifier: Modifier, onClick: () 
     }
 }
 
-@Composable
-private fun GenreTile(station: Station, modifier: Modifier, onClick: () -> Unit) {
-    Box(
-        modifier
-            .aspectRatio(1.5f)
-            .pressMenu(onClick = onClick, menu = null)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Brush.linearGradient(station.colors)),
-    ) {
-        Icon(
-            station.icon, null,
-            tint = Color.White.copy(alpha = 0.22f),
-            modifier = Modifier.size(84.dp).align(Alignment.TopEnd).offset(x = 14.dp, y = (-10).dp),
-        )
-        Text(
-            station.name,
-            style = AppTheme.type.headline,
-            color = Color.White,
-            modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
-        )
-    }
-}
