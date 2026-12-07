@@ -321,6 +321,15 @@ fun AppScaffold(connection: PlayerConnection) {
                     com.enes.liquidtube.ui.onboarding.OnboardingFlow(onDone = { connection.settings.setOnboardingSeen() })
                 }
             }
+            // Once, after the welcome tour: what's new in this version.
+            if (onboardingSeen) {
+                val whatsNewContext = androidx.compose.ui.platform.LocalContext.current
+                androidx.compose.runtime.LaunchedEffect(Unit) { com.enes.liquidtube.ui.help.WhatsNew.check(whatsNewContext) }
+                if (com.enes.liquidtube.ui.help.WhatsNew.show) {
+                    // Above the app, like the welcome tour.
+                    Box(Modifier.fillMaxSize().zIndex(49f)) { com.enes.liquidtube.ui.help.WhatsNewScreen() }
+                }
+            }
             // The whole screen is recorded for menus/sheets to blur only while one is open:
             // drawing through a recorded layer degrades Now Playing's progressive blur.
             Box(
@@ -561,6 +570,27 @@ private fun TabNavHost(tab: Tab, controller: NavHostController) {
                     onOpen = { route -> controller.navigate(route) },
                 )
             }
+        }
+        composable(com.enes.liquidtube.ui.account.SettingsRoute.ACCOUNT) {
+            Page { com.enes.liquidtube.ui.account.LiquidAccountScreen(onBack = { controller.popBackStack() }) }
+        }
+        composable(com.enes.liquidtube.ui.account.SettingsRoute.YOUTUBE) {
+            Page {
+                com.enes.liquidtube.ui.account.YouTubeAccountScreen(
+                    onBack = { controller.popBackStack() }, onSignIn = { controller.navigate("login") },
+                )
+            }
+        }
+        composable(com.enes.liquidtube.ui.account.SettingsRoute.HELP) {
+            Page {
+                com.enes.liquidtube.ui.account.HelpScreen(
+                    onBack = { controller.popBackStack() },
+                    onGuide = { controller.navigate(com.enes.liquidtube.ui.account.SettingsRoute.GUIDE) },
+                )
+            }
+        }
+        composable(com.enes.liquidtube.ui.account.SettingsRoute.GUIDE) {
+            Page { com.enes.liquidtube.ui.account.GestureGuideScreen(onBack = { controller.popBackStack() }) }
         }
         composable(com.enes.liquidtube.ui.account.SettingsRoute.PLAYBACK) {
             Page { com.enes.liquidtube.ui.account.PlaybackSettingsScreen(onBack = { controller.popBackStack() }) }

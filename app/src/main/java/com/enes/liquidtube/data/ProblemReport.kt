@@ -54,11 +54,12 @@ object ProblemReport {
      * freezes and system kills never reach the crash handler, but they show up here.
      */
     fun lastProblem(context: Context): String? {
+        val since = dir?.let { File(it, "cleared") }?.takeIf { it.exists() }?.readText()?.toLongOrNull() ?: 0L
         val saved = dir?.let { File(it, "crash-history.txt") }?.takeIf { it.exists() }?.readText()
         val exits = runCatching {
             context.getSystemService(ActivityManager::class.java)
                 .getHistoricalProcessExitReasons(context.packageName, 0, 10)
-                .filter { it.reason in PROBLEM_EXITS }
+                .filter { it.reason in PROBLEM_EXITS && it.timestamp > since }
                 .joinToString("\n") {
                     "${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(it.timestamp))}  " +
                         "${PROBLEM_EXITS[it.reason]}: ${redact(it.description.orEmpty())}"
@@ -77,6 +78,15 @@ object ProblemReport {
         ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE to "Used too much power or memory",
         ApplicationExitInfo.REASON_INITIALIZATION_FAILURE to "Failed to start",
     )
+
+    /** "Clear Crash Log": forgets the saved crash, and what Android reported before now. */
+    fun clearAll(context: Context) {
+        clearCrash()
+        dir?.let {
+            File(it, "crash-history.txt").delete()
+            File(it, "cleared").writeText(System.currentTimeMillis().toString())
+        }
+    }
 
     fun clearCrash() {
         dir?.let { File(it, "last-crash.txt").delete() }

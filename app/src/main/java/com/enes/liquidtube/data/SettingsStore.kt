@@ -258,6 +258,12 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_ONBOARDING, true).apply()
     }
 
+    /** Help → Welcome Tour. */
+    fun replayOnboarding() {
+        _onboardingSeen.value = false
+        prefs.edit().putBoolean(KEY_ONBOARDING, false).apply()
+    }
+
     companion object {
         private const val KEY_ONBOARDING = "onboarding_seen"
         /** Languages the interface is translated into ("" = follow the phone). */

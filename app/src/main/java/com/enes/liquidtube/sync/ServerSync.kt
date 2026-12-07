@@ -73,6 +73,8 @@ data class SyncStatus(
     val shareYouTube: Boolean = false,
     /** Just signed in and not yet asked about showing YouTube Music on the web. */
     val askShare: Boolean = false,
+    /** Optional, and not verified yet: the server can't send mail for now. */
+    val email: String? = null,
 )
 
 /**
@@ -106,6 +108,7 @@ class ServerSync @Inject constructor(
             account = prefs.getString("account", "").orEmpty(),
             shareYouTube = prefs.getBoolean("shareYouTube", false),
             askShare = token != null && !prefs.contains("shareYouTube"),
+            email = prefs.getString("email", null),
         ),
     )
     val status: StateFlow<SyncStatus> = _status.asStateFlow()
@@ -167,6 +170,16 @@ class ServerSync @Inject constructor(
     suspend fun claim(code: String): JsonObject =
         ServerApi.call("/pair/claim", body = buildJsonObject { put("code", code); put("client", "phone") }.toString())
 
+    private fun rememberEmail(reply: JsonObject) {
+        val account = reply["account"] as? JsonObject ?: return
+        val email = account["email"]?.jsonPrimitive?.contentOrNull
+        prefs.edit().apply { if (email == null) remove("email") else putString("email", email) }.apply()
+        _status.value = _status.value.copy(email = email)
+    }
+
+    suspend fun setEmail(email: String) =
+        rememberEmail(ServerApi.call("/auth/email", token, buildJsonObject { put("email", email) }.toString()))
+
     fun accountName(reply: JsonObject): String = reply["account"]!!.jsonObject["username"]!!.jsonPrimitive.content
 
     fun discard(claimed: JsonObject) {
@@ -192,6 +205,7 @@ class ServerSync @Inject constructor(
             signedIn = true, account = username, failed = false,
             askShare = !prefs.contains("shareYouTube"),
         )
+        rememberEmail(reply)
         start()
         scope.launch { sync(); snapshot(force = true) }
     }
@@ -205,7 +219,7 @@ class ServerSync @Inject constructor(
         val old = token
         job?.cancel()
         job = null
-        prefs.edit().remove("token").remove("account").apply()
+        prefs.edit().remove("token").remove("account").remove("email").apply()
         _status.value = SyncStatus(shareYouTube = _status.value.shareYouTube)
         _devices.value = emptyList()
         if (old != null) scope.launch { runCatching { ServerApi.call("/auth/logout", old, body = "{}") } }
@@ -255,6 +269,7 @@ class ServerSync @Inject constructor(
                 auth.isLoggedIn.drop(1).collect { if (it) snapshot(force = true) }
             }
             launch {
+                runCatching { rememberEmail(ServerApi.call("/me", token)) }
                 sync()
                 snapshot()
             }
@@ -444,7 +459,7 @@ class ServerSync @Inject constructor(
         val p = player.get()
         val song = p.current.value
         val playing = p.isPlaying.value
-        val signature = "${song?.id}|$playing"
+        val signature = "${song?.id}|$playing|${p.durationMs.value / 1000}"
         if (signature == lastReport && System.currentTimeMillis() - lastReportAt < 10_000) return
         lastReport = signature
         lastReportAt = System.currentTimeMillis()

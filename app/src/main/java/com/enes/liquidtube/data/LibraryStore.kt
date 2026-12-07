@@ -28,6 +28,10 @@ class LibraryStore @Inject constructor(
     private val _favorites = MutableStateFlow(load(KEY_FAVORITES))
     val favorites: StateFlow<List<SongItem>> = _favorites.asStateFlow()
 
+    private val _here = MutableStateFlow(if (prefs.contains(KEY_HERE)) load(KEY_HERE) else load(KEY_RECENTS))
+    /** Played on this phone ([recents] also holds what synced from your other devices). */
+    val here: StateFlow<List<SongItem>> = _here.asStateFlow()
+
     private val countSerializer = kotlinx.serialization.builtins.MapSerializer(
         String.serializer(), Int.serializer(),
     )
@@ -52,6 +56,8 @@ class LibraryStore @Inject constructor(
         _lastPlayed.update { (it + (song.id to System.currentTimeMillis())).entries.sortedByDescending { e -> e.value }.take(4000).associate { e -> e.key to e.value } }
         prefs.edit().putString(KEY_LAST, json.encodeToString(timeSerializer, _lastPlayed.value)).apply()
         _recents.update { list -> (listOf(song) + list.filterNot { it.id == song.id }).take(100) }
+        _here.update { list -> (listOf(song) + list.filterNot { it.id == song.id }).take(100) }
+        save(KEY_HERE, _here.value)
         save(KEY_RECENTS, _recents.value)
         val count = (_playCounts.value[song.id] ?: 0) + 1
         _playCounts.update { it + (song.id to count) }
@@ -128,6 +134,7 @@ class LibraryStore @Inject constructor(
             _favorites.value = favorites
             save(KEY_FAVORITES, favorites)
         }
+        if (!prefs.contains(KEY_HERE)) save(KEY_HERE, _here.value) // before others' plays arrive
         if (recents != _recents.value) {
             _recents.value = recents
             save(KEY_RECENTS, recents)
@@ -179,6 +186,7 @@ class LibraryStore @Inject constructor(
 
     private companion object {
         const val KEY_RECENTS = "recents"
+        const val KEY_HERE = "recents_here"
         const val KEY_FAVORITES = "favorites"
         const val KEY_COUNTS = "play_counts"
         const val KEY_LISTEN = "listening"

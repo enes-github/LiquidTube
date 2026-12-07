@@ -477,12 +477,14 @@ fun SongListScreen(kind: String, onBack: () -> Unit) {
     if (kind == "recents" && loggedIn) {
         androidx.compose.runtime.LaunchedEffect(Unit) { connection.refreshAccountHistory() }
     }
+    val here by connection.library.here.collectAsStateWithLifecycle()
     val allRecents = remember(recents, accountHistory, lastPlayed) {
         val remote = accountHistory
         if (remote == null) recents
         else {
             // Played here in the last few minutes may not be in YouTube's list yet: keep those on top.
-            val fresh = System.currentTimeMillis() - 10 * 60_000L
+            // That also covers plays synced from the web player, which YouTube never sees.
+            val fresh = System.currentTimeMillis() - 24 * 3_600_000L
             val top = remote.take(20).map { it.id }.toSet()
             (recents.filter { (lastPlayed[it.id] ?: 0L) > fresh && it.id !in top } + remote).distinctBy { it.id }
         }
@@ -507,7 +509,7 @@ fun SongListScreen(kind: String, onBack: () -> Unit) {
         else -> if (kind.startsWith("smart-")) {
             com.enes.liquidtube.data.SmartPlaylists.all(connection.library, downloadMap)
                 .firstOrNull { it.id == kind }?.let { it.title to it.songs } ?: (tr("Smart Playlist", "Akıllı Liste") to emptyList())
-        } else tr("Recently Played", "Son Çalınanlar") to (if (loggedIn && recentSource == RecentSource.All) allRecents else recents)
+        } else tr("Recently Played", "Son Çalınanlar") to (if (recentSource == RecentSource.Device) here else if (loggedIn) allRecents else recents)
     }
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(SongSort.Recent) }
@@ -537,7 +539,7 @@ fun SongListScreen(kind: String, onBack: () -> Unit) {
     }
     ScreenScaffold(title, onBack = onBack, backdropUrl = songs.firstOrNull()?.thumbnailUrl, backdropGlow = true) {
         item(key = "cover") { ListCover(songs.art(), coverIcon, coverGradient, coverText) }
-        if (kind == "recents" && loggedIn) {
+        if (kind == "recents") {
             item(key = "recent-source") {
                 FilterChips(
                     options = RecentSource.entries,

@@ -1,5 +1,9 @@
 package com.enes.liquidtube.ui.account
 
+import com.enes.liquidtube.sync.LiquidAccountPage
+import com.enes.liquidtube.ui.help.HelpPage
+import androidx.compose.material.icons.rounded.HelpOutline
+
 import androidx.compose.foundation.layout.imePadding
 import com.enes.liquidtube.ui.theme.tr
 import androidx.compose.foundation.horizontalScroll
@@ -82,6 +86,8 @@ import com.enes.liquidtube.ui.theme.AppTheme
 
 /** Settings sub-screen routes, shared with the navigation graph. */
 object SettingsRoute {
+    const val ACCOUNT = "settings/account"
+    const val YOUTUBE = "settings/youtube"
     const val PLAYBACK = "settings/playback"
     const val LYRICS = "settings/lyrics"
     const val DOWNLOADS = "settings/downloads"
@@ -90,6 +96,8 @@ object SettingsRoute {
     const val BACKUP = "settings/backup"
     const val GENERAL = "settings/general"
     const val ABOUT = "settings/about"
+    const val HELP = "settings/help"
+    const val GUIDE = "settings/guide"
 }
 
 private val SwitchGreen @Composable get() = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White)
@@ -113,50 +121,15 @@ fun AccountScreen(onBack: () -> Unit, onSignIn: () -> Unit, onOpen: (String) -> 
         LargeTitle(tr("Settings", "Ayarlar"), withStatusBar = false)
         Spacer(Modifier.height(20.dp))
 
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = Gutter),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                Modifier.size(96.dp).clip(CircleShape).background(c.fill),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.Person, null, tint = c.secondaryLabel, modifier = Modifier.size(56.dp))
-                account?.photoUrl?.let {
-                    AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-
-            if (loggedIn) {
-                Text(account?.name ?: tr("Signed in", "Giriş yapıldı"), style = AppTheme.type.title2, color = c.label)
-                account?.handle?.let { Text(it, style = AppTheme.type.subhead, color = c.secondaryLabel) }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    tr("Home, Library and Liked Songs come from your YouTube Music account. Favoriting a song also likes it there.", "Ana Sayfa, Kitaplık ve Beğenilen Şarkılar YouTube Music hesabınızdan gelir. Bir şarkıyı favorilere eklemek onu orada da beğenir."),
-                    style = AppTheme.type.footnote,
-                    color = c.secondaryLabel,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(24.dp))
-                WideButton(tr("Sign Out", "Çıkış Yap"), destructive = true) { auth.logout() }
-            } else {
-                Text(tr("Not signed in", "Giriş yapılmadı"), style = AppTheme.type.title2, color = c.label)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    tr("Sign in with your Google account to get your personal YouTube Music home, playlists, albums, artists and liked songs.", "Kişisel YouTube Music ana sayfanız, çalma listeleriniz, albümleriniz, sanatçılarınız ve beğendiğiniz şarkılar için Google hesabınızla giriş yapın."),
-                    style = AppTheme.type.footnote,
-                    color = c.secondaryLabel,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(24.dp))
-                WideButton(tr("Sign in with Google", "Google ile Giriş Yap"), onClick = onSignIn)
-            }
+        NavGroup {
+            com.enes.liquidtube.sync.LiquidAccountCard { onOpen(SettingsRoute.ACCOUNT) }
+            NavDivider()
+            com.enes.liquidtube.sync.AccountCard(
+                title = if (loggedIn) account?.name ?: tr("Signed in", "Giriş yapıldı") else tr("Sign in to YouTube Music", "YouTube Music'e giriş yap"),
+                subtitle = if (loggedIn) account?.handle ?: "YouTube Music" else tr("Your home, playlists and likes", "Ana sayfanız, listeleriniz ve beğenileriniz"),
+                monogram = "▶", photoUrl = account?.photoUrl, tint = Color(0xFFFF0033),
+            ) { onOpen(SettingsRoute.YOUTUBE) }
         }
-
-        Spacer(Modifier.height(30.dp))
-        com.enes.liquidtube.sync.SyncSettingsCard(Modifier.padding(horizontal = 20.dp))
-        Spacer(Modifier.height(18.dp))
         NavGroup {
             SettingsNavRow(Icons.Rounded.PlayArrow, Color(0xFF0A84FF), tr("Playback", "Oynatma"), tr("Audio quality, sound, crossfade, stations", "Ses kalitesi, ses, geçiş, istasyonlar")) { onOpen(SettingsRoute.PLAYBACK) }
             NavDivider()
@@ -176,9 +149,69 @@ fun AccountScreen(onBack: () -> Unit, onSignIn: () -> Unit, onOpen: (String) -> 
         NavGroup {
             SettingsNavRow(Icons.Rounded.Settings, Color(0xFF8E8E93), tr("General", "Genel"), tr("Resume, alerts, language", "Devam etme, bildirimler, dil")) { onOpen(SettingsRoute.GENERAL) }
             NavDivider()
-            SettingsNavRow(Icons.Rounded.Info, Color(0xFF8E8E93), tr("About", "Hakkında"), tr("Updates and help", "Güncellemeler ve yardım")) { onOpen(SettingsRoute.ABOUT) }
+            SettingsNavRow(Icons.Rounded.HelpOutline, Color(0xFF5E5CE6), tr("Help & Feedback", "Yardım ve Geri Bildirim"), tr("Gesture guide, web player, report a problem", "Hareket rehberi, web oynatıcı, sorun bildir")) { onOpen(SettingsRoute.HELP) }
+            NavDivider()
+            SettingsNavRow(Icons.Rounded.Info, Color(0xFF8E8E93), tr("About", "Hakkında"), tr("Version and updates", "Sürüm ve güncellemeler")) { onOpen(SettingsRoute.ABOUT) }
         }
 
+        Spacer(Modifier.height(140.dp))
+    }
+}
+
+// ============================================================ Accounts
+
+@Composable
+fun LiquidAccountScreen(onBack: () -> Unit) {
+    SettingsScaffold(tr("YılanSoft Account", "YılanSoft Hesabı"), onBack) {
+        LiquidAccountPage()
+        Spacer(Modifier.height(140.dp))
+    }
+}
+
+@Composable
+fun YouTubeAccountScreen(onBack: () -> Unit, onSignIn: () -> Unit) {
+    val connection = LocalPlayerConnection.current ?: return
+    val loggedIn by connection.auth.isLoggedIn.collectAsStateWithLifecycle()
+    val account by connection.auth.account.collectAsStateWithLifecycle()
+    val c = AppTheme.colors
+    SettingsScaffold("YouTube Music", onBack) {
+        Spacer(Modifier.height(8.dp))
+        NavGroup {
+            com.enes.liquidtube.sync.AccountCard(
+                title = if (loggedIn) account?.name ?: tr("Signed in", "Giriş yapıldı") else tr("Not signed in", "Giriş yapılmadı"),
+                subtitle = account?.handle ?: "YouTube Music",
+                monogram = "▶", photoUrl = account?.photoUrl, tint = Color(0xFFFF0033),
+            ) { if (!loggedIn) onSignIn() }
+        }
+        Text(
+            if (loggedIn) tr("Home, Library and Liked Songs come from your YouTube Music account. Favoriting a song also likes it there.", "Ana Sayfa, Kitaplık ve Beğenilen Şarkılar YouTube Music hesabınızdan gelir. Bir şarkıyı favorilere eklemek onu orada da beğenir.")
+            else tr("Sign in with your Google account to get your personal YouTube Music home, playlists, albums, artists and liked songs.", "Kişisel YouTube Music ana sayfanız, çalma listeleriniz, albümleriniz, sanatçılarınız ve beğendiğiniz şarkılar için Google hesabınızla giriş yapın."),
+            style = AppTheme.type.footnote, color = c.secondaryLabel,
+            modifier = Modifier.padding(horizontal = Gutter + 4.dp, vertical = 10.dp),
+        )
+        Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp)) {
+            if (loggedIn) WideButton(tr("Sign Out", "Çıkış Yap"), destructive = true) { connection.auth.logout() }
+            else WideButton(tr("Sign in with Google", "Google ile Giriş Yap"), onClick = onSignIn)
+        }
+        Spacer(Modifier.height(140.dp))
+    }
+}
+
+// ============================================================ Help
+
+@Composable
+fun HelpScreen(onBack: () -> Unit, onGuide: () -> Unit) {
+    val connection = LocalPlayerConnection.current ?: return
+    SettingsScaffold(tr("Help & Feedback", "Yardım ve Geri Bildirim"), onBack) {
+        HelpPage(onGuide = onGuide, onTour = { connection.settings.replayOnboarding() })
+        Spacer(Modifier.height(140.dp))
+    }
+}
+
+@Composable
+fun GestureGuideScreen(onBack: () -> Unit) {
+    SettingsScaffold(tr("Gesture Guide", "Hareket Rehberi"), onBack) {
+        SettingsGroup(tr("SWIPES, HOLDS & DRAGS", "KAYDIRMA, BASILI TUTMA VE SÜRÜKLEME")) { com.enes.liquidtube.ui.help.GestureList() }
         Spacer(Modifier.height(140.dp))
     }
 }
@@ -645,41 +678,6 @@ fun AboutSettingsScreen(onBack: () -> Unit) {
             )
         }
 
-        SettingsGroup(tr("HELP", "YARDIM")) {
-            val ctx = LocalContext.current
-            val helpScope = androidx.compose.runtime.rememberCoroutineScope()
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(
-                    tr("Something not working? Send a report with your app version, phone model and recent log. It opens as a GitHub issue you can read and edit before sending. No account details are included.",
-                        "Bir şey çalışmıyor mu? Uygulama sürümü, telefon modeli ve son kayıtlarla bir rapor gönderin. Göndermeden önce okuyup düzenleyebileceğiniz bir GitHub sayfası olarak açılır. Hesap bilgileri eklenmez."),
-                    style = AppTheme.type.footnote, color = c.secondaryLabel,
-                )
-                Spacer(Modifier.height(12.dp))
-                WideButton(tr("Report a Problem", "Sorun Bildir")) {
-                    helpScope.launch { com.enes.liquidtube.data.ProblemReport.send(ctx, null) }
-                }
-                val problem = androidx.compose.runtime.remember { com.enes.liquidtube.data.ProblemReport.lastProblem(ctx) }
-                var showProblem by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-                Spacer(Modifier.height(10.dp))
-                WideButton(if (showProblem) tr("Hide Last Crash", "Son Çökmeyi Gizle") else tr("View Last Crash", "Son Çökmeyi Göster")) {
-                    showProblem = !showProblem
-                }
-                if (showProblem) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        problem ?: tr("No crashes recorded.", "Kayıtlı çökme yok."),
-                        style = AppTheme.type.caption2, color = c.secondaryLabel,
-                    )
-                    if (problem != null) {
-                        Spacer(Modifier.height(10.dp))
-                        WideButton(tr("Copy", "Kopyala")) {
-                            ctx.getSystemService(android.content.ClipboardManager::class.java)
-                                ?.setPrimaryClip(android.content.ClipData.newPlainText("LiquidTube crash", problem))
-                        }
-                    }
-                }
-            }
-        }
         Spacer(Modifier.height(140.dp))
     }
 }

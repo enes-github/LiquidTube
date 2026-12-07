@@ -2,6 +2,28 @@ package com.enes.liquidtube.sync
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,11 +42,15 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,7 +79,9 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.put
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -67,35 +95,85 @@ private fun rememberServerSync(): ServerSync {
     return remember { EntryPointAccessors.fromApplication(context, SyncEntryPoint::class.java).serverSync() }
 }
 
-@Composable
-private fun Card(modifier: Modifier, content: @Composable () -> Unit) {
-    Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(AppTheme.colors.elevated).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) { content() }
-}
+// ---------------------------------------------------------------- building blocks (as in LiquidSurf)
 
 @Composable
-private fun Note(text: String) = Text(text, style = AppTheme.type.footnote, color = AppTheme.colors.secondaryLabel)
-
-@Composable
-private fun Action(text: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val c = AppTheme.colors
+internal fun GroupLabel(text: String) {
     Text(
-        text, style = AppTheme.type.body, fontWeight = FontWeight.SemiBold, color = if (enabled) c.accent else c.tertiaryLabel,
-        modifier = Modifier.bounceClick { if (enabled) onClick() }.padding(vertical = 4.dp),
+        text.uppercase(), style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp),
+        color = AppTheme.colors.secondaryLabel, modifier = Modifier.padding(start = 24.dp, end = 20.dp, top = 22.dp, bottom = 7.dp),
     )
 }
 
 @Composable
-private fun Field(value: String, onChange: (String) -> Unit, hint: String, secret: Boolean = false) {
+internal fun Group(content: @Composable () -> Unit) {
+    Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AppTheme.colors.elevated)) { content() }
+}
+
+@Composable
+internal fun RowDivider() = HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = AppTheme.colors.separator.copy(alpha = 0.5f))
+
+@Composable
+internal fun ActionRow(label: String, icon: ImageVector?, destructive: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val c = AppTheme.colors
+    val tint = if (destructive) Color(0xFFFF453A) else if (enabled) c.label else c.tertiaryLabel
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = AppTheme.type.callout, color = tint, modifier = Modifier.weight(1f))
+        if (icon != null) Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+internal fun Note(text: String) = Text(
+    text, style = AppTheme.type.footnote, color = AppTheme.colors.secondaryLabel,
+    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp),
+)
+
+@Composable
+private fun Problem(text: String) = Text(
+    text, style = AppTheme.type.footnote, color = AppTheme.colors.accent,
+    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 10.dp),
+)
+
+@Composable
+private fun MainButton(label: String, busy: Boolean, onClick: () -> Unit) {
+    val c = AppTheme.colors
+    Box(
+        Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(50.dp).bounceClick { if (!busy) onClick() }
+            .clip(RoundedCornerShape(14.dp)).background(c.accent),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (busy) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+        else Text(label, style = AppTheme.type.headline, color = Color.White)
+    }
+}
+
+@Composable
+private fun Segments(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val c = AppTheme.colors
+    Row(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.fill).padding(3.dp)) {
+        options.forEachIndexed { i, label ->
+            val shade by androidx.compose.animation.animateColorAsState(if (i == selected) c.elevated else Color.Transparent, label = "segment")
+            Box(
+                Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(shade).clickable { onSelect(i) }.padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(label, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.label) }
+        }
+    }
+}
+
+@Composable
+private fun Field(value: String, onChange: (String) -> Unit, hint: String, type: KeyboardType = KeyboardType.Ascii) {
     val c = AppTheme.colors
     BasicTextField(
         value = value, onValueChange = onChange, singleLine = true,
         textStyle = AppTheme.type.body.copy(color = c.label), cursorBrush = SolidColor(c.accent),
-        keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Ascii, autoCorrectEnabled = false),
-        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.fill).padding(horizontal = 12.dp, vertical = 11.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = type, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
+        visualTransformation = if (type == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 15.dp),
         decorationBox = { inner ->
             if (value.isEmpty()) Text(hint, style = AppTheme.type.body, color = c.secondaryLabel)
             inner()
@@ -103,29 +181,66 @@ private fun Field(value: String, onChange: (String) -> Unit, hint: String, secre
     )
 }
 
+/** A row on the Settings home that leads to an account's own page. */
+@Composable
+fun AccountCard(title: String, subtitle: String, monogram: String, photoUrl: String?, tint: Color, onClick: () -> Unit) {
+    val c = AppTheme.colors
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(44.dp).clip(CircleShape).background(c.fill), contentAlignment = Alignment.Center) {
+            Text(monogram, style = AppTheme.type.title3.copy(fontWeight = FontWeight.Bold), color = tint)
+            photoUrl?.let { coil3.compose.AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = AppTheme.type.headline, color = c.label, maxLines = 1)
+            Text(subtitle, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 2)
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.tertiaryLabel, modifier = Modifier.size(22.dp))
+    }
+}
+
+@Composable
+fun LiquidAccountCard(onClick: () -> Unit) {
+    val sync = rememberServerSync()
+    val status by sync.status.collectAsStateWithLifecycle()
+    AccountCard(
+        title = if (status.signedIn) status.account else tr("Sign in to YılanSoft", "YılanSoft hesabına giriş yap"),
+        subtitle = if (status.signedIn) status.email ?: tr("Syncing with the web player", "Web oynatıcıyla eşitleniyor")
+        else tr("Sync with the web player and back up", "Web oynatıcıyla eşitle ve yedekle"),
+        monogram = if (status.signedIn) status.account.take(1).uppercase() else "Y",
+        photoUrl = null, tint = AppTheme.colors.accent, onClick = onClick,
+    )
+}
+
+// ---------------------------------------------------------------- the account page
+
+private data class Question(val title: String, val text: String, val yes: String, val onYes: () -> Unit, val onNo: () -> Unit = {})
+
 private fun problem(e: Throwable): String = when ((e as? ServerApi.HttpError)?.code) {
     401 -> tr("Wrong username or password", "Kullanıcı adı veya şifre yanlış")
     409 -> tr("That username is taken", "Bu kullanıcı adı alınmış")
-    400 -> tr("Username: 3–32 letters or numbers. Password: at least 8.", "Kullanıcı adı: 3–32 harf veya rakam. Şifre: en az 8.")
+    400 -> tr("The server didn't accept that. Check what you typed.", "Sunucu bunu kabul etmedi. Yazdıklarınızı kontrol edin.")
     429 -> tr("Too many tries. Wait a few minutes.", "Çok fazla deneme. Birkaç dakika bekleyin.")
     404 -> tr("The code expired", "Kodun süresi doldu")
     else -> tr("Couldn't reach the server", "Sunucuya ulaşılamadı")
 }
 
-private data class Question(val title: String, val text: String, val yes: String, val onYes: () -> Unit, val onNo: () -> Unit = {})
-
-/** Settings: your LiquidTube account, which keeps the app and the web player together. */
+/** Settings → YılanSoft Account. */
 @Composable
-fun SyncSettingsCard(modifier: Modifier = Modifier) {
+fun ColumnScope.LiquidAccountPage() {
     val sync = rememberServerSync()
     val status by sync.status.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val c = AppTheme.colors
+    var tab by remember { mutableIntStateOf(0) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf("") }
-    var changing by remember { mutableStateOf(false) }
+    var email by remember { mutableStateOf("") }
+    var open by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var question by remember { mutableStateOf<Question?>(null) }
@@ -136,6 +251,22 @@ fun SyncSettingsCard(modifier: Modifier = Modifier) {
         scope.launch {
             runCatching { block() }.onFailure { message = problem(it) }
             busy = false
+        }
+    }
+
+    fun submit() {
+        val name = username.trim()
+        // Say what is missing instead of greying the button out.
+        message = when {
+            name.isEmpty() || password.isEmpty() -> tr("Enter a username and a password", "Kullanıcı adı ve şifre girin")
+            tab == 1 && !name.matches(Regex("[A-Za-z0-9_.-]{3,32}")) -> tr("Username: 3–32 letters, numbers, . _ - (no spaces or Turkish letters)", "Kullanıcı adı: 3–32 harf, rakam, . _ - (boşluk ve Türkçe harf olmadan)")
+            tab == 1 && password.length < 8 -> tr("The password needs at least 8 characters", "Şifre en az 8 karakter olmalı")
+            else -> null
+        }
+        if (message != null) return
+        run {
+            if (tab == 1) sync.register(name, password) else sync.signIn(name, password)
+            password = ""
         }
     }
 
@@ -157,10 +288,9 @@ fun SyncSettingsCard(modifier: Modifier = Modifier) {
             }
             else -> run {
                 val claimed = sync.claim(parsed.second)
-                val name = sync.accountName(claimed)
                 question = Question(
                     tr("Sign this phone in?", "Bu telefonda giriş yapılsın mı?"),
-                    name + "\n\n" + tr("Your library will sync to this account. Only continue if it is yours.", "Kitaplığınız bu hesapla eşitlenecek. Yalnızca sizinse devam edin."),
+                    sync.accountName(claimed) + "\n\n" + tr("Your library will sync to this account. Only continue if it is yours.", "Kitaplığınız bu hesapla eşitlenecek. Yalnızca sizinse devam edin."),
                     tr("Sign in", "Giriş yap"),
                     { sync.accept(claimed) },
                     { sync.discard(claimed) },
@@ -179,51 +309,85 @@ fun SyncSettingsCard(modifier: Modifier = Modifier) {
             }
     }
 
-    Card(modifier) {
-        Text(tr("Sync with the Web Player", "Web Oynatıcı ile Eşitle"), style = AppTheme.type.headline, color = c.label)
-        if (status.signedIn) {
-            Note(status.account + if (status.failed) " · " + tr("Couldn't reach the server", "Sunucuya ulaşılamadı") else "")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(tr("Show my YouTube Music on the web", "YouTube Music'imi web'de göster"), style = AppTheme.type.subhead, color = c.label)
-                    Note(tr("Home, playlists and likes. Your YouTube sign-in never leaves this phone.", "Ana sayfa, listeler ve beğeniler. YouTube girişiniz bu telefondan çıkmaz."))
-                }
-                Switch(checked = status.shareYouTube, onCheckedChange = sync::setShareYouTube, colors = SwitchDefaults.colors(checkedTrackColor = c.accent))
+    Column(Modifier.fillMaxWidth().imePadding()) {
+        Spacer(Modifier.height(8.dp))
+        if (!status.signedIn) {
+            Segments(listOf(tr("Sign In", "Giriş Yap"), tr("Create Account", "Hesap Oluştur")), tab) { tab = it; message = null }
+            Spacer(Modifier.height(14.dp))
+            Group {
+                Field(username, { username = it }, tr("Username", "Kullanıcı adı"))
+                RowDivider()
+                Field(password, { password = it }, tr("Password", "Şifre"), KeyboardType.Password)
             }
+            if (tab == 1) Note(tr("3–32 letters or numbers for the name, at least 8 characters for the password.", "Ad için 3–32 harf veya rakam, şifre için en az 8 karakter."))
+            message?.let { Problem(it) }
+            Spacer(Modifier.height(14.dp))
+            MainButton(if (tab == 1) tr("Create Account", "Hesap Oluştur") else tr("Sign In", "Giriş Yap"), busy) { submit() }
+            Spacer(Modifier.height(22.dp))
+            Group { ActionRow(tr("Scan a QR Code Instead", "Bunun Yerine Karekod Tara"), Icons.Rounded.QrCodeScanner, enabled = !busy) { scan() } }
+            Note(tr("One account for all YılanSoft apps. It is separate from your YouTube Music sign-in.", "Tüm YılanSoft uygulamaları için tek hesap. YouTube Music girişinizden ayrıdır."))
         } else {
-            Note(tr(
-                "One account for the app and yilansoft.com: favorites, history, searches and settings, and control of one device from the other.",
-                "Uygulama ve yilansoft.com için tek hesap: favoriler, geçmiş, aramalar, ayarlar ve cihazlar arası kontrol.",
-            ))
-            Field(username, { username = it.trim() }, tr("Username", "Kullanıcı adı"))
-            Field(password, { password = it }, tr("Password", "Şifre"), secret = true)
-        }
-        message?.let { Text(it, style = AppTheme.type.footnote, color = c.accent) }
+            Group {
+                AccountCard(
+                    title = status.account,
+                    subtitle = if (status.failed) tr("Couldn't reach the server", "Sunucuya ulaşılamadı") else tr("YılanSoft account", "YılanSoft hesabı"),
+                    monogram = status.account.take(1).uppercase(), photoUrl = null, tint = AppTheme.colors.accent,
+                ) { run { sync.sync() } }
+            }
+            message?.let { Problem(it) }
 
-        if (status.signedIn) {
-            Action(tr("Scan QR code (sign in a browser)", "Karekod tara (tarayıcıda giriş)"), !busy) { scan() }
-            if (changing) {
-                Field(newPassword, { newPassword = it }, tr("New password (at least 8)", "Yeni şifre (en az 8)"), secret = true)
-                Action(tr("Save new password", "Yeni şifreyi kaydet"), !busy && newPassword.length >= 8) {
-                    val done = tr("Password changed. Other devices were signed out.", "Şifre değiştirildi. Diğer cihazlardan çıkış yapıldı.")
-                    run {
-                        sync.setPassword(newPassword)
-                        newPassword = ""
-                        changing = false
-                        message = done
+            GroupLabel(tr("Email", "E-posta"))
+            Group {
+                val current = status.email
+                ActionRow(current ?: tr("Add an Email", "E-posta Ekle"), Icons.Rounded.Email) {
+                    email = current.orEmpty()
+                    open = if (open == "email") "" else "email"
+                }
+                if (open == "email") {
+                    RowDivider()
+                    Field(email, { email = it.trim() }, tr("Email", "E-posta"), KeyboardType.Email)
+                    RowDivider()
+                    ActionRow(tr("Save", "Kaydet"), null, enabled = !busy) { run { sync.setEmail(email); open = "" } }
+                }
+            }
+            Note(
+                if (status.email == null) tr("For recovering your account later.", "İleride hesabınızı kurtarmak için.")
+                else tr("Not verified yet: we can't send verification emails for now.", "Henüz doğrulanmadı: şimdilik doğrulama e-postası gönderemiyoruz."),
+            )
+
+            GroupLabel(tr("Live Control", "Canlı Kontrol"))
+            val playing = com.enes.liquidtube.playback.LocalPlayerConnection.current?.current?.collectAsStateWithLifecycle()?.value?.id
+            Group { SyncDeviceChoices(playing) {} }
+
+            GroupLabel(tr("Sync", "Eşitleme"))
+            Group {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("Show My YouTube Music on the Web", "YouTube Music'imi Web'de Göster"), style = AppTheme.type.callout, color = AppTheme.colors.label, modifier = Modifier.weight(1f))
+                    Switch(checked = status.shareYouTube, onCheckedChange = sync::setShareYouTube, colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White))
+                }
+                RowDivider()
+                ActionRow(tr("Sign In a Browser with QR", "Karekodla Tarayıcıda Giriş"), Icons.Rounded.QrCodeScanner, enabled = !busy) { scan() }
+            }
+            Note(tr("Home, playlists and likes. Your YouTube sign-in never leaves this phone.", "Ana sayfa, listeler ve beğeniler. YouTube girişiniz bu telefondan çıkmaz."))
+
+            GroupLabel(tr("Security", "Güvenlik"))
+            Group {
+                ActionRow(tr("Change Password", "Şifre Değiştir"), Icons.Rounded.Key) { open = if (open == "password") "" else "password" }
+                if (open == "password") {
+                    RowDivider()
+                    Field(newPassword, { newPassword = it }, tr("New password (at least 8)", "Yeni şifre (en az 8)"), KeyboardType.Password)
+                    RowDivider()
+                    ActionRow(tr("Save New Password", "Yeni Şifreyi Kaydet"), null, enabled = !busy) {
+                        val short = tr("The password needs at least 8 characters", "Şifre en az 8 karakter olmalı")
+                        val done = tr("Password changed. Other devices were signed out.", "Şifre değiştirildi. Diğer cihazlardan çıkış yapıldı.")
+                        if (newPassword.length < 8) message = short
+                        else run { sync.setPassword(newPassword); newPassword = ""; open = ""; message = done }
                     }
                 }
-            } else {
-                Action(tr("Set a new password", "Yeni şifre belirle")) { changing = true }
             }
-            Action(tr("Sign Out", "Çıkış Yap")) { sync.signOut() }
-        } else {
-            val ready = !busy && username.length >= 3 && password.length >= 8
-            Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                Action(tr("Sign In", "Giriş Yap"), ready) { run { sync.signIn(username, password); password = "" } }
-                Action(tr("Create Account", "Hesap Oluştur"), ready) { run { sync.register(username, password); password = "" } }
-            }
-            Action(tr("Scan QR code", "Karekod tara"), !busy) { scan() }
+            Note(tr("You don't need the old password here, so this also works if you forgot it.", "Burada eski şifre gerekmez; unuttuysanız da işe yarar."))
+            Spacer(Modifier.height(22.dp))
+            Group { ActionRow(tr("Sign Out", "Çıkış Yap"), Icons.AutoMirrored.Rounded.Logout, destructive = true) { sync.signOut() } }
         }
     }
 
@@ -245,6 +409,18 @@ fun SyncSettingsCard(modifier: Modifier = Modifier) {
             dismissButton = { TextButton({ sync.setShareYouTube(false) }) { Text(tr("Not now", "Şimdi değil")) } },
         )
     }
+}
+
+@Composable
+private fun BackupNote(text: String) = Text(text, style = AppTheme.type.footnote, color = AppTheme.colors.secondaryLabel)
+
+@Composable
+private fun BackupAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val c = AppTheme.colors
+    Text(
+        text, style = AppTheme.type.body, fontWeight = FontWeight.SemiBold, color = if (enabled) c.accent else c.tertiaryLabel,
+        modifier = Modifier.bounceClick { if (enabled) onClick() }.padding(vertical = 5.dp),
+    )
 }
 
 /** Settings → Backup: the backup file kept on your server. */
@@ -270,13 +446,13 @@ fun ServerBackupCard(backup: AutoBackup.Status, modifier: Modifier = Modifier) {
         }
     }
 
-    Card(modifier) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.elevated).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(tr("Online Backup", "Çevrimiçi Yedekleme"), style = AppTheme.type.headline, color = c.label)
         if (!status.signedIn) {
-            Note(tr("Sign in under Settings → Sync with the Web Player to keep a daily backup on your server.", "Sunucunuzda günlük yedek için Ayarlar → Web Oynatıcı ile Eşitle altından giriş yapın."))
-            return@Card
+            BackupNote(tr("Sign in under Settings → YılanSoft Account to keep a daily backup on your server.", "Sunucunuzda günlük yedek için Ayarlar → YılanSoft Hesabı altından giriş yapın."))
+            return@Column
         }
-        Note(
+        BackupNote(
             when {
                 !backup.on -> tr("Keep a backup on your server, updated every day.", "Sunucunuzda her gün güncellenen bir yedek tutun.")
                 backup.lastFailed -> tr("The last backup didn't work. It will be tried again.", "Son yedekleme başarısız. Tekrar denenecek.")
@@ -285,12 +461,12 @@ fun ServerBackupCard(backup: AutoBackup.Status, modifier: Modifier = Modifier) {
             },
         )
         if (backup.on) {
-            Action(tr("Back Up Now", "Şimdi Yedekle"), !busy) { backUp { AutoBackup.runNow(context) } }
-            Action(tr("Turn Off", "Kapat")) { AutoBackup.clear(context) }
+            BackupAction(tr("Back Up Now", "Şimdi Yedekle"), !busy) { backUp { AutoBackup.runNow(context) } }
+            BackupAction(tr("Turn Off", "Kapat")) { AutoBackup.clear(context) }
         } else {
-            Action(tr("Turn On", "Aç"), !busy) { backUp { AutoBackup.enable(context) } }
+            BackupAction(tr("Turn On", "Aç"), !busy) { backUp { AutoBackup.enable(context) } }
         }
-        Action(tr("Restore from Server…", "Sunucudan Geri Yükle…"), !busy) { confirm = true }
+        BackupAction(tr("Restore from Server…", "Sunucudan Geri Yükle…"), !busy) { confirm = true }
     }
     if (confirm) {
         AlertDialog(
@@ -305,6 +481,33 @@ fun ServerBackupCard(backup: AutoBackup.Status, modifier: Modifier = Modifier) {
             },
             dismissButton = { TextButton({ confirm = false }) { Text(tr("Cancel", "Vazgeç")) } },
         )
+    }
+}
+
+/** The other device's position, moving while it plays; drag to seek there. */
+@Composable
+private fun RemoteSeek(state: RemoteState, onSeek: (Long) -> Unit) {
+    val c = AppTheme.colors
+    var position by remember(state) { mutableLongStateOf(state.positionMs) }
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(state) {
+        while (state.playing) {
+            delay(500)
+            position = (position + 500).coerceAtMost(state.durationMs.coerceAtLeast(1))
+        }
+    }
+    fun clock(ms: Long) = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)
+    Slider(
+        value = dragging ?: position.toFloat(),
+        onValueChange = { dragging = it },
+        onValueChangeFinished = { dragging?.let { position = it.toLong(); onSeek(it.toLong()) }; dragging = null },
+        valueRange = 0f..state.durationMs.coerceAtLeast(1).toFloat(),
+        colors = SliderDefaults.colors(thumbColor = c.label, activeTrackColor = c.label, inactiveTrackColor = c.separator),
+        modifier = Modifier.height(28.dp),
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(clock(dragging?.toLong() ?: position), style = AppTheme.type.caption, color = c.secondaryLabel)
+        Text(clock(state.durationMs), style = AppTheme.type.caption, color = c.secondaryLabel)
     }
 }
 
@@ -332,6 +535,7 @@ fun SyncDeviceChoices(currentId: String?, onDismiss: () -> Unit) {
                 val state = device.state
                 if (state != null) {
                     Text(state.song.title + " · " + state.song.artists, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1)
+                    RemoteSeek(state) { sync.command(device.id, "seek") { put("positionMs", it) } }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         listOf(
                             Triple(Icons.Rounded.SkipPrevious, "previous", tr("Previous", "Önceki")),
