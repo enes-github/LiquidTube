@@ -464,7 +464,7 @@ class ServerSync @Inject constructor(
                 val now = System.currentTimeMillis()
                 val before = _devices.value.associateBy { it.id }
                 _devices.value = event["devices"]!!.jsonArray
-                    .map { syncJson.decodeFromJsonElement<RemoteDevice>(it) }
+                    .mapNotNull { runCatching { syncJson.decodeFromJsonElement<RemoteDevice>(it) }.onFailure { e -> Log.w("LiquidTube", "Unreadable device report", e) }.getOrNull() }
                     .filter { it.id != state.device }
                     // An unchanged report keeps its arrival time, so the position keeps moving.
                     .map { d -> d.copy(received = before[d.id]?.takeIf { it.state == d.state }?.received ?: now) }
