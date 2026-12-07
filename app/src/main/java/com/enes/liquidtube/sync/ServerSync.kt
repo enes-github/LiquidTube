@@ -282,10 +282,34 @@ class ServerSync @Inject constructor(
 
     // ------------------------------------------------------------ running
 
+    private var watching = false
+    private fun watch() {
+        if (watching) return
+        watching = true
+        val app = context.applicationContext as android.app.Application
+        app.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: android.app.Activity) = reconnect()
+            override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) {}
+            override fun onActivityResumed(activity: android.app.Activity) {}
+            override fun onActivityPaused(activity: android.app.Activity) {}
+            override fun onActivityStopped(activity: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) {}
+            override fun onActivityDestroyed(activity: android.app.Activity) {}
+        })
+        runCatching {
+            app.getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(
+                object : android.net.ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: android.net.Network) = reconnect()
+                },
+            )
+        }
+    }
+
     @OptIn(FlowPreview::class)
     fun start() {
         if (token == null || job?.isActive == true) return
         SyncedPlaylists.update(state)
+        watch()
         job = scope.launch {
             launch { live() }
             launch {
@@ -395,13 +419,27 @@ class ServerSync @Inject constructor(
 
     // ------------------------------------------------------------ live channel
 
+    private var line: java.net.HttpURLConnection? = null
+    private val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    private val _connected = MutableStateFlow(false)
+    /** Whether the live channel is up; the device list is only meaningful then. */
+    val connected: StateFlow<Boolean> = _connected.asStateFlow()
+
+    /** The app came to the front or the network changed: the old line may be silently dead. */
+    fun reconnect() {
+        val old = line
+        wake.trySend(Unit)
+        if (old != null) scope.launch(Dispatchers.IO) { runCatching { old.disconnect() } }
+    }
+
     private suspend fun live() {
-        var wait = 2_000L
+        var wait = 1_000L
+        var failures = 0
         while (true) {
             val key = token ?: return
             val query = "?device=${state.device}&type=phone&name=${URLEncoder.encode(deviceName, "UTF-8")}"
             try {
-                ServerApi.listen("/live$query", key, onOpen = { wait = 2_000L; lastReport = ""; scope.launch { sync() } }) { event ->
+                ServerApi.listen("/live$query", key, onOpen = { wait = 1_000L; failures = 0; _connected.value = true; lastReport = ""; scope.launch { sync() } }, onConnection = { line = it }) { event ->
                     withContext(Dispatchers.Main) { runCatching { handle(event) }.onFailure { Log.w("LiquidTube", "Live event", it) } }
                 }
             } catch (e: CancellationException) {
@@ -409,10 +447,14 @@ class ServerSync @Inject constructor(
             } catch (e: Exception) {
                 Log.i("LiquidTube", "Live channel: ${e.message}")
             }
-            _devices.value = emptyList()
-            _remote.value = null
-            delay(wait)
-            wait = (wait * 2).coerceAtMost(60_000L)
+            _connected.value = false
+            // A short hiccup keeps the list; only a lasting one empties it.
+            if (++failures > 2) {
+                _devices.value = emptyList()
+                _remote.value = null
+            }
+            if (kotlinx.coroutines.withTimeoutOrNull(wait) { wake.receive() } != null) wait = 1_000L
+            else wait = (wait * 2).coerceAtMost(15_000L)
         }
     }
 
@@ -497,9 +539,15 @@ class ServerSync @Inject constructor(
     fun command(to: String, action: String, extra: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {}) {
         val key = token ?: return
         // Show the effect at once; the device's own report follows.
-        if (action == "play" || action == "pause") {
-            fun flip(d: RemoteDevice): RemoteDevice = if (d.id != to || d.state == null) d else
-                d.copy(state = d.state.copy(playing = action == "play", positionMs = positionOf(d)), received = System.currentTimeMillis())
+        val target = if (action == "seek") buildJsonObject(extra)["positionMs"]?.jsonPrimitive?.content?.toLongOrNull() else null
+        if (action == "play" || action == "pause" || target != null) {
+            fun flip(d: RemoteDevice): RemoteDevice = if (d.id != to || d.state == null) d else d.copy(
+                state = d.state.copy(
+                    playing = if (target != null) d.state.playing else action == "play",
+                    positionMs = target ?: positionOf(d),
+                ),
+                received = System.currentTimeMillis(),
+            )
             _devices.value = _devices.value.map(::flip)
             _remote.value = _remote.value?.let(::flip)
         }

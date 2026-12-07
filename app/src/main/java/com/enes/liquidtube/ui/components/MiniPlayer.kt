@@ -1,5 +1,6 @@
 package com.enes.liquidtube.ui.components
 
+import androidx.compose.foundation.border
 import com.enes.liquidtube.ui.theme.tr
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -66,6 +67,8 @@ fun MiniPlayer(
                 modifier
                     .shadow(24.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.35f))
                     .liquidGlass(backdrop, chromeGlass(c.isDark))
+                    // The accent ring says: this is another device you are controlling.
+                    .border(1.8.dp, c.accent.copy(alpha = 0.85f), CircleShape)
                     .pressMenu(onClick = { devices = true }, menu = null)
                     .padding(start = 9.dp, end = 8.dp),
                 contentAlignment = Alignment.CenterStart,

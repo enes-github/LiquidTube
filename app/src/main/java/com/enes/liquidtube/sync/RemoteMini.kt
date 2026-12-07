@@ -72,7 +72,9 @@ fun RemoteMiniContent(device: RemoteDevice, compact: Boolean) {
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
                 Text(state.song.title, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(tr("Controlling ", "Kontrol: ") + device.name, style = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = c.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val others by sync.devices.collectAsStateWithLifecycle()
+                val more = others.count { it.id != device.id && it.state?.playing == true }
+                Text(tr("Controlling ", "Kontrol: ") + device.name + if (more > 0) "  +$more" else "", style = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = c.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             MiniAction(if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (state.playing) tr("Pause", "Duraklat") else tr("Play", "Çal"), 32) {
                 sync.command(device.id, if (state.playing) "pause" else "play")

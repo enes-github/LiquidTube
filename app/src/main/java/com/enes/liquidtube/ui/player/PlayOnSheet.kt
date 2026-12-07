@@ -148,7 +148,12 @@ private fun Pill(text: String, modifier: Modifier = Modifier, onClick: () -> Uni
     Box(
         modifier.height(42.dp).bounceClick(onClick = onClick).clip(RoundedCornerShape(14.dp)).background(c.fill),
         contentAlignment = Alignment.Center,
-    ) { Text(text, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.label) }
+    ) {
+        Text(
+            text, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.label,
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 14.dp),
+        )
+    }
 }
 
 @Composable
@@ -158,7 +163,7 @@ private fun Control(icon: ImageVector, label: String, size: Int, onClick: () -> 
 
 /** A web player signed in to your account: tap to open its controls. */
 @Composable
-private fun WebDevice(sync: ServerSync, device: RemoteDevice, controlled: Boolean, currentId: String?, only: Boolean, onDismiss: () -> Unit) {
+private fun WebDevice(sync: ServerSync, device: RemoteDevice, controlled: Boolean, currentId: String?, currentTitle: String?, only: Boolean, onDismiss: () -> Unit) {
     val state = device.state
     // One card open by default, so every device is in sight.
     var open by remember(device.id) { mutableStateOf(controlled || only) }
@@ -185,9 +190,11 @@ private fun WebDevice(sync: ServerSync, device: RemoteDevice, controlled: Boolea
                         Control(Icons.Rounded.SkipNext, tr("Next", "Sonraki"), 30) { sync.command(device.id, "next") }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (state != null) Pill(tr("Play here", "Burada çal"), Modifier.weight(1f)) { sync.continueFrom(device); onDismiss() }
-                    if (currentId != null) Pill(tr("Play there", "Orada çal"), Modifier.weight(1f)) { sync.playOn(device); onDismiss() }
+                if (state != null) {
+                    Pill(tr("Play “${state.song.title}” here", "“${state.song.title}” burada çalsın"), Modifier.fillMaxWidth()) { sync.continueFrom(device); onDismiss() }
+                }
+                if (currentTitle != null && currentId != state?.song?.id) {
+                    Pill(tr("Play “$currentTitle” on ${device.name}", "“$currentTitle” ${device.name} üzerinde çalsın"), Modifier.fillMaxWidth()) { sync.playOn(device); onDismiss() }
                 }
             }
         }
@@ -207,8 +214,11 @@ internal fun PlayOnSheet(currentId: String?, onDismiss: () -> Unit, openPhoneOut
     val sync = rememberServerSync()
     val status by sync.status.collectAsStateWithLifecycle()
     val devices by sync.devices.collectAsStateWithLifecycle()
+    val connected by sync.connected.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { if (!sync.connected.value) sync.reconnect() }
     val controlled by sync.remote.collectAsStateWithLifecycle()
     val c = AppTheme.colors
+    val currentTitle = com.enes.liquidtube.playback.LocalPlayerConnection.current?.current?.collectAsStateWithLifecycle()?.value?.title
     var shown by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
@@ -279,14 +289,14 @@ internal fun PlayOnSheet(currentId: String?, onDismiss: () -> Unit, openPhoneOut
                         Card {
                             Target(
                                 Icons.Rounded.Laptop,
-                                if (status.signedIn) tr("None online", "Çevrimiçi yok") else tr("Sign in to control the web player", "Web oynatıcıyı yönetmek için giriş yapın"),
+                                if (status.signedIn && !connected) tr("Connecting…", "Bağlanılıyor…") else if (status.signedIn) tr("None online", "Çevrimiçi yok") else tr("Sign in to control the web player", "Web oynatıcıyı yönetmek için giriş yapın"),
                                 if (status.signedIn) tr("Open yilansoft.com/liquidtube/webplayer", "yilansoft.com/liquidtube/webplayer'ı açın")
                                 else tr("Settings → YılanSoft Account", "Ayarlar → YılanSoft Hesabı"),
                                 selected = false,
                             ) {}
                         }
                     }
-                    devices.forEach { device -> WebDevice(sync, device, controlled?.id == device.id, currentId, devices.size == 1, onDismiss) }
+                    devices.forEach { device -> WebDevice(sync, device, controlled?.id == device.id, currentId, currentTitle, devices.size == 1, onDismiss) }
                     sync.elsewhere(currentId)?.let { from ->
                         Card {
                             Target(Icons.Rounded.History, tr("Continue Listening", "Dinlemeye Devam Et"), from.songs[from.index].title + " · " + from.name, selected = false) {

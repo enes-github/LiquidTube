@@ -70,11 +70,12 @@ internal object ServerApi {
     }
 
     /** The live channel: calls [onEvent] for each message until the connection drops. */
-    suspend fun listen(path: String, token: String, onOpen: () -> Unit, onEvent: suspend (JsonObject) -> Unit) =
+    suspend fun listen(path: String, token: String, onOpen: () -> Unit, onConnection: (java.net.HttpURLConnection) -> Unit, onEvent: suspend (JsonObject) -> Unit) =
         withContext(Dispatchers.IO) {
             val connection = open(path, token, null)
-            // The server sends a keep-alive every 25 s; silence longer than this means the line is dead.
-            connection.readTimeout = 60_000
+            onConnection(connection)
+            // The server sends a keep-alive every 15 s; silence longer than this means the line is dead.
+            connection.readTimeout = 35_000
             try {
                 if (connection.responseCode != 200) throw HttpError(connection.responseCode)
                 onOpen()
