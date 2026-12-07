@@ -16,6 +16,8 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.mutableIntStateOf
@@ -90,7 +92,7 @@ interface SyncEntryPoint {
 }
 
 @Composable
-private fun rememberServerSync(): ServerSync {
+internal fun rememberServerSync(): ServerSync {
     val context = LocalContext.current.applicationContext
     return remember { EntryPointAccessors.fromApplication(context, SyncEntryPoint::class.java).serverSync() }
 }
@@ -114,15 +116,39 @@ internal fun Group(content: @Composable () -> Unit) {
 internal fun RowDivider() = HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = AppTheme.colors.separator.copy(alpha = 0.5f))
 
 @Composable
-internal fun ActionRow(label: String, icon: ImageVector?, destructive: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun ActionRow(label: String, icon: ImageVector?, destructive: Boolean = false, enabled: Boolean = true, chip: Color? = null, onClick: () -> Unit) {
     val c = AppTheme.colors
     val tint = if (destructive) Color(0xFFFF453A) else if (enabled) c.label else c.tertiaryLabel
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 15.dp),
+        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = if (chip != null) 11.dp else 15.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (chip != null && icon != null) {
+            Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(chip), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = Color.White, modifier = Modifier.size(19.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+        }
         Text(label, style = AppTheme.type.callout, color = tint, modifier = Modifier.weight(1f))
-        if (icon != null) Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+        if (chip == null && icon != null) Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** Who is signed in, centred at the top of an account page. Not a button, so no arrow. */
+@Composable
+fun AccountHeader(name: String, subtitle: String, monogram: String, photoUrl: String?, tint: Color) {
+    val c = AppTheme.colors
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(92.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(tint.copy(alpha = 0.95f), tint.copy(alpha = 0.55f)))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(monogram, style = AppTheme.type.largeTitle, color = Color.White)
+            photoUrl?.let { coil3.compose.AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(name, style = AppTheme.type.title2, color = c.label, maxLines = 1)
+        Text(subtitle, style = AppTheme.type.subhead, color = c.secondaryLabel, maxLines = 1)
     }
 }
 
@@ -156,11 +182,11 @@ private fun Segments(options: List<String>, selected: Int, onSelect: (Int) -> Un
     val c = AppTheme.colors
     Row(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.fill).padding(3.dp)) {
         options.forEachIndexed { i, label ->
-            val shade by androidx.compose.animation.animateColorAsState(if (i == selected) c.elevated else Color.Transparent, label = "segment")
+            val shade by androidx.compose.animation.animateColorAsState(if (i == selected) c.accent else Color.Transparent, label = "segment")
             Box(
                 Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(shade).clickable { onSelect(i) }.padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(label, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.label) }
+            ) { Text(label, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (i == selected) Color.White else c.secondaryLabel) }
         }
     }
 }
@@ -168,17 +194,30 @@ private fun Segments(options: List<String>, selected: Int, onSelect: (Int) -> Un
 @Composable
 private fun Field(value: String, onChange: (String) -> Unit, hint: String, type: KeyboardType = KeyboardType.Ascii) {
     val c = AppTheme.colors
-    BasicTextField(
-        value = value, onValueChange = onChange, singleLine = true,
-        textStyle = AppTheme.type.body.copy(color = c.label), cursorBrush = SolidColor(c.accent),
-        keyboardOptions = KeyboardOptions(keyboardType = type, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
-        visualTransformation = if (type == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 15.dp),
-        decorationBox = { inner ->
-            if (value.isEmpty()) Text(hint, style = AppTheme.type.body, color = c.secondaryLabel)
-            inner()
-        },
-    )
+    val secret = type == KeyboardType.Password
+    var visible by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        BasicTextField(
+            value = value, onValueChange = onChange, singleLine = true,
+            textStyle = AppTheme.type.body.copy(color = c.label), cursorBrush = SolidColor(c.accent),
+            keyboardOptions = KeyboardOptions(keyboardType = type, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
+            visualTransformation = if (secret && !visible) PasswordVisualTransformation() else VisualTransformation.None,
+            modifier = Modifier.weight(1f).padding(start = 16.dp, end = if (secret) 4.dp else 16.dp, top = 15.dp, bottom = 15.dp),
+            decorationBox = { inner ->
+                if (value.isEmpty()) Text(hint, style = AppTheme.type.body, color = c.secondaryLabel)
+                inner()
+            },
+        )
+        if (secret) {
+            Box(Modifier.padding(end = 6.dp).size(42.dp).clip(CircleShape).clickable { visible = !visible }, contentAlignment = Alignment.Center) {
+                Icon(
+                    if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                    if (visible) tr("Hide password", "Şifreyi gizle") else tr("Show password", "Şifreyi göster"),
+                    tint = if (visible) c.accent else c.secondaryLabel, modifier = Modifier.size(21.dp),
+                )
+            }
+        }
+    }
 }
 
 /** A row on the Settings home that leads to an account's own page. */
@@ -239,6 +278,8 @@ fun ColumnScope.LiquidAccountPage() {
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf("") }
+    var repeat by remember { mutableStateOf("") }
+    var devices by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var open by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
@@ -261,12 +302,14 @@ fun ColumnScope.LiquidAccountPage() {
             name.isEmpty() || password.isEmpty() -> tr("Enter a username and a password", "Kullanıcı adı ve şifre girin")
             tab == 1 && !name.matches(Regex("[A-Za-z0-9_.-]{3,32}")) -> tr("Username: 3–32 letters, numbers, . _ - (no spaces or Turkish letters)", "Kullanıcı adı: 3–32 harf, rakam, . _ - (boşluk ve Türkçe harf olmadan)")
             tab == 1 && password.length < 8 -> tr("The password needs at least 8 characters", "Şifre en az 8 karakter olmalı")
+            tab == 1 && password != repeat -> tr("The passwords don't match", "Şifreler eşleşmiyor")
             else -> null
         }
         if (message != null) return
         run {
             if (tab == 1) sync.register(name, password) else sync.signIn(name, password)
             password = ""
+            repeat = ""
         }
     }
 
@@ -318,6 +361,10 @@ fun ColumnScope.LiquidAccountPage() {
                 Field(username, { username = it }, tr("Username", "Kullanıcı adı"))
                 RowDivider()
                 Field(password, { password = it }, tr("Password", "Şifre"), KeyboardType.Password)
+                if (tab == 1) {
+                    RowDivider()
+                    Field(repeat, { repeat = it }, tr("Repeat password", "Şifre (tekrar)"), KeyboardType.Password)
+                }
             }
             if (tab == 1) Note(tr("3–32 letters or numbers for the name, at least 8 characters for the password.", "Ad için 3–32 harf veya rakam, şifre için en az 8 karakter."))
             message?.let { Problem(it) }
@@ -327,19 +374,17 @@ fun ColumnScope.LiquidAccountPage() {
             Group { ActionRow(tr("Scan a QR Code Instead", "Bunun Yerine Karekod Tara"), Icons.Rounded.QrCodeScanner, enabled = !busy) { scan() } }
             Note(tr("One account for all YılanSoft apps. It is separate from your YouTube Music sign-in.", "Tüm YılanSoft uygulamaları için tek hesap. YouTube Music girişinizden ayrıdır."))
         } else {
-            Group {
-                AccountCard(
-                    title = status.account,
-                    subtitle = if (status.failed) tr("Couldn't reach the server", "Sunucuya ulaşılamadı") else tr("YılanSoft account", "YılanSoft hesabı"),
-                    monogram = status.account.take(1).uppercase(), photoUrl = null, tint = AppTheme.colors.accent,
-                ) { run { sync.sync() } }
-            }
+            AccountHeader(
+                status.account,
+                if (status.failed) tr("Couldn't reach the server", "Sunucuya ulaşılamadı") else status.email ?: tr("YılanSoft account", "YılanSoft hesabı"),
+                status.account.take(1).uppercase(), null, AppTheme.colors.accent,
+            )
             message?.let { Problem(it) }
 
             GroupLabel(tr("Email", "E-posta"))
             Group {
                 val current = status.email
-                ActionRow(current ?: tr("Add an Email", "E-posta Ekle"), Icons.Rounded.Email) {
+                ActionRow(current ?: tr("Add an Email", "E-posta Ekle"), Icons.Rounded.Email, chip = Color(0xFF0A84FF)) {
                     email = current.orEmpty()
                     open = if (open == "email") "" else "email"
                 }
@@ -356,8 +401,20 @@ fun ColumnScope.LiquidAccountPage() {
             )
 
             GroupLabel(tr("Live Control", "Canlı Kontrol"))
-            val playing = com.enes.liquidtube.playback.LocalPlayerConnection.current?.current?.collectAsStateWithLifecycle()?.value?.id
-            Group { SyncDeviceChoices(playing) {} }
+            val online by sync.devices.collectAsStateWithLifecycle()
+            Group {
+                androidx.compose.foundation.layout.Box {
+                    ActionRow(
+                        if (online.isEmpty()) tr("No other devices online", "Çevrimiçi başka cihaz yok") else tr("Control Your Devices", "Cihazlarınızı Yönetin") + " (" + online.size + ")",
+                        Icons.Rounded.Devices, chip = Color(0xFF30D158),
+                    ) { devices = true }
+                    if (devices) {
+                        val playing = com.enes.liquidtube.playback.LocalPlayerConnection.current?.current?.collectAsStateWithLifecycle()?.value?.id
+                        com.enes.liquidtube.ui.player.PlayOnSheet(playing, onDismiss = { devices = false })
+                    }
+                }
+            }
+            if (online.isEmpty()) Note(tr("Open the web player, signed in to this account, and it appears here.", "Bu hesapla web oynatıcıyı açın, burada görünsün."))
 
             GroupLabel(tr("Sync", "Eşitleme"))
             Group {
@@ -366,22 +423,26 @@ fun ColumnScope.LiquidAccountPage() {
                     Switch(checked = status.shareYouTube, onCheckedChange = sync::setShareYouTube, colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White))
                 }
                 RowDivider()
-                ActionRow(tr("Sign In a Browser with QR", "Karekodla Tarayıcıda Giriş"), Icons.Rounded.QrCodeScanner, enabled = !busy) { scan() }
+                ActionRow(tr("Sign In a Browser with QR", "Karekodla Tarayıcıda Giriş"), Icons.Rounded.QrCodeScanner, enabled = !busy, chip = Color(0xFFBF5AF2)) { scan() }
             }
             Note(tr("Home, playlists and likes. Your YouTube sign-in never leaves this phone.", "Ana sayfa, listeler ve beğeniler. YouTube girişiniz bu telefondan çıkmaz."))
 
             GroupLabel(tr("Security", "Güvenlik"))
             Group {
-                ActionRow(tr("Change Password", "Şifre Değiştir"), Icons.Rounded.Key) { open = if (open == "password") "" else "password" }
+                ActionRow(tr("Change Password", "Şifre Değiştir"), Icons.Rounded.Key, chip = Color(0xFF8E8E93)) { open = if (open == "password") "" else "password" }
                 if (open == "password") {
                     RowDivider()
                     Field(newPassword, { newPassword = it }, tr("New password (at least 8)", "Yeni şifre (en az 8)"), KeyboardType.Password)
                     RowDivider()
+                    Field(repeat, { repeat = it }, tr("Repeat password", "Şifre (tekrar)"), KeyboardType.Password)
+                    RowDivider()
                     ActionRow(tr("Save New Password", "Yeni Şifreyi Kaydet"), null, enabled = !busy) {
                         val short = tr("The password needs at least 8 characters", "Şifre en az 8 karakter olmalı")
                         val done = tr("Password changed. Other devices were signed out.", "Şifre değiştirildi. Diğer cihazlardan çıkış yapıldı.")
+                        val mismatch = tr("The passwords don't match", "Şifreler eşleşmiyor")
                         if (newPassword.length < 8) message = short
-                        else run { sync.setPassword(newPassword); newPassword = ""; open = ""; message = done }
+                        else if (newPassword != repeat) message = mismatch
+                        else run { sync.setPassword(newPassword); newPassword = ""; repeat = ""; open = ""; message = done }
                     }
                 }
             }
@@ -486,9 +547,9 @@ fun ServerBackupCard(backup: AutoBackup.Status, modifier: Modifier = Modifier) {
 
 /** The other device's position, moving while it plays; drag to seek there. */
 @Composable
-private fun RemoteSeek(state: RemoteState, onSeek: (Long) -> Unit) {
+internal fun RemoteSeek(state: RemoteState, start: Long, onSeek: (Long) -> Unit) {
     val c = AppTheme.colors
-    var position by remember(state) { mutableLongStateOf(state.positionMs) }
+    var position by remember(state) { mutableLongStateOf(start) }
     var dragging by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(state) {
         while (state.playing) {
@@ -511,68 +572,3 @@ private fun RemoteSeek(state: RemoteState, onSeek: (Long) -> Unit) {
     }
 }
 
-/** In "Play On": your other devices, with remote control, and carrying on from them. */
-@Composable
-fun SyncDeviceChoices(currentId: String?, onDismiss: () -> Unit) {
-    val sync = rememberServerSync()
-    val status by sync.status.collectAsStateWithLifecycle()
-    val devices by sync.devices.collectAsStateWithLifecycle()
-    if (!status.signedIn) return
-    val c = AppTheme.colors
-    val from = sync.elsewhere(currentId)
-
-    Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(tr("YOUR DEVICES", "CİHAZLARINIZ"), style = AppTheme.type.footnote, color = c.secondaryLabel)
-        if (devices.isEmpty()) {
-            Text(tr("Open the web player to see it here.", "Burada görmek için web oynatıcıyı açın."), style = AppTheme.type.subhead, color = c.secondaryLabel)
-        }
-        devices.forEach { device ->
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.fill).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.Devices, null, tint = c.label, modifier = Modifier.size(18.dp))
-                    Text(device.name, style = AppTheme.type.body, color = c.label, maxLines = 1)
-                }
-                val state = device.state
-                if (state != null) {
-                    Text(state.song.title + " · " + state.song.artists, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1)
-                    RemoteSeek(state) { sync.command(device.id, "seek") { put("positionMs", it) } }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        listOf(
-                            Triple(Icons.Rounded.SkipPrevious, "previous", tr("Previous", "Önceki")),
-                            Triple(
-                                if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                if (state.playing) "pause" else "play",
-                                if (state.playing) tr("Pause", "Duraklat") else tr("Play", "Çal"),
-                            ),
-                            Triple(Icons.Rounded.SkipNext, "next", tr("Next", "Sonraki")),
-                        ).forEach { (icon, action, label) ->
-                            Icon(icon, label, tint = c.label, modifier = Modifier.bounceClick { sync.command(device.id, action) }.padding(6.dp).size(28.dp))
-                        }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    if (state != null) {
-                        Text(tr("Play here", "Burada çal"), color = c.accent, style = AppTheme.type.subhead,
-                            modifier = Modifier.bounceClick { sync.continueFrom(device); onDismiss() })
-                    }
-                    if (currentId != null) {
-                        Text(tr("Play there", "Orada çal"), color = c.accent, style = AppTheme.type.subhead,
-                            modifier = Modifier.bounceClick { sync.playOn(device); onDismiss() })
-                    }
-                }
-            }
-        }
-        if (from != null) {
-            Row(
-                Modifier.fillMaxWidth().bounceClick { sync.resume(from); onDismiss() }.padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(Icons.Rounded.History, null, tint = c.accent, modifier = Modifier.size(20.dp))
-                Column {
-                    Text(tr("Continue Listening", "Dinlemeye Devam Et"), style = AppTheme.type.body, color = c.label)
-                    Text(from.songs[from.index].title + " · " + from.name, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1)
-                }
-            }
-        }
-    }
-}

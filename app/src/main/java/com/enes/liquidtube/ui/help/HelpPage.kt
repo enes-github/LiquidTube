@@ -23,6 +23,15 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -112,11 +121,11 @@ fun ColumnScope.HelpPage(onGuide: () -> Unit, onTour: () -> Unit) {
 
     GroupLabel(tr("Learn", "Öğrenin"))
     Group {
-        ActionRow(tr("Gesture Guide", "Hareket Rehberi"), go) { onGuide() }
+        ActionRow(tr("Gesture Guide", "Hareket Rehberi"), Icons.Rounded.TouchApp, chip = Color(0xFF5E5CE6)) { onGuide() }
         RowDivider()
-        ActionRow(tr("What's New", "Yenilikler"), go) { WhatsNew.show = true }
+        ActionRow(tr("What's New", "Yenilikler"), Icons.Rounded.AutoAwesome, chip = Color(0xFFFF9F0A)) { WhatsNew.show = true }
         RowDivider()
-        ActionRow(tr("Welcome Tour", "Tanıtım Turu"), go) { onTour() }
+        ActionRow(tr("Welcome Tour", "Tanıtım Turu"), Icons.Rounded.Explore, chip = Color(0xFF30D158)) { onTour() }
     }
 
     GroupLabel(tr("Web Player & Account", "Web Oynatıcı ve Hesap"))
@@ -126,7 +135,7 @@ fun ColumnScope.HelpPage(onGuide: () -> Unit, onTour: () -> Unit) {
             Question(q, a)
         }
         RowDivider()
-        ActionRow(tr("Open the Web Player", "Web Oynatıcıyı Aç"), out) { open(context, WEB) }
+        ActionRow(tr("Open the Web Player", "Web Oynatıcıyı Aç"), Icons.Rounded.Computer, chip = Color(0xFF0A84FF)) { open(context, WEB) }
     }
 
     GroupLabel(tr("Last Crash", "Son Çökme"))
@@ -156,13 +165,13 @@ fun ColumnScope.HelpPage(onGuide: () -> Unit, onTour: () -> Unit) {
 
     GroupLabel(tr("Feedback", "Geri Bildirim"))
     Group {
-        ActionRow(tr("Report a Problem", "Sorun Bildir"), out) { scope.launch { ProblemReport.send(context, null) } }
+        ActionRow(tr("Report a Problem", "Sorun Bildir"), Icons.Rounded.BugReport, chip = Color(0xFFFF453A)) { scope.launch { ProblemReport.send(context, null) } }
         RowDivider()
-        ActionRow(tr("Suggest a Feature", "Özellik Öner"), out) { issue(context, "Idea: ", "enhancement") }
+        ActionRow(tr("Suggest a Feature", "Özellik Öner"), Icons.Rounded.Lightbulb, chip = Color(0xFFFF9F0A)) { issue(context, "Idea: ", "enhancement") }
         RowDivider()
-        ActionRow(tr("Browse Open Issues", "Açık Sorunlara Göz At"), out) { open(context, "$REPO/issues") }
+        ActionRow(tr("Browse Open Issues", "Açık Sorunlara Göz At"), Icons.Rounded.Forum, chip = Color(0xFF0A84FF)) { open(context, "$REPO/issues") }
         RowDivider()
-        ActionRow(tr("LiquidTube on GitHub", "GitHub'da LiquidTube"), out) { open(context, REPO) }
+        ActionRow(tr("LiquidTube on GitHub", "GitHub'da LiquidTube"), Icons.Rounded.Code, chip = Color(0xFF8E8E93)) { open(context, REPO) }
     }
     Note(tr("Opens a GitHub page already filled in with your app and Android version. You need a GitHub account to submit it.",
         "Uygulama ve Android sürümünüzle doldurulmuş bir GitHub sayfası açar. Göndermek için GitHub hesabı gerekir."))

@@ -151,6 +151,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.material.icons.rounded.Airplay
 import androidx.compose.material.icons.rounded.CastConnected
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Equalizer
@@ -1037,27 +1038,28 @@ MenuAction(
 }
 
 /**
- * Output: Android's own picker (speaker / Bluetooth), or, when Cast speakers or TVs are on
- * the Wi-Fi, the "Play On" sheet that lists them too. Lit up while casting.
+ * "Play On": this phone's output, your web players and Cast speakers in one menu.
+ * Lit up while the music (or the control) is somewhere else.
  */
 @Composable
 private fun OutputButton(accent: Color) {
     val context = LocalContext.current
-    val devices by com.enes.liquidtube.playback.cast.Cast.devices.collectAsStateWithLifecycle()
     val castingTo by com.enes.liquidtube.playback.cast.Cast.castingTo.collectAsStateWithLifecycle()
+    val controlled = com.enes.liquidtube.sync.controlledDevice()
+    val elsewhere = castingTo ?: controlled?.name
     var sheet by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Box {
     ToggleIcon(
-        if (castingTo != null) Icons.Rounded.CastConnected else Icons.Rounded.Airplay,
-        castingTo?.let { tr("Playing on $it", "$it üzerinde çalıyor") } ?: tr("Output", "Çıkış"),
-        castingTo != null, accent,
-    ) {
-        if (devices.isEmpty() && castingTo == null) openOutputSwitcher(context) else sheet = true
-    }
+        Icons.Rounded.Devices,
+        elsewhere?.let { tr("Playing on $it", "$it üzerinde çalıyor") } ?: tr("Play On", "Şurada Çal"),
+        elsewhere != null, accent,
+    ) { sheet = true }
     if (sheet) PlayOnSheet(currentId = com.enes.liquidtube.playback.LocalPlayerConnection.current?.current?.collectAsStateWithLifecycle()?.value?.id, onDismiss = { sheet = false }, openPhoneOutputs = { openOutputSwitcher(context) })
+    }
 }
 
 /** Android's system output picker (speaker / Bluetooth / cast), our AirPlay. */
-private fun openOutputSwitcher(context: android.content.Context) {
+internal fun openOutputSwitcher(context: android.content.Context) {
     if (Build.VERSION.SDK_INT >= 34) {
         val shown = runCatching { MediaRouter2.getInstance(context).showSystemOutputSwitcher() }.getOrDefault(false)
         if (shown) return

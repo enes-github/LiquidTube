@@ -61,7 +61,11 @@ data class RemoteState(
 )
 
 @Serializable
-data class RemoteDevice(val id: String, val name: String, val type: String, val state: RemoteState? = null)
+data class RemoteDevice(
+    val id: String, val name: String, val type: String, val state: RemoteState? = null,
+    /** When this report arrived here (this phone's clock), to move the position on from. */
+    @kotlinx.serialization.Transient val received: Long = 0,
+)
 
 data class ContinueFrom(val name: String, val songs: List<SongItem>, val index: Int, val positionMs: Long)
 
@@ -116,6 +120,33 @@ class ServerSync @Inject constructor(
     private val _devices = MutableStateFlow<List<RemoteDevice>>(emptyList())
     /** Your other devices that are online right now. */
     val devices: StateFlow<List<RemoteDevice>> = _devices.asStateFlow()
+
+    private val _remote = MutableStateFlow<RemoteDevice?>(null)
+    /** The device the mini player is controlling: picked up when it plays and this phone doesn't. */
+    val remote: StateFlow<RemoteDevice?> = _remote.asStateFlow()
+    private val released = HashSet<String>()
+
+    fun positionOf(device: RemoteDevice): Long {
+        val s = device.state ?: return 0
+        val moved = if (s.playing) System.currentTimeMillis() - device.received else 0L
+        return (s.positionMs + moved).coerceIn(0, if (s.durationMs > 0) s.durationMs else Long.MAX_VALUE)
+    }
+
+    private fun follow(localPlaying: Boolean) {
+        val list = _devices.value
+        released.retainAll(list.filter { it.state?.playing == true }.map { it.id }.toSet())
+        _remote.value = if (localPlaying) null else {
+            // Stay with the device already being controlled, even while it is paused.
+            list.firstOrNull { it.id == _remote.value?.id && it.state != null }
+                ?: list.firstOrNull { it.state?.playing == true && it.id !in released }
+        }
+    }
+
+    /** "×" on the remote mini player: back to this phone's own music. */
+    fun release() {
+        _remote.value?.let { released += it.id }
+        _remote.value = null
+    }
 
     private val deviceName = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}".take(60)
 
@@ -222,6 +253,7 @@ class ServerSync @Inject constructor(
         prefs.edit().remove("token").remove("account").remove("email").apply()
         _status.value = SyncStatus(shareYouTube = _status.value.shareYouTube)
         _devices.value = emptyList()
+        _remote.value = null
         if (old != null) scope.launch { runCatching { ServerApi.call("/auth/logout", old, body = "{}") } }
     }
 
@@ -256,6 +288,13 @@ class ServerSync @Inject constructor(
         SyncedPlaylists.update(state)
         job = scope.launch {
             launch { live() }
+            launch {
+                val p = player.get()
+                mergeFlows(p.current, p.isPlaying, p.durationMs).debounce(250).collect {
+                    runCatching { report() }
+                    follow(p.isPlaying.value)
+                }
+            }
             // Playlists edited in the app go up right away.
             launch {
                 player.get().playlistChanged.debounce(3_000).collect { snapshot(force = true) }
@@ -371,6 +410,7 @@ class ServerSync @Inject constructor(
                 Log.i("LiquidTube", "Live channel: ${e.message}")
             }
             _devices.value = emptyList()
+            _remote.value = null
             delay(wait)
             wait = (wait * 2).coerceAtMost(60_000L)
         }
@@ -378,9 +418,16 @@ class ServerSync @Inject constructor(
 
     private fun handle(event: JsonObject) {
         when (event["type"]?.jsonPrimitive?.content) {
-            "devices" -> _devices.value = event["devices"]!!.jsonArray
-                .map { syncJson.decodeFromJsonElement<RemoteDevice>(it) }
-                .filter { it.id != state.device }
+            "devices" -> {
+                val now = System.currentTimeMillis()
+                val before = _devices.value.associateBy { it.id }
+                _devices.value = event["devices"]!!.jsonArray
+                    .map { syncJson.decodeFromJsonElement<RemoteDevice>(it) }
+                    .filter { it.id != state.device }
+                    // An unchanged report keeps its arrival time, so the position keeps moving.
+                    .map { d -> d.copy(received = before[d.id]?.takeIf { it.state == d.state }?.received ?: now) }
+                follow(player.get().isPlaying.value)
+            }
             "sync" -> scope.launch { sync() }
             "command" -> run(event["command"]!!.jsonObject)
         }
@@ -388,6 +435,12 @@ class ServerSync @Inject constructor(
 
     private fun run(command: JsonObject) {
         val p = player.get()
+        // Tell the controller what happened right away (a seek changes nothing else).
+        scope.launch {
+            delay(600)
+            lastReport = ""
+            runCatching { report() }
+        }
         val position = command["positionMs"]?.jsonPrimitive?.longOrNull ?: 0L
         when (command["action"]?.jsonPrimitive?.content) {
             "play" -> if (!p.isPlaying.value) p.togglePlayPause()
@@ -412,16 +465,23 @@ class ServerSync @Inject constructor(
         val p = player.get()
         p.play(songs, index)
         if (positionMs > 3_000) scope.launch {
-            delay(700) // the new queue has to be in the player before seeking
-            p.seekTo(positionMs)
+            // Seek once the song is actually loading, and again if the first try was too early.
+            repeat(2) {
+                delay(if (it == 0) 700L else 2_000L)
+                if (p.current.value?.id == songs[index].id && p.positionMs.value < positionMs - 4_000) p.seekTo(positionMs + it * 2_000L)
+            }
         }
     }
 
     fun continueFrom(device: RemoteDevice) {
         val s = device.state ?: return
-        val elapsed = if (s.playing) System.currentTimeMillis() - s.at else 0L
-        takeOver(listOf(s.song), 0, s.positionMs + elapsed.coerceIn(0, 30_000))
+        val position = positionOf(device)
         command(device.id, "pause")
+        release()
+        // The shared session has the whole queue when it is about this same song.
+        val session = elsewhere(null)
+        if (session != null && session.songs[session.index].id == s.song.id) takeOver(session.songs, session.index, position)
+        else takeOver(listOf(s.song), 0, position)
     }
 
     fun playOn(device: RemoteDevice) {
@@ -436,6 +496,13 @@ class ServerSync @Inject constructor(
 
     fun command(to: String, action: String, extra: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {}) {
         val key = token ?: return
+        // Show the effect at once; the device's own report follows.
+        if (action == "play" || action == "pause") {
+            fun flip(d: RemoteDevice): RemoteDevice = if (d.id != to || d.state == null) d else
+                d.copy(state = d.state.copy(playing = action == "play", positionMs = positionOf(d)), received = System.currentTimeMillis())
+            _devices.value = _devices.value.map(::flip)
+            _remote.value = _remote.value?.let(::flip)
+        }
         val body = buildJsonObject {
             put("to", to)
             put("command", buildJsonObject { put("action", action); extra() })

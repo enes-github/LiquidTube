@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -55,8 +56,25 @@ fun MiniPlayer(
     val song by connection.current.collectAsStateWithLifecycle()
     val isPlaying by connection.isPlaying.collectAsStateWithLifecycle()
     val isBuffering by connection.isBuffering.collectAsStateWithLifecycle()
-    val current = song ?: return
     val c = AppTheme.colors
+    val remote = com.enes.liquidtube.sync.controlledDevice()
+    if (remote?.state != null) {
+        // Another device is playing: the same capsule controls it, and says so.
+        var devices by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        Box {
+            Box(
+                modifier
+                    .shadow(24.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.35f))
+                    .liquidGlass(backdrop, chromeGlass(c.isDark))
+                    .pressMenu(onClick = { devices = true }, menu = null)
+                    .padding(start = 9.dp, end = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) { com.enes.liquidtube.sync.RemoteMiniContent(remote, compact) }
+            if (devices) com.enes.liquidtube.ui.player.PlayOnSheet(song?.id, onDismiss = { devices = false })
+        }
+        return
+    }
+    val current = song ?: return
     val menus = LocalMenus.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val swipe = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }

@@ -239,7 +239,7 @@ fun AppScaffold(connection: PlayerConnection) {
 
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val hasSong = current != null
+    val hasSong = (current != null) || com.enes.liquidtube.sync.controlledDevice() != null
     val landscape = isLandscape()
     // Landscape: the tabs move to a vertical rail on the left; the mini-player floats bottom-right.
     val sideInsets = WindowInsets.displayCutout.union(WindowInsets.navigationBars).asPaddingValues()

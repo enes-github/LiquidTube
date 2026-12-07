@@ -175,14 +175,10 @@ fun YouTubeAccountScreen(onBack: () -> Unit, onSignIn: () -> Unit) {
     val account by connection.auth.account.collectAsStateWithLifecycle()
     val c = AppTheme.colors
     SettingsScaffold("YouTube Music", onBack) {
-        Spacer(Modifier.height(8.dp))
-        NavGroup {
-            com.enes.liquidtube.sync.AccountCard(
-                title = if (loggedIn) account?.name ?: tr("Signed in", "Giriş yapıldı") else tr("Not signed in", "Giriş yapılmadı"),
-                subtitle = account?.handle ?: "YouTube Music",
-                monogram = "▶", photoUrl = account?.photoUrl, tint = Color(0xFFFF0033),
-            ) { if (!loggedIn) onSignIn() }
-        }
+        com.enes.liquidtube.sync.AccountHeader(
+            if (loggedIn) account?.name ?: tr("Signed in", "Giriş yapıldı") else tr("Not signed in", "Giriş yapılmadı"),
+            account?.handle ?: "YouTube Music", "▶", account?.photoUrl, Color(0xFFFF0033),
+        )
         Text(
             if (loggedIn) tr("Home, Library and Liked Songs come from your YouTube Music account. Favoriting a song also likes it there.", "Ana Sayfa, Kitaplık ve Beğenilen Şarkılar YouTube Music hesabınızdan gelir. Bir şarkıyı favorilere eklemek onu orada da beğenir.")
             else tr("Sign in with your Google account to get your personal YouTube Music home, playlists, albums, artists and liked songs.", "Kişisel YouTube Music ana sayfanız, çalma listeleriniz, albümleriniz, sanatçılarınız ve beğendiğiniz şarkılar için Google hesabınızla giriş yapın."),
@@ -211,7 +207,7 @@ fun HelpScreen(onBack: () -> Unit, onGuide: () -> Unit) {
 @Composable
 fun GestureGuideScreen(onBack: () -> Unit) {
     SettingsScaffold(tr("Gesture Guide", "Hareket Rehberi"), onBack) {
-        SettingsGroup(tr("SWIPES, HOLDS & DRAGS", "KAYDIRMA, BASILI TUTMA VE SÜRÜKLEME")) { com.enes.liquidtube.ui.help.GestureList() }
+        com.enes.liquidtube.ui.help.GestureList()
         Spacer(Modifier.height(140.dp))
     }
 }
