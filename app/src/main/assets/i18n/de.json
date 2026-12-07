@@ -394,5 +394,20 @@
   "minute listened": "Minute gehört",
   "minutes": "Minuten",
   "minutes listened": "Minuten gehört",
-  "top artist": "Top-Künstler"
+  "top artist": "Top-Künstler",
+  "SKIPPING": "ÜBERSPRINGEN",
+  "Skip Automatically": "Automatisch überspringen",
+  "Skips long intros, instrumental breaks and silence. Off shows a Skip button instead.": "Überspringt lange Intros, Instrumentalpausen und Stille. Ist die Option aus, erscheint stattdessen eine Schaltfläche.",
+  "Skip Intro": "Intro überspringen",
+  "Skip Break": "Pause überspringen",
+  "Skip Silence": "Stille überspringen",
+  "Skipped the intro": "Intro übersprungen",
+  "Skipped an instrumental break": "Instrumentalpause übersprungen",
+  "Skipping silence": "Stille wird übersprungen",
+  "Don’t Skip in This Song": "In diesem Titel nicht überspringen",
+  "Don’t Skip in This Song  ✓": "In diesem Titel nicht überspringen  ✓",
+  "Hide Last Crash": "Letzten Absturz ausblenden",
+  "View Last Crash": "Letzten Absturz anzeigen",
+  "No crashes recorded.": "Keine Abstürze aufgezeichnet.",
+  "Copy": "Kopieren"
 }

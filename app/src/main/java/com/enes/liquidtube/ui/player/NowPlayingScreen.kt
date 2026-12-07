@@ -23,6 +23,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -960,6 +961,7 @@ private fun SongMoreMenu(song: SongItem, connection: PlayerConnection, onCollaps
     val speed by connection.speed.collectAsStateWithLifecycle()
     val eq by connection.settings.eqPreset.collectAsStateWithLifecycle()
     val soundCheck by connection.settings.soundCheck.collectAsStateWithLifecycle()
+    val noSkip by connection.settings.noSkipSongs.collectAsStateWithLifecycle()
     // Tap opens the menu; hold opens it too and lets you steer it like a joystick.
     CircleButton(
         Icons.Rounded.MoreHoriz, tr("More", "Daha Fazla"),
@@ -1023,6 +1025,10 @@ MenuAction(
                         at,
                     )
                 },
+                MenuAction(
+                    if (song.id in noSkip) tr("Don’t Skip in This Song  ✓", "Bu Şarkıda Atlama  ✓") else tr("Don’t Skip in This Song", "Bu Şarkıda Atlama"),
+                    Icons.Rounded.MusicNote,
+                ) { connection.settings.toggleNoSkip(song.id) },
             )
             menus.song(song, extra = extra, onNavigate = onCollapse)
         },
@@ -1289,6 +1295,13 @@ private fun Scrubber(positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit,
     val duration = durationMs.coerceAtLeast(1L)
     val shown = (preview ?: positionMs).coerceIn(0L, duration)
 
+    // Breathing room under the artist's name, which the skip pill also lives in.
+    Spacer(Modifier.height(14.dp))
+    // The pill floats just above the bar's left end, under the artist's name. It takes no
+    // height of its own, so nothing moves when it comes and goes.
+    Box(Modifier.fillMaxWidth().height(0.dp).zIndex(1f)) {
+        SkipPill(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).offset(y = (-28).dp))
+    }
     PillSlider(
         value = shown.toFloat() / duration,
         onValueChange = { preview = (it * duration).toLong() },
@@ -1327,6 +1340,28 @@ private fun Scrubber(positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit,
 }
 
 /** Apple-style thin slider: a pill track that thickens while you drag it. */
+@Composable
+private fun SkipPill(modifier: Modifier) {
+    val kind by com.enes.liquidtube.playback.SkipOffer.kind.collectAsStateWithLifecycle()
+    val label = when (kind) {
+        com.enes.liquidtube.playback.SkipOffer.Kind.INTRO -> tr("Skip Intro", "Girişi Atla")
+        com.enes.liquidtube.playback.SkipOffer.Kind.BREAK -> tr("Skip Break", "Arayı Atla")
+        com.enes.liquidtube.playback.SkipOffer.Kind.SILENCE -> tr("Skip Silence", "Sessizliği Atla")
+        null -> return
+    }
+    // The same glass (and press bounce) as the favorite and menu buttons.
+    Box(
+        modifier
+            .height(28.dp)
+            .bounceClick(pressedScale = 0.9f, onClick = com.enes.liquidtube.playback.SkipOffer::skip)
+            .glassChip(tint = Color.White.copy(alpha = 0.18f), rim = 0.6f)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+    }
+}
+
 @Composable
 private fun PillSlider(
     value: Float,

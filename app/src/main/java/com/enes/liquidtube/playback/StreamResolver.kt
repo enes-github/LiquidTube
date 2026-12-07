@@ -69,6 +69,11 @@ class StreamResolver @Inject constructor(
         cache[videoId] = stream
     }
 
+    /** Looks up [videoId]'s stream ahead of time (blocking: call off the main thread). */
+    fun prefetch(videoId: String) {
+        resolve(DataSpec(placeholderUri(videoId).toUri()))
+    }
+
     /** Runs on loader threads, so blocking is fine. */
     private fun resolve(spec: DataSpec): DataSpec {
         if (spec.uri.host != PLACEHOLDER_HOST) return spec

@@ -43,6 +43,10 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
     @Inject lateinit var quality: com.enes.liquidtube.premium.QualityStore
 
     private val fx = AudioFx()
+    private var skipAssist: SkipAssist? = null
+    private var preloader: NextPreloader? = null
+    private lateinit var preloadSource: CacheDataSource.Factory
+    @Inject lateinit var network: com.enes.liquidtube.data.NetworkMonitor
     private val serviceScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
 
     /** EQ preset + Sound Check gain for whatever is playing now. */
@@ -80,8 +84,20 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
             .setCacheKeyFactory(keyFactory)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
+        preloadSource = listeningFactory
         sourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
-        val player = ExoPlayer.Builder(this)
+        // Same audio output as usual, plus a listener that notices silence.
+        val silence = SilenceDetector()
+        val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean,
+            ): androidx.media3.exoplayer.audio.AudioSink = androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(arrayOf(androidx.media3.exoplayer.audio.TeeAudioProcessor(silence)))
+                .build()
+        }
+        val player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(sourceFactory)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -107,6 +123,19 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
             kotlinx.coroutines.flow.combine(settings.eqPreset, settings.soundCheck) { _, _ -> }.collect { applyFx(player) }
         }
         startCrossfade(player)
+        preloader = NextPreloader(
+            player, preloadSource, resolver, serviceScope,
+            isSaved = { downloads.downloads.value[it]?.isDone == true || playCache.isCached(it) },
+            wholeSong = { network.isUnmetered() && !settings.dataSaver.value },
+            evict = playCache::evict,
+            onSaved = playCache::refresh,
+        ).also { player.addListener(it) }
+        skipAssist = SkipAssist(
+            { mediaSession?.player }, player, silence, repository, serviceScope,
+            auto = { settings.autoSkip.value },
+            excluded = { it in settings.noSkipSongs.value },
+            onAutoSkip = connection::announceSkip,
+        ).also { it.start() }
 
         val openApp = PendingIntent.getActivity(
             this, 0,
@@ -428,6 +457,7 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
     private var tailWarmed = false         // the tail is already playing (muted) and warm
     private var handoffAt = 0L             // uptime when the overlap began; 0 = none
     private var ourTransition = false
+    private var lastDriftFix = 0L         // uptime of the last tail realignment
     private var softStartAt = 0L           // manual skips fade in briefly
 
     private fun startCrossfade(player: ExoPlayer) {
@@ -444,17 +474,20 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
                 }
             }
 
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
+            // Follow the user's pause/resume, not "isPlaying": when the main player jumps to the
+            // next song it buffers for a moment (isPlaying=false), and pausing the tail then
+            // is exactly the little stop you'd hear in the middle of the crossfade.
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 val t = tail ?: return
-                // Keep the tail in step with pause/resume both while it warms up and during the overlap.
-                if (handoffAt > 0 || tailWarmed) { if (isPlaying) t.play() else t.pause() }
+                if (handoffAt > 0 || tailWarmed) { if (playWhenReady) t.play() else t.pause() }
             }
         })
 
         val tick = object : Runnable {
             override fun run() {
                 runCatching { crossfadeTick(player) }.onFailure { Log.w(TAG, "crossfade", it); releaseTail() }
-                handler.postDelayed(this, 40)
+                // Finer steps while two players are in play: a 40 ms volume step is audible as a flutter.
+                handler.postDelayed(this, if (tail != null) 16 else 40)
             }
         }
         handler.post(tick)
@@ -495,7 +528,8 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
             tailStartMs = start
             // Prepared a touch before the overlap so the warm-up can start aligned with the
             // main player (it plays the same stretch) rather than a seek-back later.
-            tailWarmStart = (start - 600).coerceAtLeast(0L)
+            // Long enough that the muted tail can be nudged into sync before it matters.
+            tailWarmStart = (start - 3000).coerceAtLeast(0L)
             tail = ExoPlayer.Builder(this)
                 .setMediaSourceFactory(sourceFactory)
                 .setAudioAttributes(
@@ -518,8 +552,23 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
         if (warm != null && !tailWarmed && tailWarmStart >= 0 && pos >= tailWarmStart && pos < tailStartMs) {
             if (warm.playbackState == Player.STATE_READY) {
                 warm.volume = 0f
+                warm.seekTo(pos + TAIL_START_LAG_MS) // it needs a moment to start; aim ahead of that
                 warm.play()
                 tailWarmed = true
+                lastDriftFix = now
+            }
+        }
+
+        // 3c. While the tail is still silent, keep it locked to the main player. Any offset
+        //     here would be heard at the swap as a skip or an echo, so it's fixed (inaudibly,
+        //     it's muted) rather than discovered afterwards.
+        val syncing = tail
+        if (syncing != null && tailWarmed && syncing.isPlaying && pos < tailStartMs && now - lastDriftFix > 600) {
+            val drift = syncing.currentPosition - pos
+            if (kotlin.math.abs(drift) > DRIFT_TOLERANCE_MS) {
+                syncing.seekTo(pos + TAIL_START_LAG_MS)
+                lastDriftFix = now
+                Log.i(TAG, "Crossfade: tail was ${drift}ms off, realigned")
             }
         }
 
@@ -528,12 +577,13 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
         if (t != null && pos >= tailStartMs) {
             if (t.playbackState == Player.STATE_READY) {
                 if (!tailWarmed) {
-                    // Tail only just became ready (warm-up never ran): start it now. Realign only
-                    // if we arrived noticeably late — a tiny offset isn't worth a decoder flush.
-                    if (pos - tailStartMs > 150) t.seekTo(pos)
+                    // Tail only just became ready (warm-up never ran): start it now, aimed ahead
+                    // of its start-up delay so it comes in level with the main player.
+                    t.seekTo(pos + TAIL_START_LAG_MS)
                     t.play()
                 }
-                // It was warming at volume 0; take over the ending at full now, seamlessly.
+                // The tail takes over at full volume first, then the main player drops out and
+                // moves on, so there is never a moment with neither of them audible.
                 t.volume = 1f
                 ourTransition = true
                 player.volume = 0f
@@ -573,6 +623,8 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
         runCatching { unregisterReceiver(noisyReceiver) }
         noisyPlayer = null
         releaseTail()
+        skipAssist?.release()
+        preloader?.release()
         fx.release()
         LockScreenLyrics.player = null
         serviceScope.cancel()
@@ -589,6 +641,9 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
         const val TAG = "LiquidTube"
         const val ACTION_FAVORITE = "com.enes.liquidtube.FAVORITE"
         private const val NOISY_GRACE_MS = 1200L
+        /** How far ahead a freshly started tail is aimed: its audio output takes about this long to begin. */
+        private const val TAIL_START_LAG_MS = 90L
+        private const val DRIFT_TOLERANCE_MS = 40L
         private val LISTENING_OUTPUTS = intArrayOf(
             android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
             android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,

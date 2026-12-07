@@ -40,14 +40,18 @@ import javax.inject.Singleton
 @Singleton
 class NetworkMonitor @Inject constructor(@ApplicationContext context: Context) {
     private val cm = context.getSystemService(ConnectivityManager::class.java)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // A failed check (Doze, revoked network access, OEM quirks) must never crash the app.
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO +
+            kotlinx.coroutines.CoroutineExceptionHandler { _, e -> Log.w("LiquidTube", "Network check failed", e) },
+    )
     private val networks = HashSet<Network>()
 
     private val _online = MutableStateFlow(systemSaysOnline())
     val online: StateFlow<Boolean> = _online.asStateFlow()
 
     /** On Wi-Fi or another unmetered connection (safe for background downloads). */
-    fun isUnmetered(): Boolean = _online.value && !cm.isActiveNetworkMetered
+    fun isUnmetered(): Boolean = _online.value && runCatching { !cm.isActiveNetworkMetered }.getOrDefault(false)
 
     private var checkJob: Job? = null
     private var failures = 0
@@ -96,6 +100,37 @@ class NetworkMonitor @Inject constructor(@ApplicationContext context: Context) {
 
     /** A stream or request just failed for network reasons: check right now. */
     fun reportFailure() = checkSoon()
+
+    private var resumeJob: Job? = null
+
+    /**
+     * The app is on screen again. Android may have cut its network while it was in the
+     * background, so don't wait for the next timed check to find out it's back.
+     */
+    fun onForeground() {
+        if (_online.value) return checkSoon()
+        resumeJob?.cancel()
+        resumeJob = scope.launch {
+            generation++ // a check started while we were cut off says nothing about now
+            // The system lifts its block a moment after the app appears: ask a few times.
+            repeat(10) {
+                // A network the system has already verified is trusted right away; the
+                // regular checks take it back if it turns out to be dead.
+                if (systemSaysValidated()) {
+                    failures = 0
+                    set(true, "app opened")
+                } else {
+                    check()
+                }
+                if (_online.value) return@launch
+                delay(300)
+            }
+        }
+    }
+
+    private fun systemSaysValidated(): Boolean = runCatching {
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }.getOrDefault(false)
 
     private fun checkSoon() {
         if (checkJob?.isActive == true) return
@@ -153,8 +188,10 @@ class NetworkMonitor @Inject constructor(@ApplicationContext context: Context) {
     }
 
     private fun systemSaysOnline(): Boolean {
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        return runCatching {
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.getOrDefault(false)
     }
 
     private companion object {

@@ -137,6 +137,8 @@ class DownloadUtil @Inject constructor(
             }
             _downloads.value = all.mapNotNull { it.toInfo() }.associateBy { it.song.id }
             ensureProgressLoop()
+            // Pick up quiet downloads that were unfinished when the app last closed.
+            if (all.any { it.state == Download.STATE_QUEUED || it.state == Download.STATE_DOWNLOADING }) manager.resumeDownloads()
             restoreDownloads()
         }
     }
@@ -170,13 +172,27 @@ class DownloadUtil @Inject constructor(
                 .setCustomCacheKey(song.id)
                 .setData(json.encodeToString(SongItem.serializer(), song).toByteArray())
                 .build()
-            DownloadService.sendAddDownload(context, AppDownloadService::class.java, request, false)
+            // Only your own downloads get the foreground service and its notification. The
+            // Offline Mix syncs whenever it likes, often with the app in the background,
+            // where Android crashes an app that tries to start that service.
+            val viaService = manual && runCatching {
+                DownloadService.sendAddDownload(context, AppDownloadService::class.java, request, false)
+            }.isSuccess
+            if (!viaService) addQuietly(request)
         }
     }
 
     fun remove(videoId: String) {
         if (videoId in _autoIds.value) setAuto(_autoIds.value - videoId)
-        DownloadService.sendRemoveDownload(context, AppDownloadService::class.java, videoId, false)
+        // Straight to the manager: deleting needs no service (and starting one from the
+        // background was crashing the app).
+        manager.removeDownload(videoId)
+    }
+
+    /** Downloads inside the app process, with no service or notification. */
+    private fun addQuietly(request: DownloadRequest) {
+        manager.addDownload(request)
+        manager.resumeDownloads()
     }
 
     private fun update(download: Download) {

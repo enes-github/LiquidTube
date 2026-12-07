@@ -65,6 +65,11 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_SHOW_UPDATE = "show_update"
     }
 
+    override fun onStart() {
+        super.onStart()
+        playerConnection.onAppForeground()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)

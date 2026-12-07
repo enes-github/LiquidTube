@@ -86,6 +86,25 @@ class SettingsStore @Inject constructor(
         prefs.edit().putInt(KEY_CROSSFADE, seconds).apply()
     }
 
+    private val _autoSkip = MutableStateFlow(prefs.getBoolean(KEY_AUTO_SKIP, false))
+    /** Skip long intros, instrumental breaks and silence without asking. */
+    val autoSkip: StateFlow<Boolean> = _autoSkip.asStateFlow()
+
+    fun setAutoSkip(enabled: Boolean) {
+        _autoSkip.value = enabled
+        prefs.edit().putBoolean(KEY_AUTO_SKIP, enabled).apply()
+    }
+
+    private val _noSkip = MutableStateFlow(prefs.getStringSet(KEY_NO_SKIP, emptySet()).orEmpty().toSet())
+    /** Songs where nothing is skipped or offered for skipping. */
+    val noSkipSongs: StateFlow<Set<String>> = _noSkip.asStateFlow()
+
+    fun toggleNoSkip(id: String) {
+        val next = if (id in _noSkip.value) _noSkip.value - id else _noSkip.value + id
+        _noSkip.value = next
+        prefs.edit().putStringSet(KEY_NO_SKIP, next).apply()
+    }
+
     private val _accent = MutableStateFlow(prefs.getInt(KEY_ACCENT, 0))
     /** Index into the accent palette (0 = Apple red). */
     val accent: StateFlow<Int> = _accent.asStateFlow()
@@ -267,6 +286,8 @@ class SettingsStore @Inject constructor(
         const val KEY_AUTOPLAY = "autoplay"
         const val KEY_CROSSFADE = "crossfade_s"
         const val KEY_ACCENT = "accent"
+        const val KEY_NO_SKIP = "no_skip_songs"
+        const val KEY_AUTO_SKIP = "auto_skip"
         const val KEY_GLASS = "glass_refraction"
     }
 }

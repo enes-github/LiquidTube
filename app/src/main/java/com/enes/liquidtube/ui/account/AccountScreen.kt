@@ -264,6 +264,15 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
             }
         }
 
+        SettingsGroup(tr("SKIPPING", "ATLAMA")) {
+            val autoSkip by connection.settings.autoSkip.collectAsStateWithLifecycle()
+            SwitchRow(
+                tr("Skip Automatically", "Otomatik Atla"),
+                tr("Skips long intros, instrumental breaks and silence. Off shows a Skip button instead.", "Uzun girişleri, enstrümantal araları ve sessizliği atlar. Kapalıyken bunun yerine Atla düğmesi gösterilir."),
+                autoSkip, connection.settings::setAutoSkip,
+            )
+        }
+
         SettingsGroup(tr("AUTOPLAY", "OTOMATİK OYNATMA")) {
             val autoplay by connection.settings.autoplay.collectAsStateWithLifecycle()
             SwitchRow(
@@ -646,6 +655,26 @@ fun AboutSettingsScreen(onBack: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
                 WideButton(tr("Report a Problem", "Sorun Bildir")) {
                     helpScope.launch { com.enes.liquidtube.data.ProblemReport.send(ctx, null) }
+                }
+                val problem = androidx.compose.runtime.remember { com.enes.liquidtube.data.ProblemReport.lastProblem(ctx) }
+                var showProblem by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                Spacer(Modifier.height(10.dp))
+                WideButton(if (showProblem) tr("Hide Last Crash", "Son Çökmeyi Gizle") else tr("View Last Crash", "Son Çökmeyi Göster")) {
+                    showProblem = !showProblem
+                }
+                if (showProblem) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        problem ?: tr("No crashes recorded.", "Kayıtlı çökme yok."),
+                        style = AppTheme.type.caption2, color = c.secondaryLabel,
+                    )
+                    if (problem != null) {
+                        Spacer(Modifier.height(10.dp))
+                        WideButton(tr("Copy", "Kopyala")) {
+                            ctx.getSystemService(android.content.ClipboardManager::class.java)
+                                ?.setPrimaryClip(android.content.ClipData.newPlainText("LiquidTube crash", problem))
+                        }
+                    }
                 }
             }
         }

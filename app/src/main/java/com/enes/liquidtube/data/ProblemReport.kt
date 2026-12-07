@@ -1,5 +1,7 @@
 package com.enes.liquidtube.data
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -37,6 +39,8 @@ object ProblemReport {
                     appendLine(redact(error.stackTraceToString()).take(6_000))
                 }
                 File(dir, "last-crash.txt").writeText(text)
+                // Kept after the launch prompt is dismissed, for Settings → View Last Crash.
+                File(dir, "crash-history.txt").writeText(text)
             }
             previous?.uncaughtException(thread, error)
         }
@@ -44,6 +48,35 @@ object ProblemReport {
 
     /** The crash saved last time, if the app crashed. */
     fun pendingCrash(): String? = dir?.let { File(it, "last-crash.txt") }?.takeIf { it.exists() }?.readText()
+
+    /**
+     * The last saved crash, plus what Android says about the last times the app was closed:
+     * freezes and system kills never reach the crash handler, but they show up here.
+     */
+    fun lastProblem(context: Context): String? {
+        val saved = dir?.let { File(it, "crash-history.txt") }?.takeIf { it.exists() }?.readText()
+        val exits = runCatching {
+            context.getSystemService(ActivityManager::class.java)
+                .getHistoricalProcessExitReasons(context.packageName, 0, 10)
+                .filter { it.reason in PROBLEM_EXITS }
+                .joinToString("\n") {
+                    "${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(it.timestamp))}  " +
+                        "${PROBLEM_EXITS[it.reason]}: ${redact(it.description.orEmpty())}"
+                }
+        }.getOrDefault("")
+        return listOfNotNull(saved?.trim(), exits.takeIf { it.isNotBlank() }?.let { "Closed by Android:\n$it" })
+            .joinToString("\n\n")
+            .ifBlank { null }
+    }
+
+    private val PROBLEM_EXITS = mapOf(
+        ApplicationExitInfo.REASON_CRASH to "Crash",
+        ApplicationExitInfo.REASON_CRASH_NATIVE to "Native crash",
+        ApplicationExitInfo.REASON_ANR to "Not responding",
+        ApplicationExitInfo.REASON_LOW_MEMORY to "Low memory",
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE to "Used too much power or memory",
+        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE to "Failed to start",
+    )
 
     fun clearCrash() {
         dir?.let { File(it, "last-crash.txt").delete() }

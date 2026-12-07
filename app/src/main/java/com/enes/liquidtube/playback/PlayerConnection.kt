@@ -76,12 +76,28 @@ class PlayerConnection @Inject constructor(
         // Plain Main (not immediate): starts after this object is fully built.
         scope.launch(Dispatchers.Main) {
             network.online.collect { online ->
-                if (online) flushHistory()
-                val c = controller?.takeIf { it.isConnected } ?: return@collect
-                adaptToConnection(c, online)
+                // Never let a hiccup here (e.g. the queue changing under us while the app is
+                // in the background / the phone is dozing) take the whole app down.
+                runCatching {
+                    if (online) flushHistory()
+                    val c = controller?.takeIf { it.isConnected } ?: return@runCatching
+                    adaptToConnection(c, online)
+                }.onFailure { Log.w(TAG, "Connection change failed", it) }
             }
         }
     }
+
+    /** Says what was skipped automatically (only while you're looking at the app). */
+    fun announceSkip(kind: SkipOffer.Kind) = toast(
+        when (kind) {
+            SkipOffer.Kind.INTRO -> tr("Skipped the intro", "Giriş atlandı")
+            SkipOffer.Kind.BREAK -> tr("Skipped an instrumental break", "Enstrümantal ara atlandı")
+            SkipOffer.Kind.SILENCE -> tr("Skipping silence", "Sessizlik atlanıyor")
+        },
+    )
+
+    /** Called whenever the app comes on screen. */
+    fun onAppForeground() = network.onForeground()
 
     /** Re-plan the queue for the connection we have, without touching the song playing now. */
     private fun adaptToConnection(c: MediaController, online: Boolean) {
@@ -211,6 +227,8 @@ class PlayerConnection @Inject constructor(
      *  Now Playing cover can slide in from the matching side. */
     val advanceForward: StateFlow<Boolean> = _advanceForward.asStateFlow()
 
+    private var lastTransitionIndex = -1
+
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = sync(player)
 
@@ -221,7 +239,14 @@ class PlayerConnection @Inject constructor(
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             // Songs ending into the next one (autoplay / gapless / crossfade) advance forward.
+            // A crossfade (and any other jump the service makes itself) arrives as a SEEK, so
+            // judge by where in the queue we went rather than by the reason alone.
+            val index = controller?.currentMediaItemIndex ?: -1
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) _advanceForward.value = true
+            else if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && lastTransitionIndex >= 0 && index >= 0) {
+                _advanceForward.value = index > lastTransitionIndex
+            }
+            lastTransitionIndex = index
             controller?.let(::saveSession)
             mediaItem?.toSong()?.let {
                 library.addRecent(it)
@@ -241,21 +266,23 @@ class PlayerConnection @Inject constructor(
                 if (networkError) {
                     scope.launch {
                         delay(2_500) // give the connection check a moment
-                        val now = controller ?: return@launch
-                        if (!network.online.value) {
-                            adaptToConnection(now, false)
-                            if (!skipUnplayable(now)) toast(tr("You’re offline — no downloaded songs to play", "Çevrimdışısınız — çalacak indirilmiş şarkı yok"))
-                        } else {
-                            // Still online: a hiccup. Try the same song again.
-                            now.prepare()
-                            now.play()
-                        }
+                        val now = controller?.takeIf { it.isConnected } ?: return@launch
+                        runCatching {
+                            if (!network.online.value) {
+                                adaptToConnection(now, false)
+                                if (!skipUnplayable(now)) toast(tr("You’re offline — no downloaded songs to play", "Çevrimdışısınız — çalacak indirilmiş şarkı yok"))
+                            } else {
+                                // Still online: a hiccup. Try the same song again.
+                                now.prepare()
+                                now.play()
+                            }
+                        }.onFailure { Log.w(TAG, "Offline recovery failed", it) }
                     }
                     return
                 }
             }
             val title = c?.currentMediaItem?.mediaMetadata?.title ?: "this track"
-            Toast.makeText(context, tr("Couldn't play “$title”", "“$title” çalınamadı"), Toast.LENGTH_SHORT).show()
+            toast(tr("Couldn't play “$title”", "“$title” çalınamadı"))
         }
     }
 
@@ -623,7 +650,17 @@ class PlayerConnection @Inject constructor(
         toast(tr("Added to queue", "Sıraya eklendi"))
     }
 
-    private fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    /** Toasts are for when you're looking at the app: nothing pops up while it's in the background. */
+    private fun toast(text: String) {
+        if (!appInForeground()) return
+        runCatching { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun appInForeground(): Boolean {
+        val info = android.app.ActivityManager.RunningAppProcessInfo()
+        android.app.ActivityManager.getMyMemoryState(info)
+        return info.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+    }
 
     private val stationArtworkCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
