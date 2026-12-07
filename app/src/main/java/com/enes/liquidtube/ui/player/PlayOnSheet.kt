@@ -1,6 +1,8 @@
 package com.enes.liquidtube.ui.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,7 +46,7 @@ import com.enes.liquidtube.ui.theme.tr
  * Cast speaker/TV on the same Wi-Fi. Cast is new, so it's marked Beta.
  */
 @Composable
-internal fun PlayOnSheet(onDismiss: () -> Unit, openPhoneOutputs: () -> Unit) {
+internal fun PlayOnSheet(currentId: String?, onDismiss: () -> Unit, openPhoneOutputs: () -> Unit) {
     val context = LocalContext.current
     val devices by Cast.devices.collectAsStateWithLifecycle()
     val castingTo by Cast.castingTo.collectAsStateWithLifecycle()
@@ -62,6 +64,7 @@ internal fun PlayOnSheet(onDismiss: () -> Unit, openPhoneOutputs: () -> Unit) {
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
                 .background(c.elevated)
+                .verticalScroll(rememberScrollState())
                 .padding(vertical = 18.dp),
         ) {
             Text(
@@ -69,6 +72,8 @@ internal fun PlayOnSheet(onDismiss: () -> Unit, openPhoneOutputs: () -> Unit) {
                 modifier = Modifier.padding(horizontal = 22.dp),
             )
             Spacer(Modifier.height(12.dp))
+
+            com.enes.liquidtube.sync.SyncDeviceChoices(currentId, onDismiss)
 
             Choice(
                 icon = Icons.Rounded.PhoneAndroid,

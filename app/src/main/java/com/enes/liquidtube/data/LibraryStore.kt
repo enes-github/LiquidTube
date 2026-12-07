@@ -114,6 +114,53 @@ class LibraryStore @Inject constructor(
         save(KEY_META, synchronized(songMeta) { songMeta.values.toList().takeLast(3000) })
     }
 
+    /** The merged library from sync (see sync/SyncReconciler). Writes only what differs. */
+    fun applySync(
+        favorites: List<SongItem>,
+        recents: List<SongItem>,
+        lastPlayed: Map<String, Long>,
+        playCounts: Map<String, Int>,
+        listening: Map<String, Map<String, Long>>,
+        dayparts: Map<String, Map<String, Long>>,
+        songs: Map<String, SongItem>,
+    ) {
+        if (favorites != _favorites.value) {
+            _favorites.value = favorites
+            save(KEY_FAVORITES, favorites)
+        }
+        if (recents != _recents.value) {
+            _recents.value = recents
+            save(KEY_RECENTS, recents)
+        }
+        val last = _lastPlayed.value + lastPlayed.filter { it.value > (_lastPlayed.value[it.key] ?: 0L) }
+        if (last != _lastPlayed.value) {
+            _lastPlayed.value = last
+            prefs.edit().putString(KEY_LAST, json.encodeToString(timeSerializer, last)).apply()
+        }
+        val counts = _playCounts.value + playCounts.filter { it.value > (_playCounts.value[it.key] ?: 0) }
+        if (counts != _playCounts.value) {
+            _playCounts.value = counts
+            prefs.edit().putString(KEY_COUNTS, json.encodeToString(countSerializer, counts)).apply()
+        }
+        val frequent = (_known.value + counts.filter { it.value >= 2 }.keys.mapNotNull { songs[it] }).distinctBy { it.id }.take(400)
+        if (frequent != _known.value) {
+            _known.value = frequent
+            save(KEY_KNOWN, frequent)
+        }
+        var stats = false
+        synchronized(songMeta) { songs.forEach { (id, song) -> if (id !in songMeta) { songMeta[id] = song; stats = true } } }
+        fun grown(now: Map<String, Map<String, Long>>, incoming: Map<String, Map<String, Long>>) =
+            now + incoming.mapValues { (bucket, ids) ->
+                val old = now[bucket].orEmpty()
+                old + ids.filter { it.value > (old[it.key] ?: 0L) }
+            }
+        val months = grown(_listening.value, listening)
+        val parts = grown(_dayparts.value, dayparts)
+        if (months != _listening.value) { _listening.value = months; stats = true }
+        if (parts != _dayparts.value) { _dayparts.value = parts; stats = true }
+        if (stats) saveStats()
+    }
+
     fun toggleFavorite(song: SongItem) {
         _favorites.update { list ->
             if (list.any { it.id == song.id }) list.filterNot { it.id == song.id } else listOf(song) + list

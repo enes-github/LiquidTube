@@ -98,6 +98,7 @@ object Backup {
                 LyricsStore.importRaw(saved.mapValues { (_, v) -> v.toString() })
             }
             val stores = root["stores"]!!.jsonObject
+            java.io.File(context.filesDir, "server_sync.json").delete()
             for ((name, entries) in stores) {
                 if (name !in STORES) continue
                 val editor = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()

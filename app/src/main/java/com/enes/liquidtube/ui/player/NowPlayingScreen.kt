@@ -1053,7 +1053,7 @@ private fun OutputButton(accent: Color) {
     ) {
         if (devices.isEmpty() && castingTo == null) openOutputSwitcher(context) else sheet = true
     }
-    if (sheet) PlayOnSheet(onDismiss = { sheet = false }, openPhoneOutputs = { openOutputSwitcher(context) })
+    if (sheet) PlayOnSheet(currentId = com.enes.liquidtube.playback.LocalPlayerConnection.current?.current?.collectAsStateWithLifecycle()?.value?.id, onDismiss = { sheet = false }, openPhoneOutputs = { openOutputSwitcher(context) })
 }
 
 /** Android's system output picker (speaker / Bluetooth / cast), our AirPlay. */

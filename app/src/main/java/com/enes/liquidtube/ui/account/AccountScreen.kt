@@ -155,6 +155,8 @@ fun AccountScreen(onBack: () -> Unit, onSignIn: () -> Unit, onOpen: (String) -> 
         }
 
         Spacer(Modifier.height(30.dp))
+        com.enes.liquidtube.sync.SyncSettingsCard(Modifier.padding(horizontal = 20.dp))
+        Spacer(Modifier.height(18.dp))
         NavGroup {
             SettingsNavRow(Icons.Rounded.PlayArrow, Color(0xFF0A84FF), tr("Playback", "Oynatma"), tr("Audio quality, sound, crossfade, stations", "Ses kalitesi, ses, geçiş, istasyonlar")) { onOpen(SettingsRoute.PLAYBACK) }
             NavDivider()
@@ -721,83 +723,17 @@ fun BackupSettingsScreen(onBack: () -> Unit) {
             )
         )
     }
-    val autoTarget by com.enes.liquidtube.data.AutoBackup.target.collectAsStateWithLifecycle()
-    val chooser = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri ->
-        if (uri != null) scope.launch {
-            connection.library.saveStats()
-            com.enes.liquidtube.data.AutoBackup.setTarget(context, uri)
-                .onSuccess {
-                    val t = com.enes.liquidtube.data.AutoBackup.target.value
-                    if (t != null && com.enes.liquidtube.data.AutoBackup.isLocal(t)) {
-                        toast(tr("That’s on this phone, not online. Tap Change… and pick Drive from the ☰ menu.", "Bu dosya çevrimiçi değil, telefonda. Değiştir…'e dokunup ☰ menüsünden Drive'ı seçin."))
-                    } else toast(tr("Backing up to ${t?.where ?: "the cloud"} every day", "Her gün ${t?.where ?: "buluta"} yedekleniyor"))
-                }
-                .onFailure { toast(tr("Couldn’t write to that file", "Bu dosyaya yazılamadı")) }
-        }
-    }
+    val backup by com.enes.liquidtube.data.AutoBackup.status.collectAsStateWithLifecycle()
     SettingsScaffold(tr("Backup", "Yedekleme"), onBack) {
-        SettingsGroup(tr("BACKUP", "YEDEKLEME")) {
+        com.enes.liquidtube.sync.ServerBackupCard(backup, Modifier.padding(horizontal = 20.dp))
+        Spacer(Modifier.height(18.dp))
+        SettingsGroup(tr("BACKUP FILE", "YEDEK DOSYASI")) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(tr("Online Backup", "Çevrimiçi Yedekleme"), style = AppTheme.type.body, color = c.label)
-                val t = autoTarget
                 Text(
-                    if (t == null) tr("Keep a backup in Google Drive, updated every day. On the next screen, tap ☰ (top left), choose Drive, pick a folder and tap Save.", "Google Drive'da her gün güncellenen bir yedek tutun. Sonraki ekranda ☰'ye (sol üst) dokunun, Drive'ı ve bir klasör seçip Kaydet'e dokunun.")
-                    else buildString {
-                        appendLine("${t.where.ifBlank { tr("Saved", "Kaydedildi") }} · ${t.name}")
-                        append(
-                            when {
-                                t.lastFailed -> tr("The last backup didn’t go through. It’ll try again.", "Son yedekleme başarısız oldu. Tekrar denenecek.")
-                                t.lastAt > 0 -> tr("Last backed up ", "Son yedekleme: ") + android.text.format.DateUtils.getRelativeTimeSpanString(t.lastAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)
-                                else -> tr("Not backed up yet", "Henüz yedeklenmedi")
-                            }
-                        )
-                    },
-                    style = AppTheme.type.footnote, color = if (t?.lastFailed == true) c.accent else c.secondaryLabel,
-                )
-                if (t != null && com.enes.liquidtube.data.AutoBackup.isLocal(t)) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        tr("This file is only on this phone, so it isn’t online. Tap Change… and choose Drive from the ☰ menu.", "Bu dosya yalnızca bu telefonda, çevrimiçi değil. Değiştir…'e dokunup ☰ menüsünden Drive'ı seçin."),
-                        style = AppTheme.type.footnote.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-                        color = c.accent,
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                if (t == null) {
-                    WideButton(tr("Set Up Online Backup", "Çevrimiçi Yedeklemeyi Kur")) { chooser.launch("LiquidTube Backup.json") }
-                } else {
-                    WideButton(tr("Back Up Now", "Şimdi Yedekle")) {
-                        connection.library.saveStats()
-                        scope.launch {
-                            com.enes.liquidtube.data.AutoBackup.runNow(context)
-                                .onSuccess { toast(tr("Backed up to ${t.where.ifBlank { "your backup file" }}", "${t.where.ifBlank { "Yedek dosyanıza" }} yedeklendi")) }
-                                .onFailure { toast(tr("Couldn’t back up. Check that the file still exists.", "Yedeklenemedi. Dosyanın hâlâ var olduğunu kontrol edin.")) }
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.weight(1f)) { WideButton(tr("Change…", "Değiştir…"), destructive = true) { chooser.launch("LiquidTube Backup.json") } }
-                        Box(Modifier.weight(1f)) { WideButton(tr("Turn Off", "Kapat"), destructive = true) { com.enes.liquidtube.data.AutoBackup.clear(context) } }
-                    }
-                }
-            }
-            HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(tr("Backup File", "Yedek Dosyası"), style = AppTheme.type.body, color = c.label)
-                Text(
-                    tr("Save a one-off copy anywhere (Drive, Files, email it to yourself), or restore from one. Includes favorites, play counts, Replay stats, Recently Played and settings.", "Tek seferlik bir kopyayı herhangi bir yere kaydedin (Drive, Dosyalar, kendinize e-posta) veya ondan geri yükleyin. Favoriler, çalma sayıları, Replay istatistikleri, Son Çalınanlar ve ayarlar dahildir."),
+                    tr("Save a one-off copy anywhere (Files, email it to yourself), or restore from one. Includes favorites, play counts, Replay stats, Recently Played and settings.", "Tek seferlik bir kopyayı herhangi bir yere kaydedin (Dosyalar, kendinize e-posta) veya ondan geri yükleyin. Favoriler, çalma sayıları, Replay istatistikleri, Son Çalınanlar ve ayarlar dahildir."),
                     style = AppTheme.type.footnote, color = c.secondaryLabel,
                 )
                 Spacer(Modifier.height(12.dp))
-                WideButton(tr("Upload a Copy to Google Drive", "Google Drive'a Kopya Yükle"), destructive = true) {
-                    connection.library.saveStats()
-                    scope.launch {
-                        com.enes.liquidtube.data.AutoBackup.sendToDrive(context)
-                            .onFailure { toast(tr("Couldn’t prepare the backup", "Yedek hazırlanamadı")) }
-                    }
-                }
                 Spacer(Modifier.height(10.dp))
                 WideButton(tr("Save a Copy…", "Kopya Kaydet…"), destructive = true) {
                     connection.library.saveStats()

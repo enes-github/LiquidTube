@@ -83,6 +83,12 @@ class SearchHistory @Inject constructor(@ApplicationContext context: Context) {
         save()
     }
 
+    /** The merged history from sync. */
+    fun replaceAll(entries: List<SearchEntry>) {
+        _entries.value = entries.take(MAX)
+        save()
+    }
+
     fun remove(entry: SearchEntry) {
         _entries.value = _entries.value.filterNot { it.key == entry.key }
         save()
@@ -93,8 +99,8 @@ class SearchHistory @Inject constructor(@ApplicationContext context: Context) {
         prefs.edit().remove(KEY).remove("history").apply()
     }
 
-    private companion object {
-        const val KEY = "history2"
+    companion object {
+        private const val KEY = "history2"
         const val MAX = 60
     }
 }

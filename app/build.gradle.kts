@@ -101,6 +101,9 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
 
+    // QR sign-in for the web player (Google's scanner: no camera permission needed).
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     implementation(libs.androidx.hilt.navigation.compose)

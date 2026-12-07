@@ -1,0 +1,176 @@
+package com.enes.liquidtube.sync
+
+import com.enes.innertube.models.SongItem
+import com.enes.liquidtube.data.LibraryStore
+import com.enes.liquidtube.data.SearchHistory
+import com.enes.liquidtube.data.SettingsStore
+import com.enes.liquidtube.ui.theme.AccentPalette
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+
+/**
+ * Moves changes between the app's own stores and the sync records, so the stores don't need
+ * to know about sync. Call [collect] then (after merging) [apply] on the main thread.
+ */
+internal class SyncReconciler(
+    private val library: LibraryStore,
+    private val settings: SettingsStore,
+    private val searches: SearchHistory,
+) {
+    /** Local changes → records. */
+    fun collect(state: SyncState): SyncState {
+        val now = System.currentTimeMillis()
+        val first = !state.imported
+        // Data from before sync is stamped as very old, so it never overrides newer changes made elsewhere.
+        val stamp = if (first) 1L else now
+
+        val favorites = library.favorites.value
+        favorites.forEachIndexed { i, song ->
+            if (state.get("favorite", song.id) == null && !(first && state.records.containsKey("favorite\n${song.id}"))) {
+                state.put("favorite", song.id, buildJsonObject { put("song", song.json()); put("addedAt", now - i) }, stamp)
+            }
+        }
+        val kept = favorites.mapTo(HashSet()) { it.id }
+        if (!first) state.live("favorite").filter { it.key !in kept }.forEach { state.put("favorite", it.key, JsonNull, now, deleted = true) }
+
+        val lastPlayed = library.lastPlayed.value
+        library.recents.value.forEachIndexed { i, song ->
+            val at = lastPlayed[song.id] ?: (now - 86_400_000L - i * 1000L)
+            if (at > (state.get("recent", song.id)?.value?.long("playedAt") ?: 0L)) {
+                state.put("recent", song.id, buildJsonObject { put("song", song.json()); put("playedAt", at) }, at)
+            }
+        }
+
+        val known = HashMap<String, SongItem>()
+        (library.recents.value + library.frequent.value + favorites).forEach { known.putIfAbsent(it.id, it) }
+        // Play counts and listening time are kept per device; this phone only ever adds to its own.
+        val owner = if (first) "app-import" else state.device
+        counters(state, "playcount", owner, library.playCounts.value.mapKeys { it.key }) { id ->
+            (known[id] ?: library.songFor(id))?.json()
+        }
+        counters(state, "listening", owner, flatten(library.listening.value)) { null }
+        counters(state, "daypart", owner, flatten(library.dayparts.value)) { null }
+
+        collectSettings(state, first, now)
+        collectSearches(state, first, now)
+        return state.copy(imported = true, seenSearch = searches.entries.value.firstOrNull()?.syncKey.orEmpty())
+    }
+
+    /** "bucket → id → n" as "bucket:id → n". */
+    private fun flatten(map: Map<String, Map<String, Long>>): Map<String, Long> =
+        map.flatMap { (bucket, ids) -> ids.map { "$bucket:${it.key}" to it.value } }.toMap()
+
+    /** Record keys are "device:rest"; the app's totals are the sum over devices. */
+    private fun sums(state: SyncState, kind: String): Map<String, Long> =
+        state.live(kind).groupBy { it.key.substringAfter(':') }.mapValues { (_, list) -> list.sumOf { it.value.long("n") } }
+
+    private fun <N : Number> counters(
+        state: SyncState, kind: String, owner: String, local: Map<String, N>, song: (String) -> JsonElement?,
+    ) {
+        val sums = sums(state, kind)
+        val now = System.currentTimeMillis()
+        for ((rest, value) in local) {
+            val added = value.toLong() - (sums[rest] ?: 0L)
+            if (added <= 0) continue
+            val key = "$owner:$rest"
+            val n = (state.get(kind, key)?.value?.long("n") ?: 0L) + added
+            state.put(kind, key, buildJsonObject {
+                put("n", n)
+                song(rest)?.let { put("song", it) }
+            }, now)
+        }
+    }
+
+    private fun localSettings(): Map<String, JsonPrimitive> = buildMap {
+        AccentPalette.getOrNull(settings.accent.value)?.let { (_, color) ->
+            val argb = (color.value shr 32).toInt()
+            put("accent", JsonPrimitive("#%06x".format(argb and 0xFFFFFF)))
+        }
+        put("language", JsonPrimitive(settings.appLanguage.value))
+        put("translateLyrics", JsonPrimitive(settings.translateLyrics.value))
+        put("translateTo", JsonPrimitive(settings.translateTo.value))
+        put("autoplay", JsonPrimitive(settings.autoplay.value))
+    }
+
+    private fun collectSettings(state: SyncState, first: Boolean, now: Long) {
+        for ((name, value) in localSettings()) {
+            val text = value.toString()
+            val changed = state.seenSettings[name].let { it != null && it != text }
+            if (changed || (state.get("setting", name) == null && first)) {
+                state.put("setting", name, buildJsonObject { put("v", value) }, if (changed) now else 1L)
+            }
+            state.seenSettings[name] = text
+        }
+    }
+
+    private fun collectSearches(state: SyncState, first: Boolean, now: Long) {
+        val entries = searches.entries.value
+        entries.forEachIndexed { i, entry ->
+            val json = entry.json() ?: return@forEachIndexed
+            val movedToTop = i == 0 && !first && state.seenSearch != entry.syncKey
+            val missing = if (first) "search\n${entry.syncKey}" !in state.records else state.get("search", entry.syncKey) == null
+            if (missing || movedToTop) {
+                state.put("search", entry.syncKey, buildJsonObject { put("entry", json); put("at", now - i) }, if (first) 1L else now)
+            }
+        }
+        // A full history drops old entries by itself: that isn't the user removing them.
+        if (first || entries.size >= SearchHistory.MAX) return
+        val kept = entries.mapTo(HashSet()) { it.syncKey }
+        state.live("search").filter { it.key !in kept }.forEach { state.put("search", it.key, JsonNull, now, deleted = true) }
+    }
+
+    /** Records → the app's stores. */
+    fun apply(state: SyncState) {
+        val favorites = state.live("favorite").sortedByDescending { it.value.long("addedAt") }
+            .mapNotNull { it.value.jsonObject["song"]?.song() }
+        val played = state.live("recent").sortedByDescending { it.value.long("playedAt") }
+        val songs = HashMap<String, SongItem>()
+        (state.live("playcount") + played + state.live("favorite")).forEach { record ->
+            (record.value as? kotlinx.serialization.json.JsonObject)?.get("song")?.song()?.let { songs[it.id] = it }
+        }
+
+        library.applySync(
+            favorites = favorites,
+            recents = played.take(100).mapNotNull { songs[it.key] },
+            lastPlayed = played.associate { it.key to it.value.long("playedAt") },
+            playCounts = sums(state, "playcount").mapValues { it.value.toInt() },
+            listening = unflatten(sums(state, "listening")),
+            dayparts = unflatten(sums(state, "daypart")),
+            songs = songs,
+        )
+
+        applySettings(state)
+
+        // Genre tiles live only on this phone: keep them where they were.
+        val synced = state.live("search").sortedByDescending { it.value.long("at") }.mapNotNull { searchEntryOf(it.value) }
+        val genres = searches.entries.value.filterIsInstance<com.enes.liquidtube.data.SearchEntry.Genre>()
+        val next = (synced + genres).take(SearchHistory.MAX)
+        if (next != searches.entries.value) searches.replaceAll(next)
+
+        SyncedPlaylists.update(state)
+    }
+
+    private fun unflatten(flat: Map<String, Long>): Map<String, Map<String, Long>> =
+        flat.entries.groupBy({ it.key.substringBefore(':') }, { it.key.substringAfter(':') to it.value })
+            .mapValues { it.value.toMap() }
+
+    private fun applySettings(state: SyncState) {
+        fun value(name: String) = state.get("setting", name)?.value?.jsonObject?.get("v") as? JsonPrimitive
+        value("accent")?.contentOrNull?.let { hex ->
+            val index = AccentPalette.indexOfFirst { (_, c) -> "#%06x".format((c.value shr 32).toInt() and 0xFFFFFF) == hex }
+            // "From artwork" is outside the palette and exists only in the app: leave it chosen.
+            if (index >= 0 && index != settings.accent.value && settings.accent.value in AccentPalette.indices) settings.setAccent(index)
+        }
+        value("language")?.contentOrNull?.let { if (it != settings.appLanguage.value) settings.setAppLanguage(it) }
+        value("translateLyrics")?.booleanOrNull?.let { if (it != settings.translateLyrics.value) settings.setTranslateLyrics(it) }
+        value("translateTo")?.contentOrNull?.let { if (it != settings.translateTo.value) settings.setTranslateTo(it) }
+        value("autoplay")?.booleanOrNull?.let { if (it != settings.autoplay.value) settings.setAutoplay(it) }
+        localSettings().forEach { (name, v) -> state.seenSettings[name] = v.toString() }
+    }
+}

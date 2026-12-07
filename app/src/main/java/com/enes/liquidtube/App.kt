@@ -9,6 +9,8 @@ import dagger.hilt.android.HiltAndroidApp
 
 @HiltAndroidApp
 class App : Application(), SingletonImageLoader.Factory {
+    @javax.inject.Inject lateinit var serverSync: com.enes.liquidtube.sync.ServerSync
+
     override fun onCreate() {
         super.onCreate()
         com.enes.liquidtube.data.ProblemReport.init(this)
@@ -21,6 +23,7 @@ class App : Application(), SingletonImageLoader.Factory {
         com.enes.liquidtube.data.AutoBackup.init(this)
         com.enes.liquidtube.data.AppUpdater.init(this)
         com.enes.liquidtube.data.Shortcuts.refresh(this)
+        serverSync.start()
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
