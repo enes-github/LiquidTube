@@ -134,6 +134,15 @@ internal fun ActionRow(label: String, icon: ImageVector?, destructive: Boolean =
     }
 }
 
+@Composable
+internal fun AccentButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        Modifier.padding(horizontal = 12.dp, vertical = 10.dp).fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp))
+            .background(AppTheme.colors.accent.copy(alpha = if (enabled) 1f else 0.5f)).clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, style = AppTheme.type.headline, color = Color.White) }
+}
+
 /** Who is signed in, centred at the top of an account page. Not a button, so no arrow. */
 @Composable
 fun AccountHeader(name: String, subtitle: String, monogram: String, photoUrl: String?, tint: Color) {
@@ -384,7 +393,7 @@ fun ColumnScope.LiquidAccountPage() {
             GroupLabel(tr("Email", "E-posta"))
             Group {
                 val current = status.email
-                ActionRow(current ?: tr("Add an Email", "E-posta Ekle"), Icons.Rounded.Email, chip = Color(0xFF0A84FF)) {
+                ActionRow(current ?: tr("Add an Email", "E-posta Ekle"), Icons.Rounded.Email, chip = AppTheme.colors.accent) {
                     email = current.orEmpty()
                     open = if (open == "email") "" else "email"
                 }
@@ -392,7 +401,7 @@ fun ColumnScope.LiquidAccountPage() {
                     RowDivider()
                     Field(email, { email = it.trim() }, tr("Email", "E-posta"), KeyboardType.Email)
                     RowDivider()
-                    ActionRow(tr("Save", "Kaydet"), null, enabled = !busy) { run { sync.setEmail(email); open = "" } }
+                    AccentButton(tr("Save", "Kaydet"), !busy) { run { sync.setEmail(email); open = "" } }
                 }
             }
             Note(
@@ -429,14 +438,14 @@ fun ColumnScope.LiquidAccountPage() {
 
             GroupLabel(tr("Security", "Güvenlik"))
             Group {
-                ActionRow(tr("Change Password", "Şifre Değiştir"), Icons.Rounded.Key, chip = Color(0xFF8E8E93)) { open = if (open == "password") "" else "password" }
+                ActionRow(tr("Change Password", "Şifre Değiştir"), Icons.Rounded.Key, chip = AppTheme.colors.accent) { open = if (open == "password") "" else "password" }
                 if (open == "password") {
                     RowDivider()
                     Field(newPassword, { newPassword = it }, tr("New password (at least 8)", "Yeni şifre (en az 8)"), KeyboardType.Password)
                     RowDivider()
                     Field(repeat, { repeat = it }, tr("Repeat password", "Şifre (tekrar)"), KeyboardType.Password)
                     RowDivider()
-                    ActionRow(tr("Save New Password", "Yeni Şifreyi Kaydet"), null, enabled = !busy) {
+                    AccentButton(tr("Save New Password", "Yeni Şifreyi Kaydet"), !busy) {
                         val short = tr("The password needs at least 8 characters", "Şifre en az 8 karakter olmalı")
                         val done = tr("Password changed. Other devices were signed out.", "Şifre değiştirildi. Diğer cihazlardan çıkış yapıldı.")
                         val mismatch = tr("The passwords don't match", "Şifreler eşleşmiyor")
