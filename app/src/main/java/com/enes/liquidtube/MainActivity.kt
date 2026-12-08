@@ -91,6 +91,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val accentIndex by playerConnection.settings.accent.collectAsStateWithLifecycle()
             val refraction by playerConnection.settings.glassRefraction.collectAsStateWithLifecycle()
+            val wash by playerConnection.settings.background.collectAsStateWithLifecycle()
             val fromArtwork = accentIndex == com.enes.liquidtube.ui.theme.ACCENT_ARTWORK
             val playing by playerConnection.current.collectAsStateWithLifecycle()
             val artAccent = com.enes.liquidtube.ui.theme.rememberArtworkAccent(if (fromArtwork) playing?.thumbnailUrl else null)
@@ -99,6 +100,7 @@ class MainActivity : ComponentActivity() {
                     else com.enes.liquidtube.ui.theme.AccentPalette.getOrNull(accentIndex)?.second
                         ?: com.enes.liquidtube.ui.theme.AppleRed,
                 glassRefraction = refraction,
+                wash = wash,
             ) {
                 // Ask for notification permission (Android 13+) so the media
                 // notification can show.

@@ -26,6 +26,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -309,7 +310,7 @@ fun AppScaffold(connection: PlayerConnection) {
         LocalMenus provides menus,
     ) {
         SharedTransitionLayout(Modifier.fillMaxSize()) {
-          Box(Modifier.fillMaxSize().background(c.background)) {
+          Box(Modifier.fillMaxSize().pageBackground()) {
             // "Update available" sheet; shows itself when a newer LiquidTube is out.
             com.enes.liquidtube.ui.components.UpdateSheet()
             // "Send a report?" after a crash.
@@ -634,7 +635,29 @@ private fun TabNavHost(tab: Tab, controller: NavHostController) {
  */
 @Composable
 private fun Page(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(AppTheme.colors.background)) { content() }
+    Box(Modifier.fillMaxSize().pageBackground()) { content() }
+}
+
+/** The theme's background with the account's wash on it. Still opaque. */
+@Composable
+private fun Modifier.pageBackground(): Modifier {
+    val c = AppTheme.colors
+    val colors = com.enes.liquidtube.ui.theme.washColors(com.enes.liquidtube.ui.theme.LocalWash.current, c.accent)
+    val base = background(c.background)
+    if (colors == null) return base
+    // Judged by the background itself, so it follows whichever theme is showing.
+    val dark = c.background.red + c.background.green + c.background.blue < 1.5f
+    return base.drawBehind {
+        fun blob(color: androidx.compose.ui.graphics.Color, alpha: Float, x: Float, y: Float, radius: Float) = drawRect(
+            androidx.compose.ui.graphics.Brush.radialGradient(
+                listOf(color.copy(alpha = alpha), androidx.compose.ui.graphics.Color.Transparent),
+                center = androidx.compose.ui.geometry.Offset(size.width * x, size.height * y), radius = size.width * radius,
+            ),
+        )
+        blob(colors.first, if (dark) 0.34f else 0.22f, 0.12f, 0.04f, 1.0f)
+        blob(colors.second, if (dark) 0.22f else 0.14f, 0.98f, 0.32f, 0.85f)
+        blob(colors.third, if (dark) 0.16f else 0.10f, 0.1f, 0.78f, 0.9f)
+    }
 }
 
 // ----------------------------------------------------------------- chrome

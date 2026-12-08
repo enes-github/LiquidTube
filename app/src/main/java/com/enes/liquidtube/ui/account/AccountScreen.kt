@@ -16,7 +16,9 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -491,6 +493,28 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
     SettingsScaffold(tr("Appearance", "Görünüm"), onBack) {
         SettingsGroup(tr("APPEARANCE", "GÖRÜNÜM")) {
             val accent by connection.settings.accent.collectAsStateWithLifecycle()
+            val wash by connection.settings.background.collectAsStateWithLifecycle()
+            Text(tr("Background", "Arka Plan"), style = AppTheme.type.body, color = c.label, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
+            androidx.compose.foundation.lazy.LazyRow(
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+            ) {
+                items(listOf("none") + com.enes.liquidtube.ui.theme.Washes) { name ->
+                    val colors = com.enes.liquidtube.ui.theme.washColors(name, c.accent)
+                    androidx.compose.foundation.layout.Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clickable { connection.settings.setBackground(name) },
+                    ) {
+                        Box(
+                            Modifier.size(56.dp, 40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                                .background(colors?.let { androidx.compose.ui.graphics.Brush.linearGradient(it.toList()) } ?: SolidColor(c.elevated))
+                                .then(if (colors == null) Modifier.border(1.dp, c.secondaryLabel, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)) else Modifier),
+                            contentAlignment = Alignment.Center,
+                        ) { if (wash == name) Icon(Icons.Rounded.Check, null, tint = if (colors == null) c.label else Color.White, modifier = Modifier.size(20.dp)) }
+                        Text(if (name == "none") tr("None", "Yok") else name.replaceFirstChar { it.uppercase() }, style = AppTheme.type.footnote, color = c.secondaryLabel)
+                    }
+                }
+            }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(tr("Accent Color", "Vurgu Rengi"), style = AppTheme.type.body, color = c.label)
                 Spacer(Modifier.height(10.dp))

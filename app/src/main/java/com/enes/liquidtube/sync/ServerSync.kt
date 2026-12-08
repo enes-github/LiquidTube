@@ -345,7 +345,7 @@ class ServerSync @Inject constructor(
             // Changes go up a moment after they happen.
             launch {
                 mergeFlows(
-                    library.favorites, library.recents, searches.entries, settings.accent, settings.appLanguage,
+                    library.favorites, library.recents, searches.entries, settings.accent, settings.background, settings.appLanguage,
                     settings.translateLyrics, settings.translateTo, settings.autoplay,
                 ).debounce(2_000).collect { sync() }
             }

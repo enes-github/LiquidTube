@@ -29,6 +29,21 @@ import androidx.compose.ui.unit.dp
 val AppleRed = Color(0xFFFA2D48)
 
 /** Accent choices (Settings → Accent Color). */
+/** The account's backgrounds, the same set as LiquidSurf's and the web's; "aurora" follows the accent. */
+val Washes = listOf("aurora", "ocean", "sunset", "forest", "sand", "rose", "mono")
+val LocalWash = androidx.compose.runtime.compositionLocalOf { "none" }
+
+fun washColors(name: String, accent: Color): Triple<Color, Color, Color>? = when (name) {
+    "aurora" -> Triple(accent, Color(0xFFBF5AF2), Color(0xFF30D5C8))
+    "ocean" -> Triple(Color(0xFF0A84FF), Color(0xFF30D5C8), Color(0xFF64D2FF))
+    "sunset" -> Triple(Color(0xFFFF9F0A), Color(0xFFFF375F), Color(0xFFBF5AF2))
+    "forest" -> Triple(Color(0xFF30D158), Color(0xFF00C7BE), Color(0xFFA8E063))
+    "sand" -> Triple(Color(0xFFF4C464), Color(0xFF50B6F7), Color(0xFFFFE0A0))
+    "rose" -> Triple(Color(0xFFFF375F), Color(0xFFFF9AC1), Color(0xFFBF5AF2))
+    "mono" -> Triple(Color(0xFF8E8E93), Color(0xFF636366), Color(0xFFAEAEB2))
+    else -> null
+}
+
 val AccentPalette = listOf(
     "Red" to AppleRed,
     "Pink" to Color(0xFFFF375F),
@@ -131,6 +146,7 @@ fun LiquidTubeTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     accent: Color = AppleRed,
     glassRefraction: Boolean = true,
+    wash: String = "none",
     content: @Composable () -> Unit,
 ) {
     val c = (if (darkTheme) DarkColors else LightColors).copy(accent = accent)
@@ -156,7 +172,8 @@ fun LiquidTubeTheme(
         labelMedium = base.labelMedium.copy(fontFamily = InterText),
         titleMedium = base.titleMedium.copy(fontFamily = InterText),
     )
-    CompositionLocalProvider(LocalAppColors provides c, LocalGlassRefraction provides glassRefraction) {
+    CompositionLocalProvider(LocalAppColors provides c, LocalWash provides wash,
+        LocalGlassRefraction provides glassRefraction) {
         MaterialTheme(colorScheme = scheme, typography = typography, content = content)
     }
 }

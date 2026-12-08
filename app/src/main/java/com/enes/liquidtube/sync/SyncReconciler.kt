@@ -92,6 +92,7 @@ internal class SyncReconciler(
             val argb = (color.value shr 32).toInt()
             put("accent", JsonPrimitive("#%06x".format(argb and 0xFFFFFF)))
         }
+        put("background", JsonPrimitive(settings.background.value))
         put("language", JsonPrimitive(settings.appLanguage.value))
         put("translateLyrics", JsonPrimitive(settings.translateLyrics.value))
         put("translateTo", JsonPrimitive(settings.translateTo.value))
@@ -100,6 +101,8 @@ internal class SyncReconciler(
 
     private fun collectSettings(state: SyncState, first: Boolean, now: Long) {
         for ((name, value) in localSettings()) {
+            // Never having picked a background says nothing about what the account should have.
+            if (name == "background" && value.content == "none" && state.seenSettings[name] == null && state.get("setting", name) == null) continue
             val text = value.toString()
             val changed = state.seenSettings[name].let { it != null && it != text }
             if (changed || (state.get("setting", name) == null && first)) {
@@ -167,6 +170,7 @@ internal class SyncReconciler(
             // "From artwork" is outside the palette and exists only in the app: leave it chosen.
             if (index >= 0 && index != settings.accent.value && settings.accent.value in AccentPalette.indices) settings.setAccent(index)
         }
+        value("background")?.contentOrNull?.let { if (it != settings.background.value) settings.setBackground(it) }
         value("language")?.contentOrNull?.let { if (it != settings.appLanguage.value) settings.setAppLanguage(it) }
         value("translateLyrics")?.booleanOrNull?.let { if (it != settings.translateLyrics.value) settings.setTranslateLyrics(it) }
         value("translateTo")?.contentOrNull?.let { if (it != settings.translateTo.value) settings.setTranslateTo(it) }

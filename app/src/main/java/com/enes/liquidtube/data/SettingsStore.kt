@@ -114,6 +114,15 @@ class SettingsStore @Inject constructor(
         prefs.edit().putInt(KEY_ACCENT, index).apply()
     }
 
+    private val _background = MutableStateFlow(prefs.getString(KEY_BACKGROUND, "none") ?: "none")
+    /** The account's background wash: "none" or a name from [com.enes.liquidtube.ui.theme.Washes]. */
+    val background: StateFlow<String> = _background.asStateFlow()
+
+    fun setBackground(name: String) {
+        _background.value = name
+        prefs.edit().putString(KEY_BACKGROUND, name).apply()
+    }
+
     private val _glassRefraction = MutableStateFlow(prefs.getBoolean(KEY_GLASS, true))
     /** Liquid Glass lens refraction; off = plain frosted glass (lighter on the GPU). */
     val glassRefraction: StateFlow<Boolean> = _glassRefraction.asStateFlow()
@@ -292,6 +301,7 @@ class SettingsStore @Inject constructor(
         const val KEY_AUTOPLAY = "autoplay"
         const val KEY_CROSSFADE = "crossfade_s"
         const val KEY_ACCENT = "accent"
+        const val KEY_BACKGROUND = "background"
         const val KEY_NO_SKIP = "no_skip_songs"
         const val KEY_AUTO_SKIP = "auto_skip"
         const val KEY_GLASS = "glass_refraction"
