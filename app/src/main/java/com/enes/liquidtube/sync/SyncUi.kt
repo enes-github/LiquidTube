@@ -1,5 +1,6 @@
 package com.enes.liquidtube.sync
 
+import androidx.compose.material.icons.rounded.Celebration
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -436,6 +437,8 @@ fun ColumnScope.LiquidAccountPage() {
             }
             Note(tr("Home, playlists and likes. Your YouTube sign-in never leaves this phone.", "Ana sayfa, listeler ve beğeniler. YouTube girişiniz bu telefondan çıkmaz."))
 
+            PartyAndDevices(sync)
+
             GroupLabel(tr("Security", "Güvenlik"))
             Group {
                 ActionRow(tr("Change Password", "Şifre Değiştir"), Icons.Rounded.Key, chip = AppTheme.colors.accent) { open = if (open == "password") "" else "password" }
@@ -581,3 +584,46 @@ internal fun RemoteSeek(state: RemoteState, start: Long, onSeek: (Long) -> Unit)
     }
 }
 
+
+internal fun shareText(context: android.content.Context, text: String) {
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)
+    context.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+@Composable
+private fun PartyAndDevices(sync: ServerSync) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val c = AppTheme.colors
+    var sessions by remember { mutableStateOf(emptyList<AccountSession>()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { sessions = sync.sessions() }
+
+    GroupLabel(tr("Party Mode", "Parti Modu"))
+    Group {
+        ActionRow(tr("Invite Friends to Add Songs", "Arkadaşları Şarkı Eklemeye Çağır"), Icons.Rounded.Celebration, chip = c.accent) {
+            scope.launch { sync.startParty()?.let { shareText(context, it) } }
+        }
+    }
+    Note(tr("Sends a link. Songs your friends pick join the queue on this phone while LiquidTube is open or playing.",
+        "Bir bağlantı gönderir. Arkadaşlarınızın seçtiği şarkılar, LiquidTube açık veya çalarken bu telefonun sırasına eklenir."))
+
+    GroupLabel(tr("Signed-in Devices", "Oturum Açık Cihazlar"))
+    Group {
+        sessions.forEachIndexed { i, s ->
+            if (i > 0) RowDivider()
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(s.name.ifBlank { if (s.kind == "phone") tr("Phone app", "Telefon uygulaması") else tr("Browser", "Tarayıcı") }, style = AppTheme.type.callout, color = c.label)
+                    Text(
+                        if (s.current) tr("This phone", "Bu telefon") else android.text.format.DateUtils.getRelativeTimeSpanString(s.seen).toString(),
+                        style = AppTheme.type.footnote, color = if (s.current) c.accent else c.secondaryLabel,
+                    )
+                }
+                if (!s.current) {
+                    Text(tr("Sign Out", "Çıkış Yap"), style = AppTheme.type.subhead, color = Color(0xFFFF453A),
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { scope.launch { sync.removeSession(s.id); sessions = sync.sessions() } }.padding(8.dp))
+                }
+            }
+        }
+    }
+}

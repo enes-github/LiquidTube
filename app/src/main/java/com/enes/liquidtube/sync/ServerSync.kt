@@ -61,6 +61,9 @@ data class RemoteState(
 )
 
 @Serializable
+data class AccountSession(val id: String, val name: String = "", val kind: String = "web", val seen: Long = 0, val current: Boolean = false)
+
+@Serializable
 data class RemoteDevice(
     val id: String, val name: String, val type: String, val state: RemoteState? = null,
     /** When this report arrived here (this phone's clock), to move the position on from. */
@@ -148,7 +151,9 @@ class ServerSync @Inject constructor(
         _remote.value = null
     }
 
-    private val deviceName = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}".take(60)
+    private val deviceName: String
+        get() = android.provider.Settings.Global.getString(context.contentResolver, "device_name")?.takeIf { it.isNotBlank() }
+            ?: "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL}"
 
     private fun load(): SyncState =
         runCatching { syncJson.decodeFromString(SyncState.serializer(), file.readText()) }.getOrNull()
@@ -169,7 +174,7 @@ class ServerSync @Inject constructor(
     // ------------------------------------------------------------ account
 
     private fun credentials(username: String, password: String) = buildJsonObject {
-        put("username", username); put("password", password); put("client", "phone")
+        put("username", username); put("password", password); put("client", "phone"); put("device_name", "$deviceName · LiquidTube")
     }.toString()
 
     suspend fun signIn(username: String, password: String) =
@@ -199,7 +204,7 @@ class ServerSync @Inject constructor(
 
     /** Trades an invitation for a session; nothing is synced until [accept] is called. */
     suspend fun claim(code: String): JsonObject =
-        ServerApi.call("/pair/claim", body = buildJsonObject { put("code", code); put("client", "phone") }.toString())
+        ServerApi.call("/pair/claim", body = buildJsonObject { put("code", code); put("client", "phone"); put("device_name", "$deviceName · LiquidTube") }.toString())
 
     private fun rememberEmail(reply: JsonObject) {
         val account = reply["account"] as? JsonObject ?: return
@@ -312,6 +317,7 @@ class ServerSync @Inject constructor(
         watch()
         job = scope.launch {
             launch { live() }
+            launch { runCatching { ServerApi.call("/sessions/name", token, buildJsonObject { put("name", "$deviceName · LiquidTube") }.toString()) } }
             launch {
                 val p = player.get()
                 mergeFlows(p.current, p.isPlaying, p.durationMs).debounce(250).collect {
@@ -495,6 +501,9 @@ class ServerSync @Inject constructor(
                 val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                 audio.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(max * percent / 100f), 0)
             }
+            "enqueue" -> (command["songs"] as? JsonArray).orEmpty().mapNotNull { it.song() }.forEach { song ->
+                if (player.get().current.value == null) player.get().play(listOf(song), 0) else player.get().addToQueue(song)
+            }
             "load" -> {
                 val songs = (command["songs"] as? JsonArray).orEmpty().mapNotNull { it.song() }
                 val index = command["index"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
@@ -535,6 +544,32 @@ class ServerSync @Inject constructor(
         }
         if (player.get().isPlaying.value) player.get().togglePlayPause()
     }
+
+    // ------------------------------------------------------------ devices, links, parties
+
+    suspend fun sessions(): List<AccountSession> = runCatching {
+        ServerApi.call("/sessions", token)["sessions"]!!.jsonArray.map { syncJson.decodeFromJsonElement<AccountSession>(it) }
+            .sortedWith(compareByDescending<AccountSession> { it.current }.thenByDescending { it.seen })
+    }.getOrDefault(emptyList())
+
+    suspend fun removeSession(id: String) { runCatching { ServerApi.call("/sessions/$id/remove", token, "{}") } }
+
+    private val web = "https://yilansoft.com/liquidtube/webplayer"
+
+    /** A link friends open to add songs to what this phone plays. */
+    suspend fun startParty(): String? = runCatching {
+        val body = buildJsonObject { put("device", state.device); put("name", deviceName) }.toString()
+        web + "/party/" + ServerApi.call("/party", token, body)["code"]!!.jsonPrimitive.content
+    }.getOrNull()
+
+    /** A link anyone can open, to a copy of these songs. */
+    suspend fun shareLink(title: String, songs: List<SongItem>): String? = runCatching {
+        val body = buildJsonObject {
+            put("title", title)
+            put("songs", syncJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(SongItem.serializer()), songs.take(500)))
+        }.toString()
+        web + "/share/" + ServerApi.call("/share", token, body)["id"]!!.jsonPrimitive.content
+    }.getOrNull()
 
     fun command(to: String, action: String, extra: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {}) {
         val key = token ?: return

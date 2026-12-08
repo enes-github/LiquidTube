@@ -800,6 +800,10 @@ private fun PageActions(page: BrowsePage, backdrop: GlassBackdrop, tint: Color, 
     val overlay = LocalOverlay.current
     val nav = LocalNavActions.current
     val loggedIn by connection.auth.isLoggedIn.collectAsStateWithLifecycle()
+    val sync = com.enes.liquidtube.sync.rememberServerSync()
+    val account by sync.status.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     fun spec(): MenuSpec {
         val playlistId = page.playlistId ?: page.browseId.takeIf { page.type == CollectionType.ALBUM }
@@ -814,6 +818,12 @@ private fun PageActions(page: BrowsePage, backdrop: GlassBackdrop, tint: Color, 
                 else "https://music.youtube.com/playlist?list=${page.browseId.removePrefix("VL")}"
                 connection.share(page.title, url)
             })
+            if (account.signedIn && page.songs.isNotEmpty()) {
+                // A copy anyone can open in the web player, no accounts needed.
+                add(MenuAction(tr("Share a Web Link", "Web Bağlantısı Paylaş"), Icons.Rounded.Share) {
+                    scope.launch { sync.shareLink(page.title, page.songs)?.let { com.enes.liquidtube.sync.shareText(context, it) } }
+                })
+            }
         }
         val library = buildList {
             if (loggedIn && playlistId != null && !page.editable && page.browseId.removePrefix("VL") !in setOf("LM", "SE")) {
