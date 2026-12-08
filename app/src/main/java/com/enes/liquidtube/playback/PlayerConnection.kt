@@ -59,6 +59,9 @@ class PlayerConnection @Inject constructor(
     private var connecting = false
     private val pending = ArrayDeque<(MediaController) -> Unit>()
     private var radioJob: Job? = null
+
+    /** Songs autoplay put in the queue, as opposed to ones somebody chose. */
+    private val autoIds = mutableSetOf<String>()
     private var positionJob: Job? = null
 
     // ------------------------------------------------- connection-aware queue
@@ -164,6 +167,7 @@ class PlayerConnection @Inject constructor(
         val picks = (same.shuffled() + rest.shuffled()).take(target - have)
         if (picks.isEmpty()) return 0
         offlineFill += picks.map { it.id }
+        autoIds += picks.map { it.id }
         c.addMediaItems(picks.map { it.toMediaItem() })
         return picks.size
     }
@@ -507,6 +511,7 @@ class PlayerConnection @Inject constructor(
                 val more = shapeStation(repository.radio(seed.id).filterNot { it.id == seed.id }, seed)
                 withController { c ->
                     if (c.currentMediaItem?.mediaId == seed.id && c.mediaItemCount == 1) {
+                        autoIds += more.map { it.id }
                         c.addMediaItems(more.map { it.toMediaItem() })
                     }
                 }
@@ -773,6 +778,16 @@ class PlayerConnection @Inject constructor(
         if (cur + 1 < count) c.removeMediaItems(cur + 1, count)
     }
 
+    /** A party guest's pick: after what was chosen, ahead of what autoplay added. */
+    fun addForParty(song: SongItem) = withController { c ->
+        if (c.mediaItemCount == 0) playSong(song) else {
+            val at = (c.currentMediaItemIndex + 1 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId in autoIds }
+            autoIds -= song.id
+            c.addMediaItem(at ?: c.mediaItemCount, song.toMediaItem())
+        }
+        toast(tr("Added to queue", "Sıraya eklendi"))
+    }
+
     /** Autoplay: when two or fewer songs are left, append a radio of the current song. */
     private fun maybeExtendQueue() {
         if (!settings.autoplay.value || radioJob?.isActive == true) return
@@ -792,6 +807,7 @@ class PlayerConnection @Inject constructor(
             val seedSong = c.currentMediaItem?.toSong()
             val more = shapeStation(repository.radio(seed).filterNot { it.id in existing }, seedSong, existingKeys)
                 .filterNot { it.id in existing }.take(25)
+            autoIds += more.map { it.id }
             if (more.isNotEmpty()) withController { it.addMediaItems(more.map { s -> s.toMediaItem() }) }
         }
     }

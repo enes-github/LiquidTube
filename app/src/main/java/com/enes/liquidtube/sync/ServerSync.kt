@@ -502,7 +502,7 @@ class ServerSync @Inject constructor(
                 audio.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(max * percent / 100f), 0)
             }
             "enqueue" -> (command["songs"] as? JsonArray).orEmpty().mapNotNull { it.song() }.forEach { song ->
-                if (player.get().current.value == null) player.get().play(listOf(song), 0) else player.get().addToQueue(song)
+                if (player.get().current.value == null) player.get().play(listOf(song), 0) else player.get().addForParty(song)
             }
             "load" -> {
                 val songs = (command["songs"] as? JsonArray).orEmpty().mapNotNull { it.song() }
