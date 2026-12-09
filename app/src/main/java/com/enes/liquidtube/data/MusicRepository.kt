@@ -81,6 +81,7 @@ class MusicRepository {
     suspend fun removeFromPlaylist(playlistId: String, videoId: String, setVideoId: String) =
         io("removeFromPlaylist") { InnerTube.removeFromPlaylist(playlistId, videoId, setVideoId) }
     suspend fun renamePlaylist(playlistId: String, name: String) = io("renamePlaylist") { InnerTube.renamePlaylist(playlistId, name) }
+    suspend fun setPlaylistPrivacy(playlistId: String, privacy: String) = io("setPlaylistPrivacy") { InnerTube.setPlaylistPrivacy(playlistId, privacy) }
     suspend fun deletePlaylist(playlistId: String) = io("deletePlaylist") { InnerTube.deletePlaylist(playlistId) }
     suspend fun savePlaylist(playlistId: String, save: Boolean) = io("savePlaylist") { InnerTube.savePlaylist(playlistId, save) }
 

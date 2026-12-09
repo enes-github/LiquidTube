@@ -294,6 +294,7 @@ object InnerTube {
                 else -> null
             },
             editable = findFirstAny(res, "musicEditablePlaylistDetailHeaderRenderer") != null,
+            privacy = findFirst(res, "musicPlaylistEditHeaderRenderer")?.str("privacy"),
             channelId = header?.let { findFirst(it, "subscribeButtonRenderer") }?.str("channelId"),
             // In the library already: the header's like/save toggle is on.
             saved = header?.let { h ->
@@ -413,6 +414,14 @@ object InnerTube {
         }))
     }
 
+    /** [privacy] is PUBLIC, UNLISTED or PRIVATE. */
+    suspend fun setPlaylistPrivacy(playlistId: String, privacy: String) {
+        editPlaylist(playlistId, listOf(buildJsonObject {
+            put("action", "ACTION_SET_PLAYLIST_PRIVACY")
+            put("playlistPrivacy", privacy)
+        }))
+    }
+
     private suspend fun editPlaylist(playlistId: String, actions: List<JsonObject>) {
         web("browse/edit_playlist", buildJsonObject {
             put("playlistId", playlistId.removePrefix("VL"))
@@ -518,6 +527,15 @@ object InnerTube {
         return collect(res, "playlistPanelVideoRenderer")
             .mapNotNull(::parsePanelItem)
             .distinctBy { it.id }
+    }
+
+    /** What YouTube Music knows about one song (title, artist, length and whether it is the audio or the video). */
+    suspend fun songInfo(videoId: String): SongItem? {
+        val res = web("next", buildJsonObject {
+            put("videoId", videoId)
+            put("isAudioOnly", true)
+        })
+        return collect(res, "playlistPanelVideoRenderer").firstOrNull { it.str("videoId") == videoId }?.let(::parsePanelItem)
     }
 
     /** Plain (unsynced) lyrics from YouTube Music's Lyrics tab. */
@@ -859,6 +877,7 @@ object InnerTube {
                 videoId, title, extra, thumb,
                 artistId = cols.getOrNull(1)?.let(::artistIdIn),
                 albumId = cols.drop(1).firstNotNullOfOrNull(::albumIdIn),
+                videoType = videoTypeOf(r),
             ).copy(setVideoId = r.obj("playlistItemData")?.str("playlistSetVideoId"))
         }
 
@@ -886,6 +905,7 @@ object InnerTube {
         return buildSong(
             videoId, title, groups + listOfNotNull(duration), r.thumbUrl(),
             artistId = byline?.let(::artistIdIn), albumId = byline?.let(::albumIdIn),
+            videoType = videoTypeOf(r),
         )
     }
 
@@ -896,6 +916,7 @@ object InnerTube {
         thumb: String?,
         artistId: String? = null,
         albumId: String? = null,
+        videoType: String? = null,
     ): SongItem {
         var groups = groupsIn
         if (groups.firstOrNull() in TYPE_PREFIXES) groups = groups.drop(1)
@@ -910,8 +931,12 @@ object InnerTube {
             thumbnailUrl = thumb?.let(::hiResThumbnail),
             artistId = artistId,
             albumId = albumId,
+            videoType = videoType,
         )
     }
+
+    private fun videoTypeOf(r: JsonElement): String? =
+        (findFirstAny(r, "musicVideoType") as? JsonPrimitive)?.contentOrNull
 
     private fun isCountText(s: String) =
         s.endsWith(" views") || s.endsWith(" plays") || s.endsWith(" songs") || s.endsWith(" listeners") ||

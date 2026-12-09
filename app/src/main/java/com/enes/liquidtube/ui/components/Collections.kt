@@ -166,7 +166,8 @@ fun QuickPicksShelf(title: String, songs: List<SongItem>, onPlay: (List<SongItem
                 contentPadding = PaddingValues(horizontal = Gutter),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                itemsIndexed(songs, key = { _, s -> s.id }) { i, song ->
+                val songKeys = songs.uniqueKeys { it.id }
+                itemsIndexed(songs, key = { i, _ -> songKeys[i] }) { i, song ->
                     CompactSongRow(song, Modifier.width(itemWidth)) { onPlay(songs, i) }
                 }
             }

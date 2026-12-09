@@ -342,7 +342,8 @@ fun SongShelf(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start),
             ) {
-                itemsIndexed(songs, key = { _, s -> s.id }) { i, song ->
+                val songKeys = songs.uniqueKeys { it.id }
+                itemsIndexed(songs, key = { i, _ -> songKeys[i] }) { i, song ->
                     SongCard(song, Modifier.width(cardWidth)) { onPlay(songs, i) }
                 }
             }
@@ -368,7 +369,8 @@ fun HeroShelf(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start),
             ) {
-                itemsIndexed(songs, key = { _, s -> s.id }) { i, song ->
+                val songKeys = songs.uniqueKeys { it.id }
+                itemsIndexed(songs, key = { i, _ -> songKeys[i] }) { i, song ->
                     HeroCard(song, Modifier.width(cardWidth)) { onPlay(songs, i) }
                 }
             }
@@ -554,5 +556,18 @@ fun NowPlayingBadge(songId: String, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         Equalizer(playing, androidx.compose.ui.graphics.Color.White, Modifier.size(width = 12.dp, height = 11.dp))
+    }
+}
+
+/**
+ * Lazy-list keys for [this]: the first copy of a key is used as is, a repeat gets "#2", "#3"…
+ * Compose crashes on a repeated key, and playlists and queues can legitimately hold a song twice.
+ */
+fun <T> List<T>.uniqueKeys(key: (T) -> String): List<String> {
+    val seen = HashMap<String, Int>()
+    return map { item ->
+        val k = key(item)
+        val n = seen.merge(k, 1, Int::plus)!!
+        if (n == 1) k else "$k#$n"
     }
 }

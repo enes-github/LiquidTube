@@ -62,6 +62,8 @@ data class BrowsePage(
     val playlistId: String? = null,
     /** True for the signed-in user's own playlists. */
     val editable: Boolean = false,
+    /** Own playlists: PUBLIC, UNLISTED or PRIVATE, when YouTube says. */
+    val privacy: String? = null,
     /** Artists: the YouTube channel to subscribe to, and whether the user already is. */
     val channelId: String? = null,
     val subscribed: Boolean = false,

@@ -1,5 +1,7 @@
 package com.enes.liquidtube.ui.search
 
+import com.enes.liquidtube.ui.components.SwipeToQueue
+import com.enes.liquidtube.ui.components.uniqueKeys
 import androidx.compose.ui.unit.sp
 import com.enes.liquidtube.ui.theme.tr
 import androidx.compose.runtime.setValue
@@ -208,7 +210,9 @@ fun SearchScreen(onShowMoreHistory: () -> Unit = {}, viewModel: SearchViewModel 
             val taken = byName.map(::same).toSet()
             val byLyrics = com.enes.liquidtube.data.LyricsStore.search(q, limit = 12)
                 .filterNot { same(it.song) in taken }.distinctBy { same(it.song) }.take(4)
-            byName.map { LibraryHit(it, null) } + byLyrics.map { LibraryHit(it.song, it.line) }
+            // One row per song id: the list keys are the ids, and a repeated key crashes the list.
+            (byName.map { LibraryHit(it, null) } + byLyrics.map { LibraryHit(it.song, it.line) })
+                .distinctBy { it.song.id }
         }
     }
 
@@ -259,9 +263,11 @@ fun SearchScreen(onShowMoreHistory: () -> Unit = {}, viewModel: SearchViewModel 
         if (!showCategories && state.filter == SearchFilter.All && libraryHits.isNotEmpty()) {
             item(key = "lib-header") { SectionHeader(tr("In Your Library", "Kitaplığınızda")) }
             itemsIndexed(libraryHits, key = { _, h -> "lib-${h.song.id}" }) { i, hit ->
-                LibraryHitRow(hit, showDivider = i != libraryHits.lastIndex) {
-                    keyboard?.hide()
-                    connection.play(libraryHits.map { it.song }, i)
+                SwipeToQueue(hit.song) {
+                    LibraryHitRow(hit, showDivider = i != libraryHits.lastIndex) {
+                        keyboard?.hide()
+                        connection.play(libraryHits.map { it.song }, i)
+                    }
                 }
             }
         }
@@ -370,10 +376,11 @@ private fun LazyListScope.filteredResults(
     onCollection: (CollectionItem) -> Unit,
 ) {
     val songs = items.filterIsInstance<SongItem>()
-    itemsIndexed(items, key = { _, x -> (x as? SongItem)?.let { "s-${it.id}" } ?: "c-${(x as CollectionItem).browseId}" }) { i, x ->
+    val itemKeys = items.uniqueKeys { x -> (x as? SongItem)?.let { "s-${it.id}" } ?: "c-${(x as CollectionItem).browseId}" }
+    itemsIndexed(items, key = { i, _ -> itemKeys[i] }) { i, x ->
         val last = i == items.lastIndex
         when (x) {
-            is SongItem -> SongRow(x, onClick = { onSong(songs, songs.indexOf(x)) }, showDivider = !last)
+            is SongItem -> SwipeToQueue(x) { SongRow(x, onClick = { onSong(songs, songs.indexOf(x)) }, showDivider = !last) }
             is CollectionItem -> CollectionRow(x, showDivider = !last) { onCollection(x) }
         }
     }
@@ -390,14 +397,15 @@ private fun LazyListScope.searchResults(
         item { SectionHeader(tr("Top Result", "En İyi Sonuç")) }
         item {
             r.topCollection?.let { TopCollection(it) { onCollection(it) } }
-                ?: r.topSong?.let { SongRow(it, onClick = { onSong(it) }, showDivider = false) }
+                ?: r.topSong?.let { top -> SwipeToQueue(top) { SongRow(top, onClick = { onSong(top) }, showDivider = false) } }
         }
     }
     if (r.songs.isNotEmpty()) {
         item { SectionHeader(tr("Songs", "Şarkılar"), onClick = { onSeeAll(SearchFilter.Songs) }) }
         val songs = r.songs.take(8)
-        itemsIndexed(songs, key = { _, s -> "song-${s.id}" }) { i, song ->
-            SongRow(song, onClick = { onSong(song) }, showDivider = i != songs.lastIndex)
+        val songKeys = songs.uniqueKeys { "song-${it.id}" }
+        itemsIndexed(songs, key = { i, _ -> songKeys[i] }) { i, song ->
+            SwipeToQueue(song) { SongRow(song, onClick = { onSong(song) }, showDivider = i != songs.lastIndex) }
         }
     }
     if (r.artists.isNotEmpty()) item { CollectionShelf(tr("Artists", "Sanatçılar"), r.artists, onHeaderClick = { onSeeAll(SearchFilter.Artists) }) }

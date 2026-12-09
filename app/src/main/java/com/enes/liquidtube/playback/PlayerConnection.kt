@@ -1029,6 +1029,21 @@ class PlayerConnection @Inject constructor(
         }
     }
 
+    fun setPlaylistPrivacy(playlistId: String, privacy: String, onDone: () -> Unit) {
+        scope.launch {
+            repository.setPlaylistPrivacy(playlistId, privacy)
+                .onSuccess {
+                    toast(when (privacy) {
+                        "PUBLIC" -> tr("Playlist is now public", "Çalma listesi artık herkese açık")
+                        "UNLISTED" -> tr("Playlist is now unlisted", "Çalma listesi artık liste dışı")
+                        else -> tr("Playlist is now private", "Çalma listesi artık özel")
+                    })
+                    onDone()
+                }
+                .onFailure { toast(tr("Couldn't change who can see it", "Görünürlük değiştirilemedi")) }
+        }
+    }
+
     fun deletePlaylist(playlistId: String, onDone: () -> Unit) {
         scope.launch {
             repository.deletePlaylist(playlistId)
@@ -1312,8 +1327,9 @@ class PlayerConnection @Inject constructor(
         const val KEY_ARTIST_ID = "artistId"
         const val KEY_ALBUM_ID = "albumId"
 
-        fun SongItem.toMediaItem(): MediaItem =
-            MediaItem.Builder()
+        fun SongItem.toMediaItem(): MediaItem {
+            AudioTwins.hint(this)
+            return MediaItem.Builder()
                 .setMediaId(id)
                 .setUri(PlaybackService.placeholderUri(id))
                 .setCustomCacheKey(id)
@@ -1332,6 +1348,7 @@ class PlayerConnection @Inject constructor(
                         .build()
                 )
                 .build()
+        }
 
         fun MediaItem.toSong(): SongItem {
             val m = mediaMetadata

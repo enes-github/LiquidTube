@@ -1,5 +1,7 @@
 package com.enes.liquidtube.ui.collection
 
+import com.enes.liquidtube.ui.components.SwipeToEnqueue
+import com.enes.liquidtube.ui.components.uniqueKeys
 import com.enes.liquidtube.ui.theme.tr
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.ui.unit.IntOffset
@@ -14,6 +16,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import kotlin.math.roundToInt
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.verticalScroll
@@ -690,7 +695,8 @@ private fun AlbumPage(page: BrowsePage, title: TitleState, onLoadMore: () -> Uni
                     item(key = "suggest-loading") { LoadingBox(Modifier.padding(vertical = 20.dp)) }
                 } else {
                     val shown = list.take(10)
-                    itemsIndexed(shown, key = { _, s -> "sg-${s.id}" }) { i, song ->
+                    val shownKeys = shown.uniqueKeys { "sg-${it.id}" }
+                    itemsIndexed(shown, key = { i, _ -> shownKeys[i] }) { i, song ->
                         SongRow(
                             song,
                             modifier = Modifier.animateItem(fadeInSpec = tween(360, delayMillis = 120), placementSpec = spring(dampingRatio = 0.86f, stiffness = 380f, visibilityThreshold = IntOffset.VisibilityThreshold), fadeOutSpec = tween(200)),
@@ -850,6 +856,19 @@ private fun PageActions(page: BrowsePage, backdrop: GlassBackdrop, tint: Color, 
                         )
                     )
                 })
+                // Who can see it: the current setting is left out of the choices.
+                for ((value, label) in listOf(
+                    "PUBLIC" to tr("Make Public", "Herkese Açık Yap"),
+                    "UNLISTED" to tr("Make Unlisted", "Liste Dışı Yap"),
+                    "PRIVATE" to tr("Make Private", "Özel Yap"),
+                )) {
+                    if (page.privacy == value) continue
+                    add(MenuAction(label, when (value) {
+                        "PUBLIC" -> Icons.Rounded.Public
+                        "UNLISTED" -> Icons.Rounded.Link
+                        else -> Icons.Rounded.Lock
+                    }) { connection.setPlaylistPrivacy(playlistId, value, onChanged) })
+                }
                 add(MenuAction(tr("Delete Playlist", "Çalma Listesini Sil"), Icons.Rounded.Delete, destructive = true) {
                     overlay.prompt(
                         PromptSpec(
@@ -881,94 +900,4 @@ private fun PageActions(page: BrowsePage, backdrop: GlassBackdrop, tint: Color, 
     val shareUrl = if (page.type == CollectionType.ALBUM) "https://music.youtube.com/browse/${page.browseId}"
     else "https://music.youtube.com/playlist?list=${page.browseId.removePrefix("VL")}"
     GlassActionsCapsule(backdrop, tint, onShare = { connection.share(page.title, shareUrl) }, menu = { spec() })
-}
-
-/**
- * iOS-style leading swipe action: dragging a song row to the right reveals a green
- * "add to queue" strip; past the trigger it commits (with a haptic) and the row springs
- * back where it was. Taps and vertical scrolling pass straight through, same as the
- * Now Playing queue's swipe-to-remove.
- */
-@Composable
-private fun SwipeToEnqueue(
-    enabled: Boolean,
-    onEnqueue: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val offset = remember { Animatable(0f) }
-    val density = LocalDensity.current
-    val triggerPx = with(density) { 90.dp.toPx() }
-    val maxPx = with(density) { 124.dp.toPx() }
-    var armed by remember { mutableStateOf(false) }
-    val enqueue by rememberUpdatedState(onEnqueue)
-    val haptic = LocalHapticFeedback.current
-    val iconScale by animateFloatAsState(if (armed) 1.2f else 1f, spring(dampingRatio = 0.42f, stiffness = 420f), label = "qscale")
-
-    Box(
-        modifier
-            .fillMaxWidth()
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        val commit = offset.value >= triggerPx
-                        if (commit) enqueue()
-                        scope.launch {
-                            if (commit) {
-                                // Confirm: nudge to full, hold a beat, then ease home with a soft bounce.
-                                offset.animateTo(maxPx, tween(120))
-                                offset.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 170f))
-                            } else {
-                                offset.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 260f))
-                            }
-                            armed = false
-                        }
-                    },
-                    onDragCancel = {
-                        armed = false
-                        scope.launch { offset.animateTo(0f) }
-                    },
-                ) { change, dragAmount ->
-                    // Only claim rightward drags; a left/neutral drag leaves scrolling alone.
-                    if (dragAmount < 0 && offset.value <= 0f) return@detectHorizontalDragGestures
-                    change.consume()
-                    val next = (offset.value + dragAmount).coerceIn(0f, maxPx)
-                    if (next >= triggerPx && !armed) {
-                        armed = true
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    } else if (next < triggerPx && armed) {
-                        armed = false
-                    }
-                    scope.launch { offset.snapTo(next) }
-                }
-            },
-    ) {
-        val revealed = offset.value
-        if (revealed > 0.5f) {
-            // matchParentSize pins this layer to the row's real height (the list measures
-            // rows with unbounded height, so a bare fillMaxHeight would collapse to a sliver).
-            Box(Modifier.matchParentSize()) {
-                Box(
-                    Modifier
-                        .align(Alignment.CenterStart)
-                        .fillMaxHeight()
-                        .width(with(density) { revealed.toDp() })
-                        .background(Color(0xFF30D158).copy(alpha = if (armed) 1f else 0.78f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (revealed > triggerPx * 0.45f) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.PlaylistAdd,
-                            tr("Add to queue", "Sıraya ekle"),
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp).graphicsLayer { scaleX = iconScale; scaleY = iconScale },
-                        )
-                    }
-                }
-            }
-        }
-        Box(Modifier.offset { IntOffset(offset.value.roundToInt(), 0) }) { content() }
-    }
 }

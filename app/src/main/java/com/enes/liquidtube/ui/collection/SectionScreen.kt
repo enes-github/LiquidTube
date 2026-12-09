@@ -1,5 +1,7 @@
 package com.enes.liquidtube.ui.collection
 
+import com.enes.liquidtube.ui.components.SwipeToQueue
+import com.enes.liquidtube.ui.components.uniqueKeys
 import com.enes.liquidtube.ui.theme.tr
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -225,7 +227,9 @@ fun SectionScreen(onBack: () -> Unit, viewModel: SectionViewModel = hiltViewMode
             }
             state.items.isEmpty() -> item { EmptyState(Icons.Rounded.LibraryMusic, tr("Nothing here", "Burada bir şey yok"), tr("This section is empty.", "Bu bölüm boş.")) }
             isSongs -> {
-                itemsIndexed(shownSongs, key = { _, s -> s.id }) { i, song ->
+                val songKeys = shownSongs.uniqueKeys { it.id }
+                itemsIndexed(shownSongs, key = { i, _ -> songKeys[i] }) { i, song ->
+                    SwipeToQueue(song) {
                     SongRow(
                         song,
                         onClick = { connection.play(shownSongs, i) },
@@ -242,6 +246,7 @@ fun SectionScreen(onBack: () -> Unit, viewModel: SectionViewModel = hiltViewMode
                             }
                         } else null,
                     )
+                    }
                 }
             }
             else -> {

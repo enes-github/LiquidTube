@@ -98,7 +98,7 @@ class QualityUpgrader @Inject constructor(
             for ((id, cache) in todo.take(BATCH)) {
                 if (!network.isUnmetered() || !settings.premiumAudio.value) break
                 if (id == currentId()) continue
-                val stream = premium.resolve(id, budgetMs = 20_000)
+                val stream = premium.resolve(resolver.streamIdFor(id), budgetMs = 20_000)
                 if (stream == null) {
                     Log.i(JsHost.TAG, "Upgrade paused: premium unavailable for $id")
                     break // no point hammering YouTube; try again next pass

@@ -455,7 +455,11 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
     private var tailStartMs = -1L          // position in the ending song where the overlap starts
     private var tailWarmStart = -1L        // slightly before that, where the muted warm-up begins
     private var tailWarmed = false         // the tail is already playing (muted) and warm
-    private var handoffAt = 0L             // uptime when the overlap began; 0 = none
+    private var swapAt = 0L                // uptime when the tail started taking over from the main player; 0 = none
+    private var waitingNew = false         // the main player has moved on and is still starting the next song
+    private var waitingSince = 0L
+    private var handoffAt = 0L             // uptime when the next song became audible and the fade began; 0 = none
+    private var fadeLen = 1L               // how long that fade lasts
     private var ourTransition = false
     private var lastDriftFix = 0L         // uptime of the last tail realignment
     private var softStartAt = 0L           // manual skips fade in briefly
@@ -485,7 +489,7 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
 
         val tick = object : Runnable {
             override fun run() {
-                runCatching { crossfadeTick(player) }.onFailure { Log.w(TAG, "crossfade", it); releaseTail() }
+                runCatching { crossfadeTick(player) }.onFailure { Log.w(TAG, "crossfade", it); releaseTail(); player.volume = 1f }
                 // Finer steps while two players are in play: a 40 ms volume step is audible as a flutter.
                 handler.postDelayed(this, if (tail != null) 16 else 40)
             }
@@ -498,9 +502,45 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
         val now = android.os.SystemClock.uptimeMillis()
         val curve = { x: Float -> kotlin.math.sin(x.coerceIn(0f, 1f) * (Math.PI / 2)).toFloat() }
 
-        // 1. An overlap in progress: tail fades out, the new song fades in.
+        // 0. The tail is taking over the ending from the main player: a very short equal-power
+        //    swap of two copies of the same audio (already lined up), so nothing jumps. Only then
+        //    does the main player move on to the next song.
+        if (swapAt > 0) {
+            val x = (now - swapAt).toFloat() / SWAP_MS
+            tail?.volume = curve(x)
+            player.volume = curve(1f - x)
+            if (x >= 1f) {
+                swapAt = 0
+                ourTransition = true
+                player.volume = 0f
+                player.seekToNextMediaItem()
+                waitingNew = true
+                waitingSince = now
+            }
+            return
+        }
+        // 1. The next song is starting (silently). The ending keeps playing at full volume
+        //    meanwhile; the fade only begins once the new song is really audible, so a slow
+        //    start never leaves a hole between the two.
+        if (waitingNew) {
+            val t = tail
+            if (t == null) { waitingNew = false; softStartAt = now; return }
+            if (player.isPlaying) {
+                val left = if (t.duration == C.TIME_UNSET) fade else (t.duration - t.currentPosition)
+                fadeLen = left.coerceIn(MIN_FADE_MS, fade.coerceAtLeast(MIN_FADE_MS))
+                handoffAt = now
+                waitingNew = false
+                Log.i(TAG, "Crossfade: next song audible after ${now - waitingSince}ms, fading over ${fadeLen}ms")
+            } else if (t.playbackState == Player.STATE_ENDED || now - waitingSince > 5_000) {
+                // The next song didn't come in time: let it in gently on its own.
+                releaseTail()
+                softStartAt = now
+            }
+            return
+        }
+        // 1b. An overlap in progress: tail fades out, the new song fades in.
         if (handoffAt > 0) {
-            val t = (now - handoffAt).toFloat() / fade.coerceAtLeast(1)
+            val t = (now - handoffAt).toFloat() / fadeLen
             tail?.volume = curve(1f - t)
             player.volume = curve(t)
             if (t >= 1f) { releaseTail(); player.volume = 1f }
@@ -572,26 +612,32 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
             }
         }
 
-        // 4. Overlap point reached: tail takes over the ending, player moves on.
+        // 4. Overlap point reached: once the muted tail is lined up with the main player, it
+        //    takes over the ending and the player moves on. Not lined up (a streamed seek can
+        //    land a little off) means waiting and re-aiming, never unmuting a section that
+        //    would be heard twice.
         val t = tail
         if (t != null && pos >= tailStartMs) {
             if (t.playbackState == Player.STATE_READY) {
                 if (!tailWarmed) {
-                    // Tail only just became ready (warm-up never ran): start it now, aimed ahead
-                    // of its start-up delay so it comes in level with the main player.
                     t.seekTo(pos + TAIL_START_LAG_MS)
                     t.play()
+                    tailWarmed = true
+                    lastDriftFix = now
+                } else {
+                    val drift = t.currentPosition - pos
+                    if (t.isPlaying && kotlin.math.abs(drift) <= SWAP_TOLERANCE_MS) {
+                        swapAt = now
+                        Log.i(TAG, "Crossfade: overlap started (${fade}ms, drift ${drift}ms)")
+                    } else if (now - lastDriftFix > 250) {
+                        t.seekTo(pos + TAIL_START_LAG_MS)
+                        lastDriftFix = now
+                        Log.i(TAG, "Crossfade: tail was ${drift}ms off at the handoff, realigned")
+                    }
                 }
-                // The tail takes over at full volume first, then the main player drops out and
-                // moves on, so there is never a moment with neither of them audible.
-                t.volume = 1f
-                ourTransition = true
-                player.volume = 0f
-                player.seekToNextMediaItem()
-                handoffAt = now
-                Log.i(TAG, "Crossfade: overlap started (${fade}ms, warmed=$tailWarmed)")
-            } else if (pos > tailStartMs + 3000) {
-                // Tail couldn't load in time: fall back to plain fade-out of this song.
+            }
+            if (swapAt == 0L && pos > tailStartMs + 2_500) {
+                // Couldn't line the tail up (or load it) in time: plain fade-out of this song.
                 releaseTail()
             }
         } else if (t == null && pos >= start) {
@@ -605,6 +651,8 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
         tailStartMs = -1L
         tailWarmStart = -1L
         tailWarmed = false
+        swapAt = 0L
+        waitingNew = false
         handoffAt = 0L
     }
 
@@ -644,6 +692,10 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
         /** How far ahead a freshly started tail is aimed: its audio output takes about this long to begin. */
         private const val TAIL_START_LAG_MS = 90L
         private const val DRIFT_TOLERANCE_MS = 40L
+        /** The tail may take over only when this close to the main player (an offset any bigger is heard as an echo). */
+        private const val SWAP_TOLERANCE_MS = 45L
+        private const val SWAP_MS = 60f
+        private const val MIN_FADE_MS = 800L
         private val LISTENING_OUTPUTS = intArrayOf(
             android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
             android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,

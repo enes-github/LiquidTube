@@ -1,5 +1,6 @@
 package com.enes.liquidtube.ui.library
 
+import com.enes.liquidtube.ui.components.uniqueKeys
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.Dp
 import com.enes.liquidtube.ui.components.isLandscape
@@ -613,7 +614,8 @@ fun SongListScreen(kind: String, onBack: () -> Unit) {
         if (shown.isEmpty()) {
             item { EmptyState(Icons.Rounded.Search, tr("No matches", "Eşleşme yok"), tr("Try another search.", "Başka bir arama deneyin.")) }
         }
-        itemsIndexed(shown, key = { _, s -> s.id }) { i, song ->
+        val songKeys = shown.uniqueKeys { it.id }
+        itemsIndexed(shown, key = { i, _ -> songKeys[i] }) { i, song ->
             SongRow(
                 song,
                 onClick = { connection.play(shown, i) },

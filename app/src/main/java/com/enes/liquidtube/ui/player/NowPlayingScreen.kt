@@ -18,6 +18,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -76,6 +78,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -1578,6 +1581,11 @@ private fun QueuePanel(
     // Drag-to-reorder state (positions within the up-next list).
     var dragFrom by remember { mutableIntStateOf(-1) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
+    // After a drop the row stays where it was let go until the queue itself has changed, so the
+    // rows never snap back to the old order for a moment and then jump to the new one.
+    var dropping by remember { mutableStateOf(false) }
+    var dropTo by remember { mutableIntStateOf(-1) }
+    var dropBefore by remember { mutableStateOf<List<QueueEntry>?>(null) }
     val latestUpNext by rememberUpdatedState(upNext)
     val listState = rememberLazyListState()
     // Where the dragged row started (in the list's viewport) and how far the list has
@@ -1586,28 +1594,56 @@ private fun QueuePanel(
     var scrolledSince by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(dragFrom >= 0) {
         if (dragFrom < 0) return@LaunchedEffect
+        // Edge auto-scroll. It eases in the longer you hold near an edge and is paced by real
+        // frame time, so it is calm at first and never outruns the rows (and their artwork)
+        // that have to appear under it.
+        var lastFrame = 0L
+        var heldMs = 0f
         while (true) {
-            androidx.compose.runtime.withFrameNanos { }
+            val frame = androidx.compose.runtime.withFrameNanos { it }
+            val dt = if (lastFrame == 0L) 16f else ((frame - lastFrame) / 1_000_000f).coerceIn(1f, 50f)
+            lastFrame = frame
             val viewport = listState.layoutInfo.viewportSize.height.toFloat()
-            if (viewport <= 0f) continue
+            if (viewport <= 0f || dropping) continue
             val top = dragStartTop - scrolledSince + dragOffset
             val edge = rowPx * 1.2f
-            val maxStep = rowPx * 0.22f
-            val step = when {
-                top < edge -> -maxStep * ((edge - top) / edge).coerceIn(0f, 1f)
-                top + rowPx > viewport - edge -> maxStep * ((top + rowPx - (viewport - edge)) / edge).coerceIn(0f, 1f)
+            val depth = when {
+                top < edge -> -((edge - top) / edge).coerceIn(0f, 1f)
+                top + rowPx > viewport - edge -> ((top + rowPx - (viewport - edge)) / edge).coerceIn(0f, 1f)
                 else -> 0f
             }
-            if (step != 0f) {
-                val moved = listState.scrollBy(step)
-                // Keep the row under the finger while the list moves beneath it.
-                scrolledSince += moved
-                dragOffset += moved
-            }
+            if (depth == 0f) { heldMs = 0f; continue }
+            heldMs += dt
+            val ramp = (0.35f + heldMs / 900f).coerceAtMost(1f)
+            // At most ~5 rows a second, reached after about a second at the edge.
+            val perMs = rowPx * 5f / 1000f
+            val step = depth * ramp * perMs * dt
+            val moved = listState.scrollBy(step)
+            // Keep the row under the finger while the list moves beneath it.
+            scrolledSince += moved
+            dragOffset += moved
         }
     }
-    val dragTarget = if (dragFrom < 0) -1
-        else (dragFrom + (dragOffset / rowPx).roundToInt()).coerceIn(0, (upNext.size - 1).coerceAtLeast(0))
+    // Settle after the finger lifts: glide into the slot, wait for the queue to reflect the move.
+    LaunchedEffect(dropping) {
+        if (!dropping) return@LaunchedEffect
+        androidx.compose.animation.core.animate(dragOffset, (dropTo - dragFrom) * rowPx, animationSpec = tween(120)) { v, _ -> dragOffset = v }
+        val before = dropBefore
+        if (before != null) {
+            kotlinx.coroutines.withTimeoutOrNull(800) { snapshotFlow { latestUpNext }.first { it != before } }
+        }
+        dragFrom = -1; dragOffset = 0f; dropping = false; dropTo = -1; dropBefore = null
+    }
+    // The queue changed under a drop: from this very frame nothing is "being dragged" any more.
+    val activeFrom = if (dragFrom >= 0 && dropBefore != null && upNext != dropBefore) -1 else dragFrom
+    // Only changes when the row crosses into another slot, so the rows don't all redraw on every
+    // pixel of the drag (they read this, not the raw offset).
+    val dragTarget by remember {
+        derivedStateOf {
+            if (dragFrom < 0) -1
+            else (dragFrom + (dragOffset / rowPx).roundToInt()).coerceIn(0, (latestUpNext.size - 1).coerceAtLeast(0))
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         // iOS 26: three glass capsules.
@@ -1681,7 +1717,7 @@ private fun QueuePanel(
                     }
                 }
                 itemsIndexed(upNext, key = { _, e -> "${e.index}-${e.song.id}" }) { pos, entry ->
-                    val isDragged = pos == dragFrom
+                    val isDragged = pos == activeFrom
                     // The dragged row stays alive even when its original spot scrolls out of view.
                     val pinnable = androidx.compose.ui.layout.LocalPinnableContainer.current
                     DisposableEffect(isDragged) {
@@ -1689,34 +1725,38 @@ private fun QueuePanel(
                         onDispose { handle?.release() }
                     }
                     val shift = when {
-                        dragFrom < 0 || isDragged -> 0f
-                        pos in (dragFrom + 1)..dragTarget -> -rowPx
-                        pos in dragTarget until dragFrom -> rowPx
+                        activeFrom < 0 || isDragged -> 0f
+                        pos in (activeFrom + 1)..dragTarget -> -rowPx
+                        pos in dragTarget until activeFrom -> rowPx
                         else -> 0f
                     }
                     val animatedShift by animateFloatAsState(shift, spring(dampingRatio = 0.85f, stiffness = 600f), label = "shift")
                     SwipeToRemove(
-                        enabled = dragFrom < 0,
+                        enabled = dragFrom < 0 && !dropping,
                         onRemove = {
                             connection.removeQueueItem(entry.index)
                             undo = entry
                         },
+                        // Moved from out here: the wrapper clips what is inside it, so a row
+                        // shifted a whole row height from within would slide out of its own
+                        // clip box and vanish (the rows "disappearing" while dragging).
+                        modifier = Modifier
+                            .zIndex(if (isDragged) 1f else 0f)
+                            .graphicsLayer { translationY = if (isDragged) dragOffset else animatedShift },
                     ) {
                         QueueRow(
                             song = entry.song,
-                            modifier = Modifier
-                                .zIndex(if (isDragged) 1f else 0f)
-                                .graphicsLayer {
-                                    // While dragged, the floating copy above the list is what you see.
-                                    translationY = if (isDragged) dragOffset else animatedShift
-                                    alpha = if (isDragged) 0f else 1f
-                                },
+                            modifier = Modifier.graphicsLayer {
+                                // While dragged, the floating copy above the list is what you see.
+                                alpha = if (isDragged) 0f else 1f
+                            },
                             onClick = { connection.playAt(entry.index) },
                             rowHeight = rowHeight,
                             big = tablet,
                             handle = Modifier.pointerInput(entry.index, upNext.size) {
                                 detectDragGestures(
                                     onDragStart = {
+                                        if (dropping) return@detectDragGestures
                                         val rowKey = "${entry.index}-${entry.song.id}"
                                         dragStartTop = listState.layoutInfo.visibleItemsInfo
                                             .firstOrNull { it.key == rowKey }?.offset?.toFloat() ?: 0f
@@ -1731,13 +1771,21 @@ private fun QueuePanel(
                                         val list = latestUpNext
                                         val to = if (dragFrom < 0) -1
                                             else (dragFrom + (dragOffset / rowPx).roundToInt()).coerceIn(0, (list.size - 1).coerceAtLeast(0))
-                                        if (to >= 0 && to != dragFrom && to < list.size) connection.moveQueueItem(entry.index, list[to].index)
-                                        dragFrom = -1
-                                        dragOffset = 0f
+                                        if (dragFrom < 0) return@detectDragGestures
+                                        if (to >= 0 && to != dragFrom && to < list.size) {
+                                            dropBefore = list
+                                            dropTo = to
+                                            connection.moveQueueItem(entry.index, list[to].index)
+                                        } else {
+                                            dropBefore = null
+                                            dropTo = dragFrom
+                                        }
+                                        dropping = true
                                     },
-                                    onDragCancel = { dragFrom = -1; dragOffset = 0f },
+                                    onDragCancel = { dropBefore = null; dropTo = dragFrom; dropping = true },
                                 ) { change, amount ->
                                     change.consume()
+                                    if (dropping) return@detectDragGestures
                                     dragOffset += amount.y
                                 }
                             },
@@ -1747,7 +1795,7 @@ private fun QueuePanel(
             }
             // The dragged row, floating under your finger above the list (the list may scroll
             // its original spot out of view while you drag toward an edge).
-            upNext.getOrNull(dragFrom)?.let { dragged ->
+            upNext.getOrNull(activeFrom)?.let { dragged ->
                 QueueRow(
                     song = dragged.song,
                     modifier = Modifier
@@ -1832,7 +1880,7 @@ private fun QueueToggle(icon: ImageVector, label: String, active: Boolean, accen
  * the space it leaves. A partial swipe parks the button (tap it); a long swipe removes.
  */
 @Composable
-private fun SwipeToRemove(enabled: Boolean, onRemove: () -> Unit, content: @Composable () -> Unit) {
+private fun SwipeToRemove(enabled: Boolean, onRemove: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
     val collapse = remember { Animatable(1f) }   // 1 = full height, 0 = closed away
@@ -1854,7 +1902,7 @@ private fun SwipeToRemove(enabled: Boolean, onRemove: () -> Unit, content: @Comp
     }
 
     Box(
-        Modifier
+        modifier
             .fillMaxWidth()
             .clipToBounds()
             .layout { measurable, constraints ->

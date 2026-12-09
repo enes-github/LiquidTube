@@ -28,6 +28,7 @@ class StreamResolver @Inject constructor(
     private val settings: SettingsStore,
     private val premium: com.enes.liquidtube.premium.PremiumStreams,
     private val quality: com.enes.liquidtube.premium.QualityStore,
+    private val twins: AudioTwins,
 ) {
     init {
         // The premium module replaces InnerTube's old probe (which couldn't decipher).
@@ -50,8 +51,11 @@ class StreamResolver @Inject constructor(
 
     private val premiumBlockedUntil = ConcurrentHashMap<String, Long>()
 
+    /** The id whose audio is actually streamed for [videoId] (itself, or its studio-audio twin). Blocking. */
+    fun streamIdFor(videoId: String): String = twins.streamIdFor(videoId)
+
     fun invalidate(videoId: String) {
-        cache.remove(videoId)
+        cache.remove(twins.knownStreamIdFor(videoId))
     }
 
     /**
@@ -61,12 +65,12 @@ class StreamResolver @Inject constructor(
      * back to Premium later, on its own verified path.
      */
     fun demotePremium(videoId: String) {
-        premiumBlockedUntil[videoId] = System.currentTimeMillis() + PREMIUM_DEMOTE_MS
+        premiumBlockedUntil[twins.knownStreamIdFor(videoId)] = System.currentTimeMillis() + PREMIUM_DEMOTE_MS
     }
 
     /** Use this already-verified stream for [videoId] next (the quality upgrader). */
     fun prime(videoId: String, stream: StreamInfo) {
-        cache[videoId] = stream
+        cache[twins.knownStreamIdFor(videoId)] = stream
     }
 
     /** Looks up [videoId]'s stream ahead of time (blocking: call off the main thread). */
@@ -77,7 +81,9 @@ class StreamResolver @Inject constructor(
     /** Runs on loader threads, so blocking is fine. */
     private fun resolve(spec: DataSpec): DataSpec {
         if (spec.uri.host != PLACEHOLDER_HOST) return spec
-        val id = spec.uri.getQueryParameter("v") ?: return spec
+        val songId = spec.uri.getQueryParameter("v") ?: return spec
+        // A music video streams as its studio-audio version when YouTube Music has one.
+        val id = streamIdFor(songId)
 
         val now = System.currentTimeMillis()
         val lowQuality = settings.dataSaver.value
@@ -96,8 +102,8 @@ class StreamResolver @Inject constructor(
             ?: throw IOException("No playable stream for $id")
 
         // Whatever is fetched now becomes the stored copy (cache/download): remember its quality.
-        quality.mark(id, premium = stream.clientName.contains("Premium"))
-        stream.loudnessDb?.let { quality.setLoudness(id, it) }
+        quality.mark(songId, premium = stream.clientName.contains("Premium"))
+        stream.loudnessDb?.let { quality.setLoudness(songId, it) }
         val headers = if (stream.clientName.contains("Premium")) {
             mapOf("User-Agent" to stream.userAgent, "Origin" to "https://music.youtube.com", "Referer" to "https://music.youtube.com/")
         } else {
