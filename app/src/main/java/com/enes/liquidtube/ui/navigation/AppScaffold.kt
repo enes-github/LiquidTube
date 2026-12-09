@@ -642,24 +642,13 @@ private fun Page(content: @Composable () -> Unit) {
 @Composable
 private fun Modifier.pageBackground(): Modifier {
     val c = AppTheme.colors
-    val colors = com.enes.liquidtube.ui.theme.washColors(com.enes.liquidtube.ui.theme.LocalWash.current, c.accent)
-    val base = background(c.background)
-    if (colors == null) return base
+    val id = com.enes.liquidtube.ui.theme.LocalWash.current
+    val wash = com.enes.liquidtube.ui.theme.Backgrounds.list.firstOrNull { it.id == id }
     // Judged by the background itself, so it follows whichever theme is showing.
     val dark = c.background.red + c.background.green + c.background.blue < 1.5f
-    val tint = com.enes.liquidtube.ui.theme.washTint(com.enes.liquidtube.ui.theme.LocalWash.current)
-    return base.drawBehind {
-        if (tint != null) drawRect(tint.copy(alpha = if (dark) 0.55f else 0.14f))
-        fun blob(color: androidx.compose.ui.graphics.Color, alpha: Float, x: Float, y: Float, radius: Float) = drawRect(
-            androidx.compose.ui.graphics.Brush.radialGradient(
-                listOf(color.copy(alpha = alpha), androidx.compose.ui.graphics.Color.Transparent),
-                center = androidx.compose.ui.geometry.Offset(size.width * x, size.height * y), radius = size.width * radius,
-            ),
-        )
-        blob(colors.first, if (dark) 0.34f else 0.22f, 0.12f, 0.04f, 1.0f)
-        blob(colors.second, if (dark) 0.22f else 0.14f, 0.98f, 0.32f, 0.85f)
-        blob(colors.third, if (dark) 0.16f else 0.10f, 0.1f, 0.78f, 0.9f)
-    }
+    if (wash == null) return background(c.background)
+    return background(com.enes.liquidtube.ui.theme.Backgrounds.base(wash, c.background, dark))
+        .drawBehind { with(com.enes.liquidtube.ui.theme.Backgrounds) { paint(wash, c.accent, dark) } }
 }
 
 // ----------------------------------------------------------------- chrome

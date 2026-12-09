@@ -29,49 +29,8 @@ import androidx.compose.ui.unit.dp
 val AppleRed = Color(0xFFFA2D48)
 
 /** Accent choices (Settings → Accent Color). */
-/** The account's backgrounds, the same set as LiquidSurf's and the web's; "aurora" follows the accent. */
-val Washes = listOf("aurora", "ocean", "sunset", "forest", "sand", "rose", "mono", "midnight", "abyss", "nebula", "plum", "wine", "ember", "pine", "twilight", "lagoon", "slate", "graphite", "mocha")
+/** The id of the account's background ("none" or one from [Backgrounds]). */
 val LocalWash = androidx.compose.runtime.compositionLocalOf { "none" }
-
-fun washColors(name: String, accent: Color): Triple<Color, Color, Color>? = when (name) {
-    "aurora" -> Triple(accent, Color(0xFFBF5AF2), Color(0xFF30D5C8))
-    "ocean" -> Triple(Color(0xFF0A84FF), Color(0xFF30D5C8), Color(0xFF64D2FF))
-    "sunset" -> Triple(Color(0xFFFF9F0A), Color(0xFFFF375F), Color(0xFFBF5AF2))
-    "forest" -> Triple(Color(0xFF30D158), Color(0xFF00C7BE), Color(0xFFA8E063))
-    "sand" -> Triple(Color(0xFFF4C464), Color(0xFF50B6F7), Color(0xFFFFE0A0))
-    "rose" -> Triple(Color(0xFFFF375F), Color(0xFFFF9AC1), Color(0xFFBF5AF2))
-    "mono" -> Triple(Color(0xFF8E8E93), Color(0xFF636366), Color(0xFFAEAEB2))
-    "midnight" -> Triple(Color(0xFF4A6CF7), Color(0xFF233A8B), Color(0xFF6A5ACD))
-    "abyss" -> Triple(Color(0xFF0FB5BA), Color(0xFF0A5F73), Color(0xFF1F8FFF))
-    "nebula" -> Triple(Color(0xFF7B2FF7), Color(0xFFF107A3), Color(0xFF3A7BD5))
-    "plum" -> Triple(Color(0xFFB5338A), Color(0xFF6D2077), Color(0xFFFF6F91))
-    "wine" -> Triple(Color(0xFFC0243F), Color(0xFF7A1431), Color(0xFFFF7E5F))
-    "ember" -> Triple(Color(0xFFFF6A00), Color(0xFFC33764), Color(0xFFFFB347))
-    "pine" -> Triple(Color(0xFF1F9D66), Color(0xFF0F5C47), Color(0xFF9BE15D))
-    "twilight" -> Triple(Color(0xFFFF7EB3), Color(0xFF6A82FB), Color(0xFFFC9D6A))
-    "lagoon" -> Triple(Color(0xFF00D2C6), Color(0xFF2B5CFF), Color(0xFF7DFFB3))
-    "slate" -> Triple(Color(0xFF5B7A99), Color(0xFF34495E), Color(0xFF8FA6BF))
-    "graphite" -> Triple(Color(0xFF6E6E73), Color(0xFF48484A), Color(0xFF98989D))
-    "mocha" -> Triple(Color(0xFFB07D56), Color(0xFF6F4E37), Color(0xFFE6C9A8))
-    else -> null
-}
-
-/** The colour under the glows for the backgrounds that have one. */
-fun washTint(name: String): Color? = when (name) {
-    "midnight" -> Color(0xFF1D2B64)
-    "abyss" -> Color(0xFF06343D)
-    "nebula" -> Color(0xFF2B1055)
-    "plum" -> Color(0xFF3B1139)
-    "wine" -> Color(0xFF3D0C17)
-    "ember" -> Color(0xFF3A1706)
-    "pine" -> Color(0xFF0B2E1F)
-    "twilight" -> Color(0xFF1F1C4D)
-    "lagoon" -> Color(0xFF05303F)
-    "slate" -> Color(0xFF222B36)
-    "graphite" -> Color(0xFF2C2C2E)
-    "mocha" -> Color(0xFF33231A)
-    else -> null
-}
 
 val AccentPalette = listOf(
     "Red" to AppleRed,

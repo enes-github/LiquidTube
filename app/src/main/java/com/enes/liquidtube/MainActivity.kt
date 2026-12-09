@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+            androidx.compose.runtime.LaunchedEffect(Unit) { com.enes.liquidtube.ui.theme.Backgrounds.load(this@MainActivity) }
             val accentIndex by playerConnection.settings.accent.collectAsStateWithLifecycle()
             val refraction by playerConnection.settings.glassRefraction.collectAsStateWithLifecycle()
             val wash by playerConnection.settings.background.collectAsStateWithLifecycle()

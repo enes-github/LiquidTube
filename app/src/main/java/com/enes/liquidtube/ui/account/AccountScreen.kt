@@ -18,6 +18,7 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -499,19 +500,21 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
             ) {
-                items(listOf("none") + com.enes.liquidtube.ui.theme.Washes) { name ->
-                    val colors = com.enes.liquidtube.ui.theme.washColors(name, c.accent)
+                items(listOf<com.enes.liquidtube.ui.theme.Wash?>(null) + com.enes.liquidtube.ui.theme.Backgrounds.list) { choice ->
+                    val name = choice?.id ?: "none"
+                    val dark = c.background.red + c.background.green + c.background.blue < 1.5f
                     androidx.compose.foundation.layout.Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.clickable { connection.settings.setBackground(name) },
                     ) {
                         Box(
-                            Modifier.size(56.dp, 40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                                .background(colors?.let { androidx.compose.ui.graphics.Brush.linearGradient(it.toList()) } ?: SolidColor(c.elevated))
-                                .then(if (colors == null) Modifier.border(1.dp, c.secondaryLabel, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)) else Modifier),
+                            Modifier.size(48.dp, 72.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                                .background(choice?.let { com.enes.liquidtube.ui.theme.Backgrounds.base(it, c.background, dark) } ?: c.elevated)
+                                .drawBehind { if (choice != null) with(com.enes.liquidtube.ui.theme.Backgrounds) { paint(choice, c.accent, dark) } }
+                                .border(1.dp, c.secondaryLabel, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)),
                             contentAlignment = Alignment.Center,
-                        ) { if (wash == name) Icon(Icons.Rounded.Check, null, tint = if (colors == null) c.label else Color.White, modifier = Modifier.size(20.dp)) }
-                        Text(if (name == "none") tr("None", "Yok") else name.replaceFirstChar { it.uppercase() }, style = AppTheme.type.footnote, color = c.secondaryLabel)
+                        ) { if (wash == name) Icon(Icons.Rounded.Check, null, tint = c.label, modifier = Modifier.size(20.dp)) }
+                        Text(choice?.name ?: tr("None", "Yok"), style = AppTheme.type.footnote, color = c.secondaryLabel)
                     }
                 }
             }
