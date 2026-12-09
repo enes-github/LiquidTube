@@ -647,7 +647,9 @@ private fun Modifier.pageBackground(): Modifier {
     if (colors == null) return base
     // Judged by the background itself, so it follows whichever theme is showing.
     val dark = c.background.red + c.background.green + c.background.blue < 1.5f
+    val tint = com.enes.liquidtube.ui.theme.washTint(com.enes.liquidtube.ui.theme.LocalWash.current)
     return base.drawBehind {
+        if (tint != null) drawRect(tint.copy(alpha = if (dark) 0.55f else 0.14f))
         fun blob(color: androidx.compose.ui.graphics.Color, alpha: Float, x: Float, y: Float, radius: Float) = drawRect(
             androidx.compose.ui.graphics.Brush.radialGradient(
                 listOf(color.copy(alpha = alpha), androidx.compose.ui.graphics.Color.Transparent),
