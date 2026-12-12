@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import com.enes.liquidtube.sync.addSongsTo
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -789,26 +791,43 @@ private fun PlaylistSheetLayer(controller: OverlayController, connection: Player
                     )
                     Text(tr("Add to Playlist", "Çalma Listesine Ekle"), style = AppTheme.type.headline, color = c.label, modifier = Modifier.align(Alignment.Center))
                 }
-                if (connection.auth.isLoggedIn.value) SheetRow(icon = Icons.Rounded.Add, label = tr("New Playlist…", "Yeni Çalma Listesi…"), accent = true) {
+                // Playlists are made in LiquidTube first: they live on your YılanSoft account and sync from there.
+                // (YouTube Music is where their suggestions come from, and where older playlists stay.)
+                val sync = com.enes.liquidtube.sync.rememberServerSync()
+                val syncStatus by sync.status.collectAsStateWithLifecycle()
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                val nav = LocalNavActions.current
+                if (syncStatus.signedIn) SheetRow(icon = Icons.Rounded.Add, label = tr("New Playlist…", "Yeni Çalma Listesi…"), accent = true) {
                     close()
+                    val untitled = tr("Playlist", "Liste")
                     controller.prompt(
                         PromptSpec(
                             title = tr("New Playlist", "Yeni Çalma Listesi"),
                             placeholder = tr("Playlist Name", "Çalma Listesi Adı"),
                             confirm = tr("Create", "Oluştur"),
+                            onConfirm = { name -> scope.launch { runCatching { sync.createAccountPlaylist(name.ifBlank { untitled }, shownSongs) } } },
+                        )
+                    )
+                } else SheetRow(icon = Icons.Rounded.Add, label = tr("Sign in to YılanSoft to make playlists", "Liste yapmak için YılanSoft'a giriş yapın"), accent = true) {
+                    close(); nav.openAccount()
+                }
+                com.enes.liquidtube.sync.rememberSharedPlaylists().take(8).forEach { mine ->
+                    SheetRow(artwork = mine.thumbnail, icon = if (mine.thumbnail == null) Icons.Rounded.Add else null, label = mine.title + if (mine.members.size > 1) " · " + tr("With friends", "Arkadaşlarla") else "") {
+                        val adding = shownSongs
+                        scope.launch { runCatching { sync.addSongsTo(mine.id, adding) } }
+                        close()
+                    }
+                }
+                if (connection.auth.isLoggedIn.value) SheetRow(icon = Icons.Rounded.Add, label = tr("New YouTube Music Playlist…", "Yeni YouTube Music Listesi…")) {
+                    close()
+                    controller.prompt(
+                        PromptSpec(
+                            title = tr("New YouTube Music Playlist", "Yeni YouTube Music Listesi"),
+                            placeholder = tr("Playlist Name", "Çalma Listesi Adı"),
+                            confirm = tr("Create", "Oluştur"),
                             onConfirm = { name -> connection.createPlaylist(name, shownSongs) },
                         )
                     )
-                }
-                // Playlists made together live on the YılanSoft account, not on YouTube Music.
-                val sync = com.enes.liquidtube.sync.rememberServerSync()
-                val scope = androidx.compose.runtime.rememberCoroutineScope()
-                com.enes.liquidtube.sync.rememberSharedPlaylists().take(4).forEach { shared ->
-                    SheetRow(artwork = shared.thumbnail, icon = if (shared.thumbnail == null) Icons.Rounded.Add else null, label = shared.title + " · " + tr("Shared", "Ortak")) {
-                        val adding = shownSongs
-                        scope.launch { runCatching { adding.forEach { sync.addToShared(shared.id, it) } } }
-                        close()
-                    }
                 }
                 when (val list = options) {
                     null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {

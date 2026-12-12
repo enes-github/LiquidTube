@@ -67,7 +67,7 @@ import kotlinx.coroutines.delay
  * something to see: change [VERSION], the items and their pictures.
  */
 object WhatsNew {
-    private const val VERSION = "0.6.0"
+    private const val VERSION = "0.6.1"
     var show by mutableStateOf(false)
 
     private fun prefs(context: Context) = context.getSharedPreferences("whats_new", Context.MODE_PRIVATE)
@@ -169,7 +169,7 @@ fun WhatsNewScreen() {
                 )
                 Section(
                     3, Icons.Rounded.Group, tr("Together", "Birlikte"),
-                    tr("Playlists your friends can add to, friend mixes, and Listen Along from a party link. Friends see nothing until you turn sharing on.", "Arkadaşlarınızın ekleme yapabildiği listeler, arkadaş karışımları ve parti bağlantısından Birlikte Dinle. Paylaşımı açmadan arkadaşlar hiçbir şey görmez."),
+                    tr("Collaborate on any playlist (a button under Play), a friends button beside your account, friend mixes, and Listen Along from a party link. Friends see nothing until you turn sharing on.", "Her listede İşbirliği Yap (Çal’ın altında bir düğme), hesabınızın yanında arkadaşlar düğmesi, arkadaş karışımları ve parti bağlantısından Birlikte Dinle. Paylaşımı açmadan arkadaşlar hiçbir şey görmez."),
                     R.drawable.news_friends,
                 )
                 Section(

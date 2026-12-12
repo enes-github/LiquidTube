@@ -37,6 +37,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.booleanOrNull
@@ -111,6 +112,9 @@ class ServerSync @Inject constructor(
     private val token: String? get() = prefs.getString("token", null)
 
     private var state: SyncState = load()
+
+    // The account's playlists are known from the saved copy before anything is online.
+    init { SyncedPlaylists.update(state) }
 
     private val _status = MutableStateFlow(
         SyncStatus(
@@ -555,6 +559,37 @@ class ServerSync @Inject constructor(
     private val _together = MutableStateFlow(0)
     /** Counts up when a shared playlist or the friend list changed. */
     val together: StateFlow<Int> = _together.asStateFlow()
+
+    // ------------------------------------------------------------ the account's own playlists
+
+    private suspend fun writePlaylist(id: String, value: JsonElement?, at: Long = System.currentTimeMillis()) {
+        state.put("playlist", id, value ?: JsonNull, at, deleted = value == null)
+        SyncedPlaylists.update(state)
+        _together.value++
+        sync()
+    }
+
+    /** Makes a playlist on the account (no YouTube Music involved); returns its id. */
+    suspend fun createAccountPlaylist(title: String, songs: List<SongItem>): String {
+        val id = java.util.UUID.randomUUID().toString()
+        writePlaylist(id, accountValue(title, songs, System.currentTimeMillis()))
+        return id
+    }
+
+    private fun accountValue(title: String, songs: List<SongItem>, createdAt: Long, cover: String? = null) = buildJsonObject {
+        put("title", title)
+        if (cover != null) put("cover", cover)
+        put("songs", JsonArray(songs.take(500).map { it.json() }))
+        put("createdAt", createdAt)
+    }
+
+    suspend fun changeAccountPlaylist(id: String, change: (AccountPlaylist) -> AccountPlaylist) {
+        val found = SyncedPlaylists.accounts.firstOrNull { it.id == id } ?: return
+        val next = change(found)
+        writePlaylist(id, accountValue(next.title, next.songs, found.createdAt, next.cover))
+    }
+
+    suspend fun deleteAccountPlaylist(id: String) = writePlaylist(id, null)
 
     /** A call to the account server; every change we make ourselves also counts. */
     internal suspend fun api(path: String, body: JsonObject? = null): JsonObject =

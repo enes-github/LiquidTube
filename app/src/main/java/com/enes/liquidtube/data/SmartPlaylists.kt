@@ -86,6 +86,6 @@ object SmartPlaylists {
             Smart(MOST_PLAYED, tr("Most Played", "En Çok Dinlenenler"), tr("Your all-time most played", "Tüm zamanların en çok dinlenenleri"), mostPlayed),
             Smart(FORGOTTEN, tr("Forgotten Favorites", "Unutulan Favoriler"), tr("Loved, but not heard in a month", "Sevilen ama bir aydır dinlenmeyenler"), forgotten),
             Smart(UNPLAYED, tr("Downloaded, Never Played", "İndirilen, Hiç Dinlenmeyen"), tr("Downloads waiting for you", "Sizi bekleyen indirmeler"), unplayed),
-        ) + com.enes.liquidtube.sync.SyncedPlaylists.current
+        )
     }
 }

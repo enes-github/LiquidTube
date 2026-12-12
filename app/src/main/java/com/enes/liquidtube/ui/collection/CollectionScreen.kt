@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import com.enes.liquidtube.sync.createShared
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -114,6 +115,7 @@ import com.enes.liquidtube.ui.components.Gutter
 import com.enes.liquidtube.ui.components.TintedBackdrop
 import com.enes.liquidtube.ui.glass.glassChip
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Check
 import com.enes.liquidtube.ui.components.InlineTitleBar
 import com.enes.liquidtube.ui.components.LoadingBox
@@ -733,7 +735,7 @@ private fun AlbumPage(page: BrowsePage, title: TitleState, onLoadMore: () -> Uni
 
 /** A small glass button under your playlist's play buttons. */
 @Composable
-private fun PlaylistPill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, accent: Boolean = false, active: Boolean = false, onClick: () -> Unit) {
+internal fun PlaylistPill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, accent: Boolean = false, active: Boolean = false, onClick: () -> Unit) {
     val c = AppTheme.colors
     Row(
         Modifier
@@ -832,6 +834,37 @@ private fun PageActions(page: BrowsePage, backdrop: GlassBackdrop, tint: Color, 
                 })
             }
         }
+        // A playlist on YouTube Music can't be shared from there. LiquidTube first makes its own playlist from it
+        // (the original isn't touched), and from then on that one syncs and can be shared.
+        val liquid = buildList {
+            if (page.type != CollectionType.ALBUM && page.songs.isNotEmpty()) {
+                fun makeCopy(share: Boolean) {
+                    if (!account.signedIn) { nav.openAccount(); return }
+                    overlay.prompt(PromptSpec(
+                        title = if (share) tr("Collaborate", "İşbirliği Yap") else tr("Move to LiquidTube", "LiquidTube'a Taşı"),
+                        message = (tr(
+                            "This playlist lives on YouTube Music, which can't be shared from here. LiquidTube first makes its own playlist with these songs and syncs from that copy from then on. The original isn't changed.",
+                            "Bu liste YouTube Music'te duruyor ve buradan paylaşılamaz. LiquidTube önce bu şarkılarla kendi listesini oluşturur ve bundan sonra o kopyadan eşitlenir. Asıl liste değişmez.",
+                        )) + if (share) tr(" Then you can invite your friends.", " Ardından arkadaşlarınızı davet edebilirsiniz.") else tr(" You'll find it in Library › Playlists.", " Kitaplık › Çalma Listeleri'nde bulursunuz."),
+                        initial = page.title, placeholder = page.title,
+                        confirm = if (share) tr("Create and Invite", "Oluştur ve Davet Et") else tr("Move", "Taşı"),
+                        onConfirm = { name ->
+                            scope.launch {
+                                val title = name.ifBlank { page.title }
+                                runCatching {
+                                    if (share) sync.createShared(title, page.songs) else com.enes.liquidtube.sync.MINE + sync.createAccountPlaylist(title, page.songs)
+                                }.onSuccess { id ->
+                                    com.enes.liquidtube.ui.navigation.PendingNav.link.value = "together" to id
+                                    if (share) com.enes.liquidtube.sync.shareText(context, com.enes.liquidtube.sync.shareLink(id))
+                                }.onFailure { android.widget.Toast.makeText(context, com.enes.liquidtube.sync.failed(it), android.widget.Toast.LENGTH_LONG).show() }
+                            }
+                        },
+                    ))
+                }
+                add(MenuAction(tr("Collaborate", "İşbirliği Yap"), Icons.Rounded.PersonAdd) { makeCopy(true) })
+                add(MenuAction(tr("Move to LiquidTube", "LiquidTube'a Taşı"), Icons.AutoMirrored.Rounded.PlaylistAdd) { makeCopy(false) })
+            }
+        }
         val library = buildList {
             if (loggedIn && playlistId != null && !page.editable && page.browseId.removePrefix("VL") !in setOf("LM", "SE")) {
                 add(MenuAction(tr("Add to Library", "Kitaplığa Ekle"), Icons.Rounded.LibraryAdd) { connection.savePlaylist(playlistId, true) })
@@ -894,7 +927,7 @@ private fun PageActions(page: BrowsePage, backdrop: GlassBackdrop, tint: Color, 
             subtitle = page.strapline ?: page.subtitle,
             artworkUrl = page.thumbnailUrl,
             quick = quick,
-            groups = listOf(library, edit, go).filter { it.isNotEmpty() },
+            groups = listOf(library, liquid, edit, go).filter { it.isNotEmpty() },
         )
     }
 

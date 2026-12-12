@@ -297,6 +297,16 @@ fun AppScaffold(connection: PlayerConnection) {
             }
         }
     }
+    // A shared playlist (from a link, or opened from the Library) is a page of its own.
+    LaunchedEffect(Unit) {
+        PendingNav.link.collect { link ->
+            if (link != null && link.first == "together") {
+                nowPlayingOpen = false
+                controllers[pagerState.currentPage].navigate("liquid-playlist/${android.net.Uri.encode(link.second)}")
+                PendingNav.link.value = null
+            }
+        }
+    }
     // App-icon shortcut: jump to the Search tab.
     LaunchedEffect(Unit) {
         PendingNav.openSearch.collect { go ->
@@ -582,6 +592,10 @@ private fun TabNavHost(tab: Tab, controller: NavHostController) {
             arguments = listOf(androidx.navigation.navArgument("title") { defaultValue = "" }),
         ) {
             Page { com.enes.liquidtube.ui.collection.AddSongsScreen(onBack = { controller.popBackStack() }) }
+        }
+        composable("liquid-playlist/{id}") { entry ->
+            val id = entry.arguments?.getString("id").orEmpty()
+            Page { com.enes.liquidtube.ui.collection.LiquidPlaylistScreen(id) { controller.popBackStack() } }
         }
         composable("collection/{browseId}") { entry ->
             val id = entry.arguments?.getString("browseId").orEmpty()
@@ -1155,6 +1169,8 @@ object PendingNav {
     val search = kotlinx.coroutines.flow.MutableStateFlow<PendingSearch?>(null)
     /** A party or shared playlist link that opened the app: "party" or "share", and its code. */
     val link = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
+    /** A playlist that was just made shared: its page opens with the invite sheet (link and friends) up. */
+    val invite = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 }
 
 /** [remember] = false for genre tiles, which record themselves rather than as a typed search. */

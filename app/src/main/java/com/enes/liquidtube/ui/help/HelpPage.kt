@@ -81,11 +81,14 @@ private fun listening() = listOf(
         tr("Where you left music and podcasts, on this phone and on your other signed-in devices, newest first. Swipe sideways to see them all. Tapping one brings back its queue.",
             "Müzik ve podcast’lerde kaldığınız yerler; bu telefonda ve giriş yaptığınız diğer cihazlarda, en yeni başta. Tümünü görmek için yana kaydırın. Dokununca sırası geri gelir."),
     tr("What can my friends see?", "Arkadaşlarım neyi görebilir?") to
-        tr("Nothing until you turn on “Show friends what I play” in Library → Friends. Then they see your current or last song and can make a mix from both of your favorites.",
-            "Kitaplık → Arkadaşlar’da “Dinlediklerimi arkadaşlarıma göster”i açana kadar hiçbir şey. Sonrasında çalan veya son şarkınızı görür ve favorilerinizden karışım yapabilirler."),
-    tr("How do shared playlists work?", "Ortak listeler nasıl çalışır?") to
-        tr("Make one in Library → Together and tap Invite. Anyone with the link can see it; signed-in people can add songs. You can remove your own songs, and the owner any.",
-            "Kitaplık → Birlikte’den oluşturup Davet Et’e dokunun. Bağlantısı olan herkes görür; giriş yapanlar şarkı ekleyebilir. Kendi eklediklerinizi, sahibi ise hepsini kaldırabilir."),
+        tr("Only people you accept as friends see your current or last song, and they can make a mix from both of your favorites. Turn off “Show friends what I play” in Library → Friends and they see nothing.",
+            "Yalnızca arkadaş olarak kabul ettiğiniz kişiler çalan veya son şarkınızı görür ve favorilerinizden karışım yapabilir. Kitaplık → Arkadaşlar’da “Dinlediklerimi arkadaşlarıma göster”i kapatırsanız hiçbir şey görmezler."),
+    tr("How do playlists with friends work?", "Arkadaşlarla listeler nasıl çalışır?") to
+        tr("Make a playlist in Library → Playlists → New Playlist, then tap Collaborate (or Invite under Play) to send its link. Signed-in people can add songs. You can remove your own songs, and the owner any. Suggestions come from YouTube Music.",
+            "Kitaplık → Çalma Listeleri → Yeni Liste ile bir liste yapın, sonra bağlantısını göndermek için İşbirliği Yap’a (veya Çal’ın altındaki Davet Et’e) dokunun. Giriş yapanlar şarkı ekleyebilir. Kendi eklediklerinizi, sahibi ise hepsini kaldırabilir. Öneriler YouTube Music’ten gelir."),
+    tr("Why does a YouTube Music playlist make a copy when I tap Collaborate?", "YouTube Music listesinde İşbirliği Yap’a dokununca neden kopya oluşuyor?") to
+        tr("YouTube Music playlists can't be shared from outside YouTube. LiquidTube makes a separate playlist with the same songs, and syncs from that copy from then on. The original is not changed.",
+            "YouTube Music listeleri YouTube dışından paylaşılamaz. LiquidTube aynı şarkılarla ayrı bir liste oluşturur ve bundan sonra o kopyadan eşitler. Asıl liste değişmez."),
     tr("Can I play my own music files?", "Kendi müzik dosyalarımı çalabilir miyim?") to
         tr("Yes: Library → On This Phone. They stay on the phone: they aren't synced, and can't be favorited or cast.",
             "Evet: Kitaplık → Bu Telefonda. Telefonda kalırlar: eşitlenmez, favoriye eklenemez ve yayınlanamaz."),

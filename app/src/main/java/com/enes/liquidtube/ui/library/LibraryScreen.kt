@@ -176,7 +176,7 @@ fun LibraryScreen(onOpenList: (String) -> Unit, onOpenLibrary: (String) -> Unit)
     val shared = com.enes.liquidtube.sync.rememberSharedPlaylists()
     val overlay = com.enes.liquidtube.ui.components.LocalOverlay.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    ScreenScaffold(tr("Library", "Kitaplık"), trailing = { AccountButton() }) {
+    ScreenScaffold(tr("Library", "Kitaplık"), trailing = { FriendsButton(); Spacer(Modifier.width(8.dp)); AccountButton() }) {
         itemsIndexed(pins.chunked(across), key = { i, _ -> "pins-$i" }) { row, pair ->
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = Gutter).padding(top = if (row == 0) 6.dp else 0.dp, bottom = 14.dp).appear(row),
@@ -187,33 +187,59 @@ fun LibraryScreen(onOpenList: (String) -> Unit, onOpenLibrary: (String) -> Unit)
             }
         }
 
-        // Friends, and playlists made together. Both need the YılanSoft account.
-        if (syncStatus.signedIn) item(key = "together") {
+        // Playlists made in LiquidTube: they live on your YılanSoft account, so every device has them, and any of
+        // them can be opened up to friends. Their suggestions still come from YouTube Music.
+        item(key = "playlists") {
             Column(Modifier.appear(2)) {
-                SectionHeader(tr("Together", "Birlikte"))
-                TogetherRow(Icons.Rounded.Group, tr("Friends", "Arkadaşlar"), tr("What your friends play", "Arkadaşlarınız ne dinliyor"), null) {
-                    com.enes.liquidtube.ui.navigation.PendingNav.link.value = "friends" to ""
-                }
-                shared.forEach { list ->
-                    TogetherRow(Icons.Rounded.Group, list.title, (if (list.mine) tr("Yours", "Sizin") else list.by) + " · " + songCount(list.songs), list.thumbnail) {
-                        com.enes.liquidtube.ui.navigation.PendingNav.link.value = "together" to list.id
+                SectionHeader(tr("Playlists", "Çalma Listeleri"), onClick = { onOpenLibrary(LibraryKind.Playlists.route) })
+                androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    item(key = "new") {
+                        val untitled = tr("Playlist", "Liste")
+                        Column(Modifier.width(150.dp).bounceClick {
+                            if (!syncStatus.signedIn) nav.openAccount() else overlay.prompt(
+                                com.enes.liquidtube.ui.components.PromptSpec(
+                                    title = tr("New Playlist", "Yeni Çalma Listesi"),
+                                    message = tr("Saved to your YılanSoft account, so it is on every device and in the web player. Invite friends with Collaborate, whenever you like.", "YılanSoft hesabınıza kaydedilir; tüm cihazlarda ve web oynatıcıda olur. İstediğiniz zaman İşbirliği Yap ile arkadaşlarınızı davet edin."),
+                                    placeholder = tr("Playlist Name", "Çalma Listesi Adı"),
+                                    confirm = tr("Create", "Oluştur"),
+                                    onConfirm = { name ->
+                                        scope.launch {
+                                            runCatching { sync.createAccountPlaylist(name.ifBlank { untitled }, emptyList()).let { com.enes.liquidtube.sync.MINE + it } }
+                                                .onSuccess { com.enes.liquidtube.ui.navigation.PendingNav.link.value = "together" to it }
+                                        }
+                                    },
+                                ),
+                            )
+                        }) {
+                            Box(Modifier.size(150.dp).clip(RoundedCornerShape(14.dp)).background(c.fill), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Add, null, tint = c.accent, modifier = Modifier.size(44.dp))
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(tr("New Playlist", "Yeni Liste"), style = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = c.accent, maxLines = 1)
+                            Text(if (syncStatus.signedIn) tr("Add songs, invite friends", "Şarkı ekleyin, arkadaş davet edin") else tr("Sign in to YılanSoft first", "Önce YılanSoft'a giriş yapın"), style = AppTheme.type.caption, color = c.secondaryLabel, maxLines = 2)
+                        }
                     }
-                }
-                val untitled = tr("Playlist", "Liste")
-                TogetherRow(Icons.Rounded.Add, tr("New Shared Playlist", "Yeni Ortak Liste"), tr("A playlist your friends can add to", "Arkadaşlarınızın da ekleyebileceği bir liste"), null) {
-                    overlay.prompt(
-                        com.enes.liquidtube.ui.components.PromptSpec(
-                            title = tr("New Shared Playlist", "Yeni Ortak Liste"),
-                            placeholder = tr("Playlist Name", "Çalma Listesi Adı"),
-                            confirm = tr("Create", "Oluştur"),
-                            onConfirm = { name ->
-                                scope.launch {
-                                    runCatching { sync.createShared(name.ifBlank { untitled }, emptyList()) }
-                                        .onSuccess { com.enes.liquidtube.ui.navigation.PendingNav.link.value = "together" to it }
+                    items(shared.size, key = { shared[it].id }) { i ->
+                        val list = shared[i]
+                        Column(Modifier.width(150.dp).bounceClick { com.enes.liquidtube.ui.navigation.PendingNav.link.value = "together" to list.id }) {
+                            Box(Modifier.size(150.dp)) {
+                                com.enes.liquidtube.ui.components.PlaylistCover(list.cover?.let { listOf(it) } ?: list.covers.ifEmpty { listOfNotNull(list.thumbnail) }, Modifier.fillMaxSize())
+                                // Who is in it, on the cover: playlists with friends stand out.
+                                if (list.members.size > 1) {
+                                    com.enes.liquidtube.ui.components.AvatarStack(
+                                        list.members, 28.dp, ring = c.background,
+                                        modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
+                                    )
                                 }
-                            },
-                        ),
-                    )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(list.title, style = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                songCount(list.songs) + if (list.members.size > 1) " · " + tr("With friends", "Arkadaşlarla") else "",
+                                style = AppTheme.type.caption, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -254,15 +280,16 @@ fun LibraryScreen(onOpenList: (String) -> Unit, onOpenLibrary: (String) -> Unit)
             }
         }
 
-        if (loggedIn) {
-            item(key = "list") {
-                Column(Modifier.padding(top = 8.dp).appear(2)) {
-                    LibraryMenuRow(Icons.AutoMirrored.Rounded.QueueMusic, tr("Playlists", "Çalma Listeleri")) { onOpenLibrary(LibraryKind.Playlists.route) }
+        item(key = "list") {
+            Column(Modifier.padding(top = 8.dp).appear(2)) {
+                LibraryMenuRow(Icons.AutoMirrored.Rounded.QueueMusic, tr("Playlists", "Çalma Listeleri"), showDivider = loggedIn) { onOpenLibrary(LibraryKind.Playlists.route) }
+                if (loggedIn) {
                     LibraryMenuRow(Icons.Rounded.MicExternalOn, tr("Artists", "Sanatçılar")) { onOpenLibrary(LibraryKind.Artists.route) }
                     LibraryMenuRow(Icons.Rounded.Album, tr("Albums", "Albümler"), showDivider = false) { onOpenLibrary(LibraryKind.Albums.route) }
                 }
             }
-        } else {
+        }
+        if (!loggedIn) {
             item {
                 Text(
                     tr("Sign in with Google to see your YouTube Music playlists, albums, artists and liked songs.", "YouTube Music çalma listelerinizi, albümlerinizi, sanatçılarınızı ve beğenilen şarkılarınızı görmek için Google ile giriş yapın."),
@@ -291,6 +318,19 @@ fun LibraryScreen(onOpenList: (String) -> Unit, onOpenLibrary: (String) -> Unit)
             }
         }
     }
+}
+
+/** The friends button beside the account button: friends, what they play, and how to add them. */
+@Composable
+private fun FriendsButton() {
+    val c = AppTheme.colors
+    Box(
+        Modifier
+            .size(40.dp)
+            .bounceClick(pressedScale = 0.85f) { com.enes.liquidtube.ui.navigation.PendingNav.link.value = "friends" to "" }
+            .glassChip(tint = c.fill, rim = if (c.isDark) 0.4f else 0.9f),
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Rounded.Group, tr("Friends", "Arkadaşlar"), tint = c.secondaryLabel, modifier = Modifier.size(22.dp)) }
 }
 
 private val PinRed = listOf(Color(0xFFFF5E62), Color(0xFFD7263D))
@@ -760,20 +800,35 @@ fun LibraryGridScreen(onBack: () -> Unit, viewModel: LibraryGridViewModel = hilt
         list
     }
 
-    fun newPlaylist() = overlay.prompt(
-        PromptSpec(
-            title = tr("New Playlist", "Yeni Çalma Listesi"),
-            message = tr("It’s created in your YouTube Music library.", "YouTube Music kitaplığınızda oluşturulur."),
-            placeholder = tr("Playlist Name", "Çalma Listesi Adı"),
-            confirm = tr("Create", "Oluştur"),
-            onConfirm = { name ->
-                connection.createPlaylist(name, emptyList()) { id ->
-                    viewModel.load()
-                    nav.openCollection("VL$id")
-                }
-            },
+    // New playlists are LiquidTube's own: they live on your YılanSoft account (no YouTube Music needed) and
+    // can be shared with friends. YouTube Music is only where the suggestions come from.
+    val sync = com.enes.liquidtube.sync.rememberServerSync()
+    val syncStatus by sync.status.collectAsStateWithLifecycle()
+    val loggedIn by connection.auth.isLoggedIn.collectAsStateWithLifecycle()
+    val mine = if (kind == LibraryKind.Playlists) com.enes.liquidtube.sync.rememberSharedPlaylists() else emptyList()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val untitled = tr("Playlist", "Liste")
+    fun newPlaylist() {
+        if (!syncStatus.signedIn) { nav.openAccount(); return }
+        overlay.prompt(
+            PromptSpec(
+                title = tr("New Playlist", "Yeni Çalma Listesi"),
+                message = tr("Saved to your YılanSoft account, so it is on every device and in the web player. Invite friends with Collaborate, whenever you like.", "YılanSoft hesabınıza kaydedilir; tüm cihazlarda ve web oynatıcıda olur. İstediğiniz zaman İşbirliği Yap ile arkadaşlarınızı davet edin."),
+                placeholder = tr("Playlist Name", "Çalma Listesi Adı"),
+                confirm = tr("Create", "Oluştur"),
+                onConfirm = { name ->
+                    scope.launch {
+                        runCatching { sync.createAccountPlaylist(name.ifBlank { untitled }, emptyList()).let { com.enes.liquidtube.sync.MINE + it } }
+                            .onSuccess { com.enes.liquidtube.ui.navigation.PendingNav.link.value = "together" to it }
+                    }
+                },
+            )
         )
-    )
+    }
+    val minePlaylists = remember(mine, query) {
+        val q = query.trim()
+        if (q.isEmpty()) mine else com.enes.liquidtube.data.FuzzySearch.filter(mine, q) { listOf(it.title) }
+    }
 
     fun removeAction(item: CollectionItem) = if (item.type != CollectionType.ARTIST) listOf(
         MenuAction(tr("Remove from Library", "Kitaplıktan Kaldır"), Icons.Rounded.RemoveCircleOutline, destructive = true) {
@@ -797,7 +852,18 @@ fun LibraryGridScreen(onBack: () -> Unit, viewModel: LibraryGridViewModel = hilt
                 )
             }
         }
+        // LiquidTube's own playlists, with who is in them.
+        if (kind == LibraryKind.Playlists) {
+            if (query.isBlank() && filter == LibraryFilter.All) item(key = "new") { NewPlaylistRow(::newPlaylist) }
+            if (filter != LibraryFilter.Saved) itemsIndexed(minePlaylists, key = { _, it -> "lt-" + it.id }) { i, list ->
+                LiquidPlaylistRow(list, showDivider = i != minePlaylists.lastIndex || (loggedIn && state.items.isNotEmpty())) {
+                    com.enes.liquidtube.ui.navigation.PendingNav.link.value = "together" to list.id
+                }
+            }
+            if (loggedIn && state.items.isNotEmpty()) item(key = "yt-head") { SectionHeader(tr("YouTube Music", "YouTube Music")) }
+        }
         when {
+            kind == LibraryKind.Playlists && !loggedIn -> Unit
             state.isLoading -> item { LoadingBox() }
             state.error -> item {
                 EmptyState(Icons.Rounded.WifiOff, tr("Couldn't load", "Yüklenemedi"), tr("Check your connection and try again.", "Bağlantınızı kontrol edip tekrar deneyin."),
@@ -818,9 +884,6 @@ fun LibraryGridScreen(onBack: () -> Unit, viewModel: LibraryGridViewModel = hilt
                 }
             }
             else -> {
-                if (kind == LibraryKind.Playlists && query.isBlank() && filter != LibraryFilter.Saved) {
-                    item(key = "new") { NewPlaylistRow(::newPlaylist) }
-                }
                 if (shown.isEmpty() && kind == LibraryKind.Artists) {
                     item { EmptyState(Icons.Rounded.MicExternalOn, tr("No artists", "Sanatçı yok"), tr("Artists from songs in your library show up here.", "Kitaplığınızdaki şarkıların sanatçıları burada görünür.")) }
                 }
@@ -842,6 +905,32 @@ fun LibraryGridScreen(onBack: () -> Unit, viewModel: LibraryGridViewModel = hilt
                     ) { nav.openCollection(item.browseId) }
                 }
             }
+        }
+    }
+}
+
+/** A LiquidTube playlist in the list: its cover, who is in it, how many songs. */
+@Composable
+private fun LiquidPlaylistRow(list: com.enes.liquidtube.sync.SharedSummary, showDivider: Boolean, onClick: () -> Unit) {
+    val c = AppTheme.colors
+    Row(
+        Modifier.fillMaxWidth().pressMenu(onClick = onClick, menu = null, highlight = true).padding(start = Gutter),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        com.enes.liquidtube.ui.components.PlaylistCover(list.cover?.let { listOf(it) } ?: list.covers.ifEmpty { listOfNotNull(list.thumbnail) }, Modifier.size(58.dp), corner = 7.dp)
+        Spacer(Modifier.width(14.dp))
+        Box(Modifier.weight(1f).height(74.dp), contentAlignment = Alignment.CenterStart) {
+            Column {
+                Text(list.title, style = AppTheme.type.callout.copy(fontSize = 17.sp), color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    songCount(list.songs) + if (list.members.size > 1) " · " + tr("With friends", "Arkadaşlarla") else "",
+                    style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (list.members.size > 1) {
+                com.enes.liquidtube.ui.components.AvatarStack(list.members, 26.dp, ring = c.background, modifier = Modifier.align(Alignment.CenterEnd).padding(end = Gutter))
+            }
+            if (showDivider) HorizontalDivider(Modifier.align(Alignment.BottomStart), thickness = 0.5.dp, color = c.separator.copy(alpha = if (c.isDark) 0.55f else 0.7f))
         }
     }
 }

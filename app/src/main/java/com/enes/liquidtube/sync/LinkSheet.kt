@@ -88,10 +88,11 @@ internal fun Header(title: String, subtitle: String, close: () -> Unit) {
 @Composable
 internal fun Action(label: String, strong: Boolean = true, onClick: () -> Unit) {
     val c = AppTheme.colors
+    // Like the web player's pills: the main action is red, the others a soft grey.
     Text(
-        label, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (strong) Color.White else c.accent,
-        modifier = Modifier.bounceClick(onClick = onClick).clip(CircleShape).background(if (strong) c.accent else c.accent.copy(alpha = 0.16f))
-            .padding(horizontal = 18.dp, vertical = 9.dp),
+        label, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (strong) Color.White else c.label,
+        modifier = Modifier.bounceClick(onClick = onClick).clip(CircleShape).background(if (strong) c.accent else c.fill)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
 

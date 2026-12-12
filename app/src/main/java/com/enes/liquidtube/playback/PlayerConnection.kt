@@ -1004,6 +1004,11 @@ class PlayerConnection @Inject constructor(
     suspend fun podcast(browseId: String, token: String? = null, shown: com.enes.innertube.models.PodcastPage? = null) =
         repository.podcast(browseId, token, shown)
 
+    /** Songs YouTube Music would put with these (its radio and search), for the suggestions under a playlist. */
+    suspend fun suggestForPlaylist(title: String, songs: List<SongItem>) = repository.suggestForPlaylist(title, songs, library.recents.value)
+
+    suspend fun searchSongs(query: String) = repository.searchSongs(query.trim())
+
     suspend fun searchPodcasts(query: String, filter: com.enes.innertube.models.SearchFilter, rank: Boolean = true) = repository.searchFiltered(query, filter, rank)
 
     suspend fun relatedEpisodes(videoId: String) = repository.relatedEpisodes(videoId).getOrDefault(emptyList())

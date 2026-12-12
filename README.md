@@ -93,14 +93,25 @@ to your other devices unless an app keeps its own style.
 - **Smart playlists** that fill themselves: On Repeat, Most Played, Forgotten Favorites,
   Downloaded but Never Played, and a mix for the time of day (morning, afternoon,
   evening, late night).
-- **Your own playlists.** Search to add songs, edit or rename, and get suggestions
-  that follow what you add.
+- **Your own playlists.** They live on your YılanSoft account, so they work without a
+  YouTube Music sign-in and are on every device and in the web player. Search to add
+  songs, edit, rename, change the cover, and get suggestions that follow what you add.
+  A YouTube Music playlist can be moved into LiquidTube's own.
+- **Collaborate.** Invite friends with a link or straight from your friend list; each
+  song shows who added it, and you can make a playlist private or public any time.
+- **Friends.** The button beside your account in Library: add friends, answer requests,
+  see what they play, and make a friend mix. Turn off *Show friends what I play* any time.
 - Plays sync to your YouTube Music history, so other devices see them too.
 
 <p align="center">
   <img src="docs/screenshots/library.jpg" width="220">
+  <img src="docs/screenshots/playlist.jpg" width="220">
+  <img src="docs/screenshots/playlist-edit.jpg" width="220">
+</p>
+<p align="center">
+  <img src="docs/screenshots/playlist-invite.jpg" width="220">
+  <img src="docs/screenshots/friends.jpg" width="220">
   <img src="docs/screenshots/playlist-suggestions.jpg" width="220">
-  <img src="docs/screenshots/home.jpg" width="220">
 </p>
 
 ### 📴 Offline that just works
@@ -183,3 +194,7 @@ Android 12 or newer.
 
 LiquidTube is free software under the [GNU General Public License v3.0](LICENSE).
 You can use, change and share it; versions you share must stay open source under the same license.
+
+## Screenshots
+
+The pictures above show the app as it looks now. Changing how something looks means refreshing them too: see [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).
