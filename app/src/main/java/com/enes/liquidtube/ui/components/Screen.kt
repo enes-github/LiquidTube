@@ -126,7 +126,11 @@ fun ScreenScaffold(
  * and tinted, melting away below the bar instead of ending in a hard line.
  */
 @Composable
-fun InlineTitleBar(title: String, visible: Boolean, backdrop: GlassBackdrop, scrolled: Boolean = visible, tint: Color? = null) {
+fun InlineTitleBar(
+    title: String, visible: Boolean, backdrop: GlassBackdrop, scrolled: Boolean = visible, tint: Color? = null,
+    /** Room the page's toolbar buttons take at each side; without it the title is simply centred. */
+    buttons: PaddingValues? = null,
+) {
     val c = AppTheme.colors
     // The frosted edge appears as soon as anything scrolls under it; the title only
     // once the large title has gone.
@@ -149,7 +153,7 @@ fun InlineTitleBar(title: String, visible: Boolean, backdrop: GlassBackdrop, scr
             color = c.label,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth(0.6f).graphicsLayer {
+            modifier = (if (buttons == null) Modifier.fillMaxWidth(0.6f) else Modifier.fillMaxWidth().padding(buttons)).graphicsLayer {
                 alpha = text
                 translationY = (1f - text) * 6.dp.toPx()
             },

@@ -200,7 +200,7 @@ internal fun ArtistPage(page: BrowsePage, title: TitleState, artist: ArtistState
             about?.let { text ->
                 item(key = "about") {
                     Column {
-                        SectionHeader(tr("About ${page.title}", "${page.title} Hakkında"))
+                        SectionHeader(tr("About %s", "%1\$s Hakkında").format(page.title))
                         Column(
                             Modifier
                                 .padding(horizontal = Gutter)

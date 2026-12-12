@@ -262,13 +262,13 @@ private fun PersonalStationCard(song: SongItem, modifier: Modifier, onClick: () 
         }
         Spacer(Modifier.height(7.dp))
         Text(
-            tr("$artist Station", "$artist Radyosu"),
+            tr("%s Station", "%1\$s Radyosu").format(artist),
             style = AppTheme.type.footnote.copy(fontWeight = FontWeight.Medium),
             color = c.label,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(tr("Based on “${song.title}”", "“${song.title}” parçasına dayalı"), style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(tr("Based on “%s”", "“%1\$s” parçasına dayalı").format(song.title), style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

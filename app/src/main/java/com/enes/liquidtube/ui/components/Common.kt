@@ -219,6 +219,8 @@ fun SongRow(
     trailing: (@Composable () -> Unit)? = null,
     /** Not on the phone yet ("Downloading 40%", "Waiting for Wi-Fi"): the row is greyed out. */
     status: String? = null,
+    /** Said under the title instead of the artist (an episode's date and length). */
+    line: String? = null,
 ) {
     val c = AppTheme.colors
     val menus = LocalMenus.current
@@ -256,7 +258,7 @@ fun SongRow(
                     )
                     Spacer(Modifier.height(1.dp))
                     Text(
-                        if (status != null) "${song.artists} · $status" else song.artists,
+                        if (status != null) "${song.artists} · $status" else line ?: song.artists,
                         style = AppTheme.type.subhead.copy(fontSize = 14.sp),
                         color = c.secondaryLabel,
                         maxLines = 1,

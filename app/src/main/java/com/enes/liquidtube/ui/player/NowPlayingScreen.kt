@@ -1,5 +1,6 @@
 package com.enes.liquidtube.ui.player
 
+import androidx.compose.material.icons.rounded.Replay
 import com.enes.liquidtube.ui.theme.tr
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.foundation.layout.widthIn
@@ -668,7 +669,8 @@ fun NowPlayingScreen(
                 )
                 }
             } else {
-            if (boxyArt) {
+            // A file may have no cover: the boxed look then shows a note, not an empty screen.
+            if (boxyArt || com.enes.liquidtube.data.LocalMusic.isLocal(current.id)) {
                 // Boxy: the landscape look in portrait — a blurred backdrop with a smaller
                 // square cover (drawn in the Artwork panel below) instead of full-bleed art.
                 LandscapeBackdrop(current.thumbnailUrl, palette)
@@ -711,7 +713,8 @@ fun NowPlayingScreen(
                     val headerArt = if (mode != PanelMode.Artwork) artModifier else Modifier
                     when (panel) {
                         PanelMode.Artwork -> Column(Modifier.fillMaxSize()) {
-                            if (boxyArt) {
+                            // A file may have no cover: the boxed look then shows a note, not an empty screen.
+                            if (boxyArt || com.enes.liquidtube.data.LocalMusic.isLocal(current.id)) {
                                 // The cover slides in from the side the song came from (next from the
                                 // right, previous from the left), the old one sliding out the other way.
                                 AnimatedContent(
@@ -739,32 +742,36 @@ fun NowPlayingScreen(
                             }
                         }
                         PanelMode.Lyrics -> Column(Modifier.fillMaxSize()) {
-                            CompactHeader(current, isFavorite, toggleFavorite, headerArt, big = tablet) {
-                                if (lyrics != null) {
-                                    translateButton()
-                                    CircleButton(Icons.Rounded.Share, tr("Share Lyrics", "Sözleri Paylaş"), size = headerButton, onClick = {
-                                        val l = lyrics
-                                        val synced = l?.synced
-                                        val i = synced?.indexOfLast { it.timeMs <= positionMs + 300 }?.coerceAtLeast(0) ?: 0
-                                        val text = synced?.drop(i)?.take(2)?.map { it.text }?.filter { it.isNotBlank() }
-                                            ?: l?.plain.orEmpty().lines().filter { it.isNotBlank() }.take(2)
-                                        if (text.isNotEmpty()) shareLyrics(text, synced?.getOrNull(i)?.timeMs ?: positionMs)
-                                    })
-                                    Spacer(Modifier.width(10.dp))
-                                    CircleButton(
-                                        if (lyricsFull) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
-                                        if (lyricsFull) tr("Exit Full Screen", "Tam Ekrandan Çık") else tr("Full Screen", "Tam Ekran"),
-                                        size = headerButton,
-                                        onClick = { lyricsFull = !lyricsFull },
-                                    )
-                                    Spacer(Modifier.width(10.dp))
+                            CompactHeader(current, isFavorite, toggleFavorite, headerArt, big = tablet)
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                LyricsPanel(
+                                    lyrics, lyricsLoading, positionMs, connection::seekTo,
+                                    full = lyricsFull, onToggleFull = { lyricsFull = !lyricsFull }, onShare = shareLyrics,
+                                    translations = translations,
+                                )
+                                // Translate, share and full screen: in the corner of the lyrics, so the
+                                // header keeps room for the song’s name.
+                                Row(Modifier.align(Alignment.BottomEnd).padding(bottom = 4.dp)) {
+                                        if (lyrics != null) {
+                                            translateButton()
+                                            CircleButton(Icons.Rounded.Share, tr("Share Lyrics", "Sözleri Paylaş"), size = headerButton, onClick = {
+                                                val l = lyrics
+                                                val synced = l?.synced
+                                                val i = synced?.indexOfLast { it.timeMs <= positionMs + 300 }?.coerceAtLeast(0) ?: 0
+                                                val text = synced?.drop(i)?.take(2)?.map { it.text }?.filter { it.isNotBlank() }
+                                                    ?: l?.plain.orEmpty().lines().filter { it.isNotBlank() }.take(2)
+                                                if (text.isNotEmpty()) shareLyrics(text, synced?.getOrNull(i)?.timeMs ?: positionMs)
+                                            })
+                                            Spacer(Modifier.width(10.dp))
+                                            CircleButton(
+                                                if (lyricsFull) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
+                                                if (lyricsFull) tr("Exit Full Screen", "Tam Ekrandan Çık") else tr("Full Screen", "Tam Ekran"),
+                                                size = headerButton,
+                                                onClick = { lyricsFull = !lyricsFull },
+                                            )
+                                        }
                                 }
                             }
-                            LyricsPanel(
-                                lyrics, lyricsLoading, positionMs, connection::seekTo,
-                                full = lyricsFull, onToggleFull = { lyricsFull = !lyricsFull }, onShare = shareLyrics,
-                                translations = translations,
-                            )
                         }
                         PanelMode.Queue -> Column(Modifier.fillMaxSize()) {
                             CompactHeader(current, isFavorite, toggleFavorite, headerArt, big = tablet)
@@ -985,7 +992,7 @@ private fun SongMoreMenu(song: SongItem, connection: PlayerConnection, onCollaps
                             title = tr("Sleep Timer", "Uyku Zamanlayıcısı"),
                             subtitle = tr("Pause playback after", "Şu süre sonra durdur"),
                             groups = listOf(
-                                listOf(15, 30, 45, 60).map { m -> MenuAction(tr("$m minutes", "$m dakika"), Icons.Rounded.Timer) { connection.setSleepTimer(m) } } +
+                                listOf(15, 30, 45, 60).map { m -> MenuAction(tr("%s minutes", "%1\$s dakika").format(m), Icons.Rounded.Timer) { connection.setSleepTimer(m) } } +
                                     MenuAction(tr("End of This Song", "Bu Şarkının Sonu"), Icons.Rounded.MusicNote) { connection.setSleepTimer(0) },
                             ) + if (sleepAt != null) listOf(listOf(MenuAction(tr("Turn Off", "Kapat"), Icons.Rounded.TimerOff, destructive = true) { connection.setSleepTimer(null) })) else emptyList(),
                         ),
@@ -993,7 +1000,7 @@ private fun SongMoreMenu(song: SongItem, connection: PlayerConnection, onCollaps
                     )
                 },
 MenuAction(
-                    "Equalizer: " + (com.enes.liquidtube.playback.AudioFx.PRESETS.firstOrNull { it.id == eq }?.label ?: tr("Off", "Kapalı")),
+                    tr("Equalizer", "Ekolayzır") + ": " + (com.enes.liquidtube.playback.AudioFx.PRESETS.firstOrNull { it.id == eq }?.label ?: tr("Off", "Kapalı")),
                     Icons.Rounded.GraphicEq,
                 ) {
                     overlay.showMenu(
@@ -1016,7 +1023,7 @@ MenuAction(
                         at,
                     )
                 },
-                MenuAction(if (speed == 1f) tr("Playback Speed", "Çalma Hızı") else tr("Playback Speed: ${speed}×", "Çalma Hızı: ${speed}×"), Icons.Rounded.Speed) {
+                MenuAction(if (speed == 1f) tr("Playback Speed", "Çalma Hızı") else tr("Playback Speed: %s×", "Çalma Hızı: %1\$s×").format(speed), Icons.Rounded.Speed) {
                     overlay.showMenu(
                         com.enes.liquidtube.ui.components.MenuSpec(
                             title = tr("Playback Speed", "Çalma Hızı"),
@@ -1054,7 +1061,7 @@ private fun OutputButton(accent: Color) {
     androidx.compose.foundation.layout.Box {
     ToggleIcon(
         Icons.Rounded.Devices,
-        elsewhere?.let { tr("Playing on $it", "$it üzerinde çalıyor") } ?: tr("Play On", "Şurada Çal"),
+        elsewhere?.let { tr("Playing on %s", "%1\$s üzerinde çalıyor").format(it) } ?: tr("Play On", "Şurada Çal"),
         elsewhere != null, accent,
     ) { sheet = true }
     if (sheet) PlayOnSheet(currentId = com.enes.liquidtube.playback.LocalPlayerConnection.current?.current?.collectAsStateWithLifecycle()?.value?.id, onDismiss = { sheet = false }, openPhoneOutputs = { openOutputSwitcher(context) })
@@ -1145,7 +1152,7 @@ private fun LandscapeHeader(
         Box(Modifier.size(coverSize).onPlaced(onSlot))
         Spacer(Modifier.width(if (big) 20.dp else 14.dp))
         Column(Modifier.weight(1f)) {
-            Text(song.title, style = titleStyle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song.title, style = titleStyle, color = Color.White, maxLines = 1, modifier = Modifier.basicMarquee(initialDelayMillis = 2500))
             Text(song.artists, style = artistStyle, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(12.dp))
@@ -1269,7 +1276,7 @@ private fun CompactHeader(
         Artwork(song.thumbnailUrl, artModifier.size(coverSize), corner = if (big) 12.dp else 8.dp)
         Spacer(Modifier.width(if (big) 20.dp else 14.dp))
         Column(Modifier.weight(1f)) {
-            Text(song.title, style = titleStyle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song.title, style = titleStyle, color = Color.White, maxLines = 1, modifier = Modifier.basicMarquee(initialDelayMillis = 2500))
             Text(song.artists, style = artistStyle, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(12.dp))
@@ -1352,6 +1359,7 @@ private fun SkipPill(modifier: Modifier) {
         com.enes.liquidtube.playback.SkipOffer.Kind.INTRO -> tr("Skip Intro", "Girişi Atla")
         com.enes.liquidtube.playback.SkipOffer.Kind.BREAK -> tr("Skip Break", "Arayı Atla")
         com.enes.liquidtube.playback.SkipOffer.Kind.SILENCE -> tr("Skip Silence", "Sessizliği Atla")
+        com.enes.liquidtube.playback.SkipOffer.Kind.SPONSOR -> tr("Skip Sponsor", "Reklamı Atla")
         null -> return
     }
     // The same glass (and press bounce) as the favorite and menu buttons.
@@ -1446,19 +1454,28 @@ private fun Transport(
         val compact = LocalCompactControls.current
         val side = if (compact) 42.dp else 54.dp
         val main = if (compact) 56.dp else 74.dp
-        TransportButton(Icons.Rounded.FastRewind, tr("Previous", "Önceki"), side, onPrevious)
+        // In a podcast the side buttons move within the episode.
+        val connection = com.enes.liquidtube.playback.LocalPlayerConnection.current
+        val episode = connection?.current?.collectAsStateWithLifecycle()?.value?.episode == true
+        androidx.compose.runtime.key(episode) {
+            if (episode) TransportButton(Icons.Rounded.Replay, tr("Back 15 seconds", "15 saniye geri"), side, { connection?.skipBy(-15_000) }, badge = "15")
+            else TransportButton(Icons.Rounded.FastRewind, tr("Previous", "Önceki"), side, onPrevious)
+        }
         TransportButton(
             if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
             if (isPlaying) tr("Pause", "Duraklat") else tr("Play", "Çal"),
             main,
             onToggle,
         )
-        TransportButton(Icons.Rounded.FastForward, tr("Next", "Sonraki"), side, onNext)
+        androidx.compose.runtime.key(episode) {
+            if (episode) TransportButton(Icons.Rounded.Replay, tr("Forward 30 seconds", "30 saniye ileri"), side, { connection?.skipBy(30_000) }, badge = "30", mirrored = true)
+            else TransportButton(Icons.Rounded.FastForward, tr("Next", "Sonraki"), side, onNext)
+        }
     }
 }
 
 @Composable
-private fun TransportButton(icon: ImageVector, description: String, size: Dp, onClick: () -> Unit) {
+private fun TransportButton(icon: ImageVector, description: String, size: Dp, onClick: () -> Unit, badge: String? = null, mirrored: Boolean = false) {
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (pressed) 0.82f else 1f, label = "tp")
     val bg by animateColorAsState(if (pressed) Color.White.copy(alpha = 0.12f) else Color.Transparent, label = "tpbg")
@@ -1481,8 +1498,15 @@ private fun TransportButton(icon: ImageVector, description: String, size: Dp, on
     ) {
         Icon(
             icon, description, tint = Color.White,
-            modifier = Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale },
+            modifier = Modifier.size(size).graphicsLayer { scaleX = if (mirrored) -scale else scale; scaleY = scale },
         )
+        // The seconds, inside the circle of the arrow.
+        if (badge != null) {
+            androidx.compose.material3.Text(
+                badge, color = Color.White, fontSize = (size.value * 0.22f).sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = size * 0.07f).graphicsLayer { scaleX = scale; scaleY = scale },
+            )
+        }
     }
 }
 
@@ -1662,7 +1686,7 @@ private fun QueuePanel(
                     when {
                         upNext.isEmpty() && autoplay -> tr("Autoplay will keep the music going", "Otomatik Oynatma müziği sürdürecek")
                         upNext.isEmpty() -> tr("Nothing queued", "Sırada bir şey yok")
-                        else -> tr("${upNext.size} songs", "${upNext.size} şarkı")
+                        else -> tr("%s songs", "%1\$s şarkı").format(upNext.size)
                     },
                     style = AppTheme.type.footnote, color = Dim,
                 )
@@ -1840,7 +1864,7 @@ private fun QueuePanel(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        tr("Removed \u201C${gone.song.title}\u201D", "“${gone.song.title}” kaldırıldı"),
+                        tr("Removed \u201C%s\u201D", "“%1\$s” kaldırıldı").format(gone.song.title),
                         style = AppTheme.type.subhead, color = Color.White,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 200.dp),
@@ -1984,7 +2008,8 @@ private fun QueueRow(
             Spacer(Modifier.width(if (big) 16.dp else 12.dp))
             Column(Modifier.weight(1f)) {
                 Text(song.title, style = (if (big) AppTheme.type.body else AppTheme.type.subhead).copy(fontWeight = FontWeight.Medium), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(song.artists, style = if (big) AppTheme.type.subhead else AppTheme.type.footnote, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val by = song.addedBy?.let { tr("Added by", "Ekleyen") + " " + it.ifBlank { tr("Guest", "Misafir") } }
+                Text(listOfNotNull(by, song.artists).joinToString(" · "), style = if (big) AppTheme.type.subhead else AppTheme.type.footnote, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (showHandle) Box(handle.size(width = if (big) 60.dp else 52.dp, height = rowHeight), contentAlignment = Alignment.Center) {
@@ -2022,6 +2047,7 @@ private fun LyricsPanel(
     onShare: (List<String>, Long?) -> Unit,
     translations: List<String>? = null,
 ) {
+    LaunchedEffect(Unit) { com.enes.liquidtube.data.Usage.feature("lyrics") }
     val synced = lyrics?.synced
     val plainSize = if (com.enes.liquidtube.ui.components.isTablet()) 30.sp else 24.sp
     val plainStyle = LyricStyle.copy(fontSize = plainSize, lineHeight = plainSize * 1.33f)
@@ -2180,7 +2206,7 @@ private fun karaoke(text: String, start: Long, end: Long, pos: Long): androidx.c
 @Composable
 private fun LyricsSource(source: String) {
     Text(
-        tr("Lyrics from $source", "Sözler: $source"),
+        tr("Lyrics from %s", "Sözler: %1\$s").format(source),
         style = AppTheme.type.footnote,
         color = Dim,
         modifier = Modifier.padding(top = 24.dp),

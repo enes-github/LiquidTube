@@ -116,6 +116,6 @@ class StreamResolver @Inject constructor(
         const val TAG = "LiquidTube"
         const val PLACEHOLDER_HOST = "music.youtube.com"
         private const val PREMIUM_DEMOTE_MS = 15 * 60_000L
-        fun placeholderUri(videoId: String) = "https://$PLACEHOLDER_HOST/watch?v=$videoId"
+        fun placeholderUri(videoId: String) = if (com.enes.liquidtube.data.LocalMusic.isLocal(videoId)) com.enes.liquidtube.data.LocalMusic.uri(videoId) else "https://$PLACEHOLDER_HOST/watch?v=$videoId"
     }
 }

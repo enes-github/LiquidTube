@@ -1,5 +1,6 @@
 package com.enes.liquidtube.sync
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.rounded.Celebration
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.enes.liquidtube.data.AutoBackup
 import com.enes.liquidtube.data.Backup
@@ -162,6 +164,21 @@ fun AccountHeader(name: String, subtitle: String, monogram: String, photoUrl: St
     }
 }
 
+private const val ACCOUNTS = "https://yilansoft.com/accounts"
+
+private fun openPage(context: android.content.Context, url: String) {
+    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+}
+
+@Composable
+private fun Pill(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val accent = AppTheme.colors.accent
+    Text(
+        label, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = accent,
+        modifier = modifier.bounceClick(onClick = onClick).clip(CircleShape).background(accent.copy(alpha = 0.16f)).padding(horizontal = 20.dp, vertical = 10.dp),
+    )
+}
+
 @Composable
 internal fun Note(text: String) = Text(
     text, style = AppTheme.type.footnote, color = AppTheme.colors.secondaryLabel,
@@ -230,6 +247,72 @@ private fun Field(value: String, onChange: (String) -> Unit, hint: String, type:
     }
 }
 
+/**
+ * Everything that can be carried on, newest first: this phone's place in the kind you aren't
+ * playing (music or podcasts), and each other device's place in both.
+ */
+@Composable
+fun ContinueCard() {
+    val connection = com.enes.liquidtube.playback.LocalPlayerConnection.current ?: return
+    val sync = rememberServerSync()
+    val status by sync.status.collectAsStateWithLifecycle()
+    val current by connection.current.collectAsStateWithLifecycle()
+    val slots by connection.slots.collectAsStateWithLifecycle()
+    val offers = remember(status.lastSync, status.signedIn, current?.id, slots) {
+        val here = listOf(false, true).filter { current?.episode != it }.mapNotNull { podcast ->
+            connection.slot(podcast)?.let { ContinueFrom("", it.songs, it.index, it.positionMs, it.at, podcast, "here") }
+        }
+        // The same song from two places is one offer, the newer.
+        (here + if (status.signedIn) sync.others() else emptyList())
+            .sortedByDescending { it.at }
+            .filter { it.songs[it.index].id != current?.id }
+            .distinctBy { it.songs[it.index].id }
+            .take(8)
+    }
+    if (offers.isEmpty()) return
+    val c = AppTheme.colors
+    Column {
+        com.enes.liquidtube.ui.components.SectionHeader(tr("Continue Listening", "Dinlemeye Devam Et"))
+        // One bar fills the width; several slide sideways, the next one peeking in.
+        val state = androidx.compose.foundation.lazy.rememberLazyListState()
+        // Something newer arrived: show it, rather than staying where the row was.
+        val newest = offers.first().run { "$podcast:$device:$at" }
+        androidx.compose.runtime.LaunchedEffect(newest) { state.scrollToItem(0) }
+        androidx.compose.foundation.lazy.LazyRow(
+            state = state,
+            flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state, androidx.compose.foundation.gestures.snapping.SnapPosition.Start),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+        ) {
+            items(offers.size, key = { offers[it].run { "$podcast:$device" } }) { i ->
+            val from = offers[i]
+            val song = from.songs[from.index]
+            Row(
+                (if (offers.size == 1) Modifier.fillParentMaxWidth() else Modifier.fillParentMaxWidth(0.88f).widthIn(max = 380.dp))
+                    .bounceClick { sync.resume(from) }
+                    .clip(RoundedCornerShape(16.dp)).background(c.elevated).padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                com.enes.liquidtube.ui.components.Artwork(song.thumbnailUrl, Modifier.size(60.dp), corner = 10.dp, small = true)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (from.podcast) tr("PODCAST", "PODCAST") else tr("MUSIC", "MÜZİK"),
+                        style = AppTheme.type.caption2.copy(fontWeight = FontWeight.Bold), color = c.accent,
+                    )
+                    Text(song.title, style = AppTheme.type.headline, color = c.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(
+                        listOf(song.artists, from.name).filter { it.isNotBlank() }.joinToString(" · "),
+                        style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(Icons.Rounded.PlayArrow, null, tint = c.accent, modifier = Modifier.padding(end = 6.dp).size(28.dp))
+            }
+            }
+        }
+    }
+}
+
 /** A row on the Settings home that leads to an account's own page. */
 @Composable
 fun AccountCard(title: String, subtitle: String, monogram: String, photoUrl: String?, tint: Color, onClick: () -> Unit) {
@@ -287,14 +370,17 @@ fun ColumnScope.LiquidAccountPage() {
     var tab by remember { mutableIntStateOf(0) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var newPassword by remember { mutableStateOf("") }
     var repeat by remember { mutableStateOf("") }
     var devices by remember { mutableStateOf(false) }
-    var email by remember { mutableStateOf("") }
     var open by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var question by remember { mutableStateOf<Question?>(null) }
+
+    LifecycleResumeEffect(Unit) {
+        scope.launch { sync.refreshAccount() }
+        onPauseOrDispose {}
+    }
 
     fun run(block: suspend () -> Unit) {
         busy = true
@@ -380,6 +466,9 @@ fun ColumnScope.LiquidAccountPage() {
             message?.let { Problem(it) }
             Spacer(Modifier.height(14.dp))
             MainButton(if (tab == 1) tr("Create Account", "Hesap Oluştur") else tr("Sign In", "Giriş Yap"), busy) { submit() }
+            Spacer(Modifier.height(12.dp))
+            Pill(tr("Manage Account", "Hesabı Yönet"), Modifier.align(Alignment.CenterHorizontally)) { openPage(context, ACCOUNTS) }
+            Note(tr("Forgotten passwords are reset on yilansoft.com/accounts. The email can land in your spam folder.", "Unutulan şifre yilansoft.com/accounts adresinden sıfırlanır. E-posta spam klasörüne düşebilir."))
             Spacer(Modifier.height(22.dp))
             Group { ActionRow(tr("Scan a QR Code Instead", "Bunun Yerine Karekod Tara"), Icons.Rounded.QrCodeScanner, enabled = !busy) { scan() } }
             Note(tr("One account for all YılanSoft apps. It is separate from your YouTube Music sign-in.", "Tüm YılanSoft uygulamaları için tek hesap. YouTube Music girişinizden ayrıdır."))
@@ -391,23 +480,14 @@ fun ColumnScope.LiquidAccountPage() {
             )
             message?.let { Problem(it) }
 
-            GroupLabel(tr("Email", "E-posta"))
-            Group {
-                val current = status.email
-                ActionRow(current ?: tr("Add an Email", "E-posta Ekle"), Icons.Rounded.Email, chip = AppTheme.colors.accent) {
-                    email = current.orEmpty()
-                    open = if (open == "email") "" else "email"
-                }
-                if (open == "email") {
-                    RowDivider()
-                    Field(email, { email = it.trim() }, tr("Email", "E-posta"), KeyboardType.Email)
-                    RowDivider()
-                    AccentButton(tr("Save", "Kaydet"), !busy) { run { sync.setEmail(email); open = "" } }
-                }
-            }
+            Spacer(Modifier.height(10.dp))
+            Pill(tr("Manage Account", "Hesabı Yönet"), Modifier.align(Alignment.CenterHorizontally)) { openPage(context, ACCOUNTS) }
             Note(
-                if (status.email == null) tr("For recovering your account later.", "İleride hesabınızı kurtarmak için.")
-                else tr("Not verified yet: we can't send verification emails for now.", "Henüz doğrulanmadı: şimdilik doğrulama e-postası gönderemiyoruz."),
+                when {
+                    status.email == null -> tr("Add an email on yilansoft.com/accounts, so you can reset a forgotten password.", "Şifrenizi unutursanız sıfırlayabilmek için yilansoft.com/accounts adresinden e-posta ekleyin.")
+                    !status.emailVerified -> tr("Your email isn't confirmed yet. Open the link we sent you, and check your spam folder. Manage Account can send it again.", "E-postanız henüz doğrulanmadı. Gönderdiğimiz bağlantıyı açın; spam klasörüne de bakın. Hesabı Yönet'ten yeniden gönderebilirsiniz.")
+                    else -> tr("Email, password, devices and your data are on yilansoft.com/accounts.", "E-posta, şifre, cihazlar ve verileriniz yilansoft.com/accounts adresinde.")
+                },
             )
 
             GroupLabel(tr("Live Control", "Canlı Kontrol"))
@@ -439,26 +519,6 @@ fun ColumnScope.LiquidAccountPage() {
 
             PartyAndDevices(sync)
 
-            GroupLabel(tr("Security", "Güvenlik"))
-            Group {
-                ActionRow(tr("Change Password", "Şifre Değiştir"), Icons.Rounded.Key, chip = AppTheme.colors.accent) { open = if (open == "password") "" else "password" }
-                if (open == "password") {
-                    RowDivider()
-                    Field(newPassword, { newPassword = it }, tr("New password (at least 8)", "Yeni şifre (en az 8)"), KeyboardType.Password)
-                    RowDivider()
-                    Field(repeat, { repeat = it }, tr("Repeat password", "Şifre (tekrar)"), KeyboardType.Password)
-                    RowDivider()
-                    AccentButton(tr("Save New Password", "Yeni Şifreyi Kaydet"), !busy) {
-                        val short = tr("The password needs at least 8 characters", "Şifre en az 8 karakter olmalı")
-                        val done = tr("Password changed. Other devices were signed out.", "Şifre değiştirildi. Diğer cihazlardan çıkış yapıldı.")
-                        val mismatch = tr("The passwords don't match", "Şifreler eşleşmiyor")
-                        if (newPassword.length < 8) message = short
-                        else if (newPassword != repeat) message = mismatch
-                        else run { sync.setPassword(newPassword); newPassword = ""; repeat = ""; open = ""; message = done }
-                    }
-                }
-            }
-            Note(tr("You don't need the old password here, so this also works if you forgot it.", "Burada eski şifre gerekmez; unuttuysanız da işe yarar."))
             Spacer(Modifier.height(22.dp))
             Group { ActionRow(tr("Sign Out", "Çıkış Yap"), Icons.AutoMirrored.Rounded.Logout, destructive = true) { sync.signOut() } }
         }
@@ -586,6 +646,7 @@ internal fun RemoteSeek(state: RemoteState, start: Long, onSeek: (Long) -> Unit)
 
 
 internal fun shareText(context: android.content.Context, text: String) {
+    com.enes.liquidtube.data.Usage.feature("share")
     val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)
     context.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
 }

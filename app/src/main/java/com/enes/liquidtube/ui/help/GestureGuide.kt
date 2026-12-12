@@ -1,5 +1,7 @@
 package com.enes.liquidtube.ui.help
 
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -44,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -76,9 +79,9 @@ private fun Finger(x: Float, y: Float, visible: Boolean, pressed: Float = 0f) {
     Box(
         Modifier.offset(x.dp, y.dp).size(40.dp).alpha(if (visible) 1f else 0f)
             .graphicsLayer { val s = 1f - 0.18f * pressed; scaleX = s; scaleY = s }
-            .clip(CircleShape).background(Color.White.copy(alpha = 0.24f)),
+            .clip(CircleShape).background(AppTheme.colors.label.copy(alpha = 0.16f)),
         contentAlignment = Alignment.Center,
-    ) { Box(Modifier.size(19.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.92f))) }
+    ) { Box(Modifier.size(19.dp).clip(CircleShape).background(AppTheme.colors.label.copy(alpha = 0.55f))) }
 }
 
 @Composable
@@ -296,19 +299,20 @@ private fun TabBarDemo() {
     val go = ramp(p, 0.25f, 0.7f)
     val tabs = listOf(
         tr("Home", "Ana Sayfa") to Icons.Rounded.Home, tr("New", "Yeni") to Icons.Rounded.GridView,
-        tr("Radio", "Radyo") to Icons.Rounded.Sensors, tr("Library", "Kitaplık") to Icons.Rounded.LibraryMusic,
+        tr("Radio", "Radyo") to Icons.Rounded.Sensors, tr("Podcasts", "Podcast") to Icons.Rounded.Podcasts,
+        tr("Library", "Kitaplık") to Icons.Rounded.LibraryMusic,
     )
-    val over = (go * 3f + 0.5f).toInt().coerceIn(0, 3)
+    val over = (go * 4f + 0.5f).toInt().coerceIn(0, 4)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Glass(Modifier.width(288.dp).height(64.dp)) {
             Box(
-                Modifier.padding(4.dp).offset(x = (70 * 3 * go).dp).width(70.dp).height(56.dp)
+                Modifier.padding(4.dp).offset(x = (56 * 4 * go).dp).width(56.dp).height(56.dp)
                     .graphicsLayer { val s = if (p in 0.2f..0.75f) 1.12f else 1f; scaleX = s; scaleY = s }
                     .clip(CircleShape).background(c.fill),
             )
             Row(Modifier.fillMaxSize().padding(4.dp)) {
                 tabs.forEachIndexed { i, (label, icon) ->
-                    Column(Modifier.width(70.dp).height(56.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Column(Modifier.width(56.dp).height(56.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Icon(icon, null, tint = if (i == over) c.accent else c.label, modifier = Modifier.size(22.dp))
                         Text(label, style = AppTheme.type.caption2, color = if (i == over) c.accent else c.label, maxLines = 1)
                     }
@@ -316,7 +320,7 @@ private fun TabBarDemo() {
             }
         }
     }
-    Finger(45f + 210f * go, 62f, p in 0.12f..0.8f, if (p in 0.2f..0.75f) 1f else 0f)
+    Finger(38f + 224f * go, 62f, p in 0.12f..0.8f, if (p in 0.2f..0.75f) 1f else 0f)
 }
 
 @Composable
@@ -324,7 +328,7 @@ private fun Showcase(title: String, text: String, demo: @Composable () -> Unit) 
     val c = AppTheme.colors
     Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.elevated)) {
         Box(Modifier.fillMaxWidth().height(170.dp).background(c.background.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
-            Box(Modifier.width(320.dp).height(170.dp)) { demo() }
+            Box(Modifier.width(320.dp).height(170.dp).clipToBounds()) { demo() }
         }
         Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
             Text(title, style = AppTheme.type.title3, color = c.label)
@@ -335,17 +339,43 @@ private fun Showcase(title: String, text: String, demo: @Composable () -> Unit) 
 }
 
 @Composable
-fun GestureList() {
+private fun ContinueDemo() {
+    val c = AppTheme.colors
+    val p = loop(3200)
+    val go = ramp(p, 0.25f, 0.65f)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Row(Modifier.wrapContentWidth(unbounded = true).offset(x = (110 - 220 * go).dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(tr("MUSIC", "MÜZİK") to 0, tr("PODCAST", "PODCAST") to 2).forEach { (kind, i) ->
+                Row(Modifier.width(210.dp).clip(RoundedCornerShape(16.dp)).background(c.elevated).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(9.dp)).background(Brush.linearGradient(listOf(covers[i].first, covers[i].second))))
+                    Column(Modifier.padding(start = 10.dp)) {
+                        Text(kind, style = AppTheme.type.caption2, color = c.accent, maxLines = 1)
+                        Text(titles[i], style = AppTheme.type.subhead, color = c.label, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+    Finger(230f - 160f * go, 62f, p in 0.15f..0.72f, 0f)
+}
+
+/** Every gesture, or [which] of them (the welcome tour shows them over two pages). */
+@Composable
+fun GestureList(which: IntRange = 0 until 11) {
+    val cards = listOf<@Composable () -> Unit>(
+        { Showcase(tr("Swipe the mini player", "Mini oynatıcıyı kaydırın"), tr("Left for the next song, right for the previous one.", "Sola sonraki, sağa önceki şarkı.")) { MiniPlayerDemo() } },
+        { Showcase(tr("Swipe down to close", "Kapatmak için aşağı kaydırın"), tr("Pull Now Playing down to get back to where you were.", "Şu an çalıyor ekranını aşağı çekin.")) { CloseDemo() } },
+        { Showcase(tr("Swipe a song right", "Şarkıyı sağa kaydırın"), tr("Adds it to the queue.", "Sıraya ekler.")) { SwipeRowDemo(remove = false) } },
+        { Showcase(tr("Hold a song", "Şarkıya basılı tutun"), tr("Its menu opens: play next, favorite, add to a playlist and more.", "Menüsü açılır: sıradaki yap, favori, listeye ekle…")) { MenuDemo(fromDots = false) } },
+        { Showcase(tr("Hold ••• and slide", "••• tuşunu basılı tutup kaydırın"), tr("Steer straight to a choice and let go.", "Seçeneğe kayıp parmağınızı kaldırın.")) { MenuDemo(fromDots = true) } },
+        { Showcase(tr("Swipe a song in the queue", "Sıradaki şarkıyı kaydırın"), tr("Removes it. Undo is offered for a few seconds.", "Kaldırır. Birkaç saniye geri alabilirsiniz.")) { SwipeRowDemo(remove = true) } },
+        { Showcase(tr("Drag the queue handle", "Sıra tutamacını sürükleyin"), tr("Reorder what plays next.", "Sıradakilerin yerini değiştirin.")) { ReorderDemo() } },
+        { Showcase(tr("Tap a lyric line", "Söz satırına dokunun"), tr("Jumps to that moment.", "O ana atlar.")) { LyricsDemo(share = false) } },
+        { Showcase(tr("Hold a lyric line", "Söz satırına basılı tutun"), tr("Makes a card to share.", "Paylaşılacak bir kart yapar.")) { LyricsDemo(share = true) } },
+        { Showcase(tr("Hold the tab bar and slide", "Sekme çubuğunu basılı tutup kaydırın"), tr("The glass lens follows your finger between tabs.", "Cam mercek sekmeler arasında parmağınızı izler.")) { TabBarDemo() } },
+        { Showcase(tr("Swipe Continue Listening", "Dinlemeye Devam Et’i kaydırın"), tr("Your places in music and podcasts, from every device.", "Müzik ve podcast’lerde her cihazda kaldığınız yerler.")) { ContinueDemo() } },
+    )
     Column {
-        Showcase(tr("Swipe the mini player", "Mini oynatıcıyı kaydırın"), tr("Left for the next song, right for the previous one.", "Sola sonraki, sağa önceki şarkı.")) { MiniPlayerDemo() }
-        Showcase(tr("Swipe down to close", "Kapatmak için aşağı kaydırın"), tr("Pull Now Playing down to get back to where you were.", "Şu an çalıyor ekranını aşağı çekin.")) { CloseDemo() }
-        Showcase(tr("Swipe a song right", "Şarkıyı sağa kaydırın"), tr("Adds it to the queue.", "Sıraya ekler.")) { SwipeRowDemo(remove = false) }
-        Showcase(tr("Hold a song", "Şarkıya basılı tutun"), tr("Its menu opens: play next, favorite, add to a playlist and more.", "Menüsü açılır: sıradaki yap, favori, listeye ekle…")) { MenuDemo(fromDots = false) }
-        Showcase(tr("Hold ••• and slide", "••• tuşunu basılı tutup kaydırın"), tr("Steer straight to a choice and let go.", "Seçeneğe kayıp parmağınızı kaldırın.")) { MenuDemo(fromDots = true) }
-        Showcase(tr("Swipe a song in the queue", "Sıradaki şarkıyı kaydırın"), tr("Removes it. Undo is offered for a few seconds.", "Kaldırır. Birkaç saniye geri alabilirsiniz.")) { SwipeRowDemo(remove = true) }
-        Showcase(tr("Drag the queue handle", "Sıra tutamacını sürükleyin"), tr("Reorder what plays next.", "Sıradakilerin yerini değiştirin.")) { ReorderDemo() }
-        Showcase(tr("Tap a lyric line", "Söz satırına dokunun"), tr("Jumps to that moment.", "O ana atlar.")) { LyricsDemo(share = false) }
-        Showcase(tr("Hold a lyric line", "Söz satırına basılı tutun"), tr("Makes a card to share.", "Paylaşılacak bir kart yapar.")) { LyricsDemo(share = true) }
-        Showcase(tr("Hold the tab bar and slide", "Sekme çubuğunu basılı tutup kaydırın"), tr("The glass lens follows your finger between tabs.", "Cam mercek sekmeler arasında parmağınızı izler.")) { TabBarDemo() }
+        which.forEach { cards.getOrNull(it)?.invoke() }
     }
 }

@@ -1,5 +1,6 @@
 package com.enes.liquidtube.data
 
+import com.enes.innertube.models.SearchFilter
 import android.util.Log
 import com.enes.innertube.InnerTube
 import com.enes.innertube.LrcLib
@@ -51,10 +52,52 @@ class MusicRepository {
 
     suspend fun homeFeed(params: String?): Result<com.enes.innertube.models.HomeFeed> = io("homeFeed") { InnerTube.homeFeed(params) }
 
-    suspend fun searchFiltered(query: String, filter: com.enes.innertube.models.SearchFilter) =
-        io("searchFiltered") { InnerTube.searchFiltered(query, filter) }
+    /** With [rank], shows come most followed first, which is what a search for a topic is after. */
+    suspend fun searchFiltered(query: String, filter: com.enes.innertube.models.SearchFilter, rank: Boolean = true) =
+        io("searchFiltered") { InnerTube.searchFiltered(query, filter) }.map { page ->
+            if (filter == SearchFilter.Podcasts && rank) page.copy(items = byFollowers(page.items)) else page
+        }
 
-    suspend fun searchMore(token: String) = io("searchMore") { InnerTube.searchMore(token) }
+    /** The first page of shows, biggest first; shows without a count keep their place after them. */
+    private suspend fun byFollowers(items: List<Any>): List<Any> = coroutineScope {
+        val head = items.take(20)
+        val counted = head.mapIndexed { place, item ->
+            async { Triple(item, place, if (item is CollectionItem && item.channelId != null) countOf(followers(item.channelId!!)) else 0.0) }
+        }.awaitAll()
+        counted.sortedWith(compareByDescending<Triple<Any, Int, Double>> { it.third }.thenBy { it.second }).map { it.first } + items.drop(20)
+    }
+
+    suspend fun searchMore(token: String, filter: com.enes.innertube.models.SearchFilter? = null) = io("searchMore") { InnerTube.searchMore(token, filter) }
+
+    suspend fun relatedEpisodes(videoId: String) = io("relatedEpisodes($videoId)") { InnerTube.relatedEpisodes(videoId) }
+
+    private val followerCounts = java.util.concurrent.ConcurrentHashMap<String, String>()
+    suspend fun followers(channelId: String): String? = followerCounts[channelId]
+        ?: io("followers") { InnerTube.followers(channelId) }.getOrNull()?.also { followerCounts[channelId] = it }
+
+    /** "8.07M" → 8070000, for putting shows in order. */
+    private fun countOf(text: String?): Double {
+        val m = Regex("""([\d.,]+)\s*([KMB])?""", RegexOption.IGNORE_CASE).find(text.orEmpty()) ?: return 0.0
+        val number = m.groupValues[1].replace(",", ".").toDoubleOrNull() ?: return 0.0
+        return number * when (m.groupValues[2].uppercase()) { "K" -> 1e3; "M" -> 1e6; "B" -> 1e9; else -> 1.0 }
+    }
+
+    private var popular: Pair<List<String>, List<CollectionItem>>? = null
+
+    /** The best-followed shows among the top results of several topics: searching "popular" finds names, not popularity. */
+    suspend fun popularShows(queries: List<String>): List<CollectionItem> = popular?.takeIf { it.first == queries }?.second
+        ?: withContext(Dispatchers.IO) {
+            coroutineScope {
+                val shows = queries.map { q ->
+                    async { runCatching { InnerTube.searchFiltered(q, SearchFilter.Podcasts).items.filterIsInstance<CollectionItem>().take(5) }.getOrDefault(emptyList()) }
+                }.awaitAll().flatten().filter { it.channelId != null }.distinctBy { it.channelId }
+                shows.map { async { it to countOf(followers(it.channelId!!)) } }.awaitAll()
+                    .sortedByDescending { it.second }.map { it.first }.take(12)
+            }
+        }.also { if (it.isNotEmpty()) popular = queries to it }
+
+    suspend fun podcast(browseId: String, token: String? = null, shown: com.enes.innertube.models.PodcastPage? = null) =
+        io("podcast($browseId)") { InnerTube.podcast(browseId, token, shown) }
 
     suspend fun section(ref: com.enes.innertube.models.SectionRef) = io("section") { InnerTube.section(ref) }
 
@@ -149,6 +192,8 @@ class MusicRepository {
         val lrclib = lrcResult.getOrNull()
         var failed = lrcResult.isFailure
         val result = if (lrclib?.synced != null) {
+            lrclib
+        } else if (LocalMusic.isLocal(song.id)) {
             lrclib
         } else {
             val yt = io("ytLyrics") { InnerTube.lyrics(song.id) }

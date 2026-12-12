@@ -72,6 +72,15 @@ class SettingsStore @Inject constructor(
     /** Keep the music going with similar songs when the queue runs out (the ∞ button). */
     val autoplay: StateFlow<Boolean> = _autoplay.asStateFlow()
 
+    private val _countPlays = MutableStateFlow(prefs.getBoolean("countPlays", true))
+    /** While signed out, add played songs to the server's anonymous totals. */
+    val countPlays: StateFlow<Boolean> = _countPlays.asStateFlow()
+
+    fun setCountPlays(enabled: Boolean) {
+        _countPlays.value = enabled
+        prefs.edit().putBoolean("countPlays", enabled).apply()
+    }
+
     fun setAutoplay(enabled: Boolean) {
         _autoplay.value = enabled
         prefs.edit().putBoolean(KEY_AUTOPLAY, enabled).apply()
@@ -93,6 +102,24 @@ class SettingsStore @Inject constructor(
     fun setAutoSkip(enabled: Boolean) {
         _autoSkip.value = enabled
         prefs.edit().putBoolean(KEY_AUTO_SKIP, enabled).apply()
+    }
+
+    private val _themeMode = MutableStateFlow(prefs.getString("theme_mode", "system") ?: "system")
+    /** "system", "light" or "dark". */
+    val themeMode: StateFlow<String> = _themeMode.asStateFlow()
+
+    fun setThemeMode(mode: String) {
+        _themeMode.value = mode
+        prefs.edit().putString("theme_mode", mode).apply()
+    }
+
+    private val _skipSponsors = MutableStateFlow(prefs.getBoolean("skip_sponsors", true))
+    /** Jump over paid reads in podcasts (timings from SponsorBlock). */
+    val skipSponsors: StateFlow<Boolean> = _skipSponsors.asStateFlow()
+
+    fun setSkipSponsors(enabled: Boolean) {
+        _skipSponsors.value = enabled
+        prefs.edit().putBoolean("skip_sponsors", enabled).apply()
     }
 
     private val _noSkip = MutableStateFlow(prefs.getStringSet(KEY_NO_SKIP, emptySet()).orEmpty().toSet())

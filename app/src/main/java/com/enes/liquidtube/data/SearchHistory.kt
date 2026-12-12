@@ -67,6 +67,7 @@ class SearchHistory @Inject constructor(@ApplicationContext context: Context) {
 
     /** Put [entry] at the top (replacing an older copy of the same thing). */
     fun add(entry: SearchEntry) {
+        if (entry is SearchEntry.Collection && entry.item.type == com.enes.innertube.models.CollectionType.PODCAST) return
         _entries.value = (listOf(entry) + _entries.value.filterNot { it.key == entry.key }).take(MAX)
         save()
     }

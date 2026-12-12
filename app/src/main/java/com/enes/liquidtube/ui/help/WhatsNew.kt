@@ -5,11 +5,9 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,14 +25,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.Computer
-import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.HelpOutline
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.AccountBox
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -57,19 +57,26 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.enes.liquidtube.R
+import com.enes.liquidtube.ui.components.bounceClick
 import com.enes.liquidtube.ui.theme.AppTheme
 import com.enes.liquidtube.ui.theme.tr
 import kotlinx.coroutines.delay
 
-/** The one-time tour of what changed. Bump [VERSION] to show a new one. */
+/**
+ * What changed, shown once after an update (and any time from Help). For each release with
+ * something to see: change [VERSION], the items and their pictures.
+ */
 object WhatsNew {
-    private const val VERSION = "sync1"
+    private const val VERSION = "0.6.0"
     var show by mutableStateOf(false)
 
     private fun prefs(context: Context) = context.getSharedPreferences("whats_new", Context.MODE_PRIVATE)
 
     fun check(context: Context) {
-        if (prefs(context).getString("seen", null) != VERSION) show = true
+        if (prefs(context).getString("seen", null) == VERSION) return
+        // A fresh install has the welcome tour; "new" means nothing to someone who has just arrived.
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        if (info.firstInstallTime == info.lastUpdateTime) done(context) else show = true
     }
 
     fun done(context: Context) {
@@ -83,7 +90,7 @@ object WhatsNew {
 private fun Arrive(order: Int, content: @Composable () -> Unit) {
     val shown = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        delay(90L * order)
+        delay(80L * order)
         shown.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 140f))
     }
     Box(Modifier.graphicsLayer { alpha = shown.value.coerceIn(0f, 1f); translationY = (1 - shown.value) * 60f }) { content() }
@@ -93,7 +100,7 @@ private fun Arrive(order: Int, content: @Composable () -> Unit) {
 private fun Picture(@DrawableRes image: Int) {
     Image(
         painterResource(image), null, contentScale = ContentScale.FillWidth,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).border(1.dp, AppTheme.colors.separator, RoundedCornerShape(18.dp)),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp).clip(RoundedCornerShape(18.dp)).border(1.dp, AppTheme.colors.separator, RoundedCornerShape(18.dp)),
     )
 }
 
@@ -113,74 +120,90 @@ private fun Feature(icon: ImageVector, title: String, text: String) {
 }
 
 @Composable
-private fun Heading(text: String) {
-    Spacer(Modifier.height(30.dp))
-    Text(text, style = AppTheme.type.title2, color = AppTheme.colors.label, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
+private fun Section(order: Int, icon: ImageVector, title: String, text: String, @DrawableRes picture: Int? = null) {
+    Arrive(order) {
+        Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+            Feature(icon, title, text)
+            picture?.let { Picture(it) }
+        }
+    }
 }
 
 @Composable
 fun WhatsNewScreen() {
-    val c = AppTheme.colors
     val context = LocalContext.current
+    val c = AppTheme.colors
     BackHandler { WhatsNew.done(context) }
-    Box(
-        Modifier.fillMaxSize().background(c.background)
-            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } },
-    )
-    Box(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(0f to c.accent.copy(alpha = 0.28f), 0.4f to Color.Transparent)),
-        contentAlignment = Alignment.TopCenter,
-    ) {
+    // Swallows touches, so nothing underneath reacts.
+    Column(Modifier.fillMaxSize().background(c.background).pointerInput(Unit) {}.statusBarsPadding().navigationBarsPadding()) {
         Column(
-            Modifier.widthIn(max = 560.dp).fillMaxSize().verticalScroll(rememberScrollState())
-                .statusBarsPadding().padding(horizontal = 22.dp),
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(36.dp))
-            Arrive(0) {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(tr("What's New", "Yenilikler"), style = AppTheme.type.largeTitle, color = c.label)
-                    Spacer(Modifier.height(6.dp))
-                    Text(tr("LiquidTube now lives on your computer too.", "LiquidTube artık bilgisayarınızda da."), style = AppTheme.type.body, color = c.secondaryLabel, textAlign = TextAlign.Center)
-                }
+            Column(Modifier.widthIn(max = 520.dp)) {
+                Spacer(Modifier.height(28.dp))
+                Text(tr("What’s New", "Yenilikler"), style = AppTheme.type.largeTitle, color = c.label, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                Section(
+                    0, Icons.Rounded.Podcasts, tr("Podcasts", "Podcast"),
+                    tr("A tab of their own, with shows picked for you and topic chips. Follow shows, carry on where you stopped, and skip back 15 or forward 30 seconds.", "Kendi sekmesinde, size göre öneriler ve konu etiketleriyle. Programları takip edin, kaldığınız yerden devam edin, 15 saniye geri veya 30 saniye ileri atlayın."),
+                )
+                DriftingPictures(listOf(R.drawable.news_pod_1, R.drawable.news_pod_2, R.drawable.news_pod_3))
+                Spacer(Modifier.height(14.dp))
+                Picture(R.drawable.news_player)
+                Section(
+                    1, Icons.Rounded.Search, tr("Find shows fast", "Programları hızlı bulun"),
+                    tr("Search has Podcasts and Episodes filters, and the biggest shows come first. Try a topic, like true crime.", "Aramada Podcast ve Bölüm filtreleri var; en büyük programlar önce gelir. Suç hikâyeleri gibi bir konu deneyin."),
+                )
+                Section(
+                    1, Icons.Rounded.FastForward, tr("Sponsors skipped", "Reklamlar atlanır"),
+                    tr("Paid reads in podcasts are jumped over when listeners have marked them. Switch it off in Settings → Playback.", "Dinleyiciler işaretlediyse podcast reklamları atlanır. Ayarlar → Oynatma’dan kapatabilirsiniz."),
+                )
+                Section(
+                    1, Icons.Rounded.History, tr("Continue Listening", "Dinlemeye Devam Et"),
+                    tr("Music and podcasts keep their own place, on this phone and your other devices. Swipe the row on Home; the newest comes first.", "Müzik ve podcast’ler kendi yerlerini hatırlar; bu telefonda ve diğer cihazlarınızda. Ana Sayfa’daki satırı kaydırın; en yeni başta."),
+                    R.drawable.news_continue,
+                )
+                Section(
+                    2, Icons.Rounded.NotificationsActive, tr("New episode alerts", "Yeni bölüm bildirimleri"),
+                    tr("A notification when a podcast you follow has a new episode. Turn it off in Settings → General.", "Takip ettiğiniz bir podcast yeni bölüm yayınladığında bildirim gelir. Ayarlar → Genel’den kapatabilirsiniz."),
+                )
+                Section(
+                    3, Icons.Rounded.Group, tr("Together", "Birlikte"),
+                    tr("Playlists your friends can add to, friend mixes, and Listen Along from a party link. Friends see nothing until you turn sharing on.", "Arkadaşlarınızın ekleme yapabildiği listeler, arkadaş karışımları ve parti bağlantısından Birlikte Dinle. Paylaşımı açmadan arkadaşlar hiçbir şey görmez."),
+                    R.drawable.news_friends,
+                )
+                Section(
+                    4, Icons.Rounded.PhoneAndroid, tr("On This Phone", "Bu Telefonda"),
+                    tr("Play your own music files, from Library. Nothing about them leaves the phone.", "Kendi müzik dosyalarınızı Kitaplık’tan çalın. Hiçbir bilgisi telefondan çıkmaz."),
+                    R.drawable.news_files,
+                )
+                Section(
+                    5, Icons.Rounded.Contrast, tr("Light or dark", "Açık veya koyu"),
+                    tr("Choose System, Light or Dark in Settings → Appearance. It follows your YılanSoft account.", "Ayarlar → Görünüm’den Sistem, Açık veya Koyu seçin. YılanSoft hesabınızı izler."),
+                )
+                Section(
+                    5, Icons.Rounded.Widgets, tr("A better widget", "Daha iyi araç takımı"),
+                    tr("Cover and title on top, controls below, now with shuffle and repeat.", "Üstte kapak ve ad, altta denetimler; artık karıştır ve tekrarla da var."),
+                )
+                Section(
+                    6, Icons.Rounded.AccountBox, tr("Your account", "Hesabınız"),
+                    tr("One YılanSoft account for the web player and your devices: theme, colour and background follow you, and passwords are changed by an emailed link from Manage Account.", "Web oynatıcı ve cihazlarınız için tek YılanSoft hesabı: tema, renk ve arka plan sizinle gelir; parola Hesabı Yönet’ten e-postayla gelen bağlantıyla değiştirilir."),
+                )
+                DriftingPictures(listOf(R.drawable.news_acct_1, R.drawable.news_acct_2, R.drawable.news_acct_3))
+                Spacer(Modifier.height(14.dp))
+                Section(
+                    7, Icons.Rounded.Build, tr("Fixed", "Düzeltildi"),
+                    tr("Cut-off menu words, squeezed lyric titles, album titles under buttons, and autoplay stopping early.", "Kesilen menü yazıları, sıkışan söz başlıkları, tuşların altında kalan albüm adları ve erken duran otomatik oynatma."),
+                )
+                Spacer(Modifier.height(24.dp))
             }
-            Arrive(1) {
-                Column {
-                    Heading(tr("The web player", "Web oynatıcı"))
-                    Picture(R.drawable.whatsnew_web)
-                    Spacer(Modifier.height(10.dp))
-                    Feature(Icons.Rounded.Computer, "yilansoft.com/liquidtube/webplayer", tr("The same glass look, made for a mouse and a big screen.", "Aynı cam görünüm; fare ve büyük ekran için."))
-                }
-            }
-            Arrive(2) {
-                Column {
-                    Picture(R.drawable.whatsnew_player)
-                    Spacer(Modifier.height(10.dp))
-                    Feature(Icons.Rounded.LibraryMusic, tr("Lyrics, queue and radio", "Sözler, sıra ve radyo"), tr("Synced lyrics, drag to reorder, and a full-screen player.", "Eşzamanlı sözler, sürükleyerek sıralama ve tam ekran oynatıcı."))
-                }
-            }
-            Heading(tr("One account", "Tek hesap"))
-            Picture(R.drawable.whatsnew_signin)
-            Spacer(Modifier.height(10.dp))
-            Feature(Icons.Rounded.Person, tr("YılanSoft Account", "YılanSoft Hesabı"), tr("Settings → YılanSoft Account. A username and password, used by all YılanSoft apps.", "Ayarlar → YılanSoft Hesabı. Tüm YılanSoft uygulamalarında geçerli kullanıcı adı ve şifre."))
-            Feature(Icons.Rounded.QrCodeScanner, tr("Sign in with a QR code", "Karekodla giriş"), tr("Point your phone at the code on the website. No typing.", "Telefonu sitedeki koda tutun. Yazmaya gerek yok."))
-            Heading(tr("Together", "Birlikte"))
-            Feature(Icons.Rounded.Sync, tr("Everything in sync", "Her şey eşitlenir"), tr("Favorites, history, stats, searches and settings.", "Favoriler, geçmiş, istatistikler, aramalar ve ayarlar."))
-            Feature(Icons.Rounded.Devices, tr("Live control", "Canlı kontrol"), tr("Play, pause, seek and move the music between phone and computer.", "Telefon ve bilgisayar arasında oynatın, duraklatın, ilerletin, aktarın."))
-            Feature(Icons.Rounded.LibraryMusic, tr("Your YouTube Music on the web", "YouTube Music'iniz web'de"), tr("If you allow it, your phone copies your playlists and likes across. Your YouTube sign-in stays here.", "İzin verirseniz telefon listelerinizi ve beğenilerinizi kopyalar. YouTube girişiniz burada kalır."))
-            Feature(Icons.Rounded.CloudUpload, tr("Backup on the server", "Sunucuda yedek"), tr("Replaces the Google Drive backup. Turn it on under Settings → Backup.", "Google Drive yedeğinin yerini alır. Ayarlar → Yedekleme'den açın."))
-            Feature(Icons.Rounded.HelpOutline, tr("Help & Feedback", "Yardım ve Geri Bildirim"), tr("A gesture guide, answers about the web player, and crash reports you control.", "Hareket rehberi, web oynatıcı soruları ve sizin denetiminizdeki çökme raporları."))
-            Spacer(Modifier.height(130.dp))
         }
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, c.background, c.background)))
-                .navigationBarsPadding().padding(horizontal = 22.dp, vertical = 18.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp).bounceClick { WhatsNew.done(context) }
+                .clip(RoundedCornerShape(16.dp)).background(c.accent).padding(vertical = 15.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier.widthIn(max = 520.dp).fillMaxWidth().height(52.dp).clip(RoundedCornerShape(16.dp)).background(c.accent).clickable { WhatsNew.done(context) },
-                contentAlignment = Alignment.Center,
-            ) { Text(tr("Continue", "Devam"), style = AppTheme.type.headline, color = Color.White) }
+            Text(tr("Continue", "Devam"), style = AppTheme.type.headline, color = Color.White)
         }
     }
 }

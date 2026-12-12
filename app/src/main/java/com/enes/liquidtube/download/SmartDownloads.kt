@@ -170,7 +170,7 @@ class SmartDownloads @Inject constructor(
             val plays = counts[s.id] ?: 2
             add(s, kotlin.math.ln(1.0 + plays) * 3.0 + (40 - i).coerceAtLeast(0) * 0.05)
         }
-        library.recents.value.take(40).forEachIndexed { i, s -> add(s, 2.5 - i * 0.05) }
+        library.recents.value.filterNot { it.episode }.take(40).forEachIndexed { i, s -> add(s, 2.5 - i * 0.05) }
         var liked = 0
         if (auth.isLoggedIn.value) {
             // Liked Songs, a couple of pages deep (the first page is only ~100).

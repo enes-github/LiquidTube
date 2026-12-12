@@ -49,7 +49,10 @@ class SearchViewModel @Inject constructor(
     fun recordOpened(entry: com.enes.liquidtube.data.SearchEntry) = searchHistory.addOpened(entry, _state.value.query)
 
     /** A genre tile or history entry that isn't a typed search: remember it. */
-    fun record(entry: com.enes.liquidtube.data.SearchEntry) = searchHistory.add(entry)
+    fun record(entry: com.enes.liquidtube.data.SearchEntry) {
+        com.enes.liquidtube.data.Usage.feature("search")
+        searchHistory.add(entry)
+    }
 
     private val _state = MutableStateFlow(SearchUiState())
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
@@ -90,7 +93,7 @@ class SearchViewModel @Inject constructor(
         if (s.loadingMore || s.filter == SearchFilter.All) return
         _state.update { it.copy(loadingMore = true) }
         viewModelScope.launch {
-            repository.searchMore(token)
+            repository.searchMore(token, s.filter)
                 .onSuccess { page ->
                     _state.update {
                         it.copy(

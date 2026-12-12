@@ -1,5 +1,8 @@
 package com.enes.liquidtube.ui.player
 
+import androidx.compose.material.icons.rounded.Forward30
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -124,7 +127,7 @@ private fun Target(
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = AppTheme.type.body, color = c.label, maxLines = 1)
-            if (subtitle != null) Text(subtitle, style = AppTheme.type.footnote, color = if (selected) c.accent else c.secondaryLabel, maxLines = 1)
+            if (subtitle != null) Text(subtitle, style = AppTheme.type.footnote, color = if (selected) c.accent else c.secondaryLabel, maxLines = 2)
         }
         when {
             busy -> CircularProgressIndicator(color = c.secondaryLabel, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
@@ -182,19 +185,24 @@ private fun WebDevice(sync: ServerSync, device: RemoteDevice, controlled: Boolea
                 if (state != null) {
                     RemoteSeek(state, sync.positionOf(device)) { sync.command(device.id, "seek") { put("positionMs", JsonPrimitive(it)) } }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        Control(Icons.Rounded.SkipPrevious, tr("Previous", "Önceki"), 30) { sync.command(device.id, "previous") }
+                        val episode = state.song.episode
+                        fun jump(ms: Long) = sync.command(device.id, "seek") { put("positionMs", JsonPrimitive((sync.positionOf(device) + ms).coerceAtLeast(0))) }
+                        if (episode) Control(Icons.Rounded.Replay, tr("Back 15 seconds", "15 saniye geri") + " 15", 30) { jump(-15_000) }
+                        else Control(Icons.Rounded.SkipPrevious, tr("Previous", "Önceki"), 30) { sync.command(device.id, "previous") }
                         Control(
                             if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             if (state.playing) tr("Pause", "Duraklat") else tr("Play", "Çal"), 40,
                         ) { sync.command(device.id, if (state.playing) "pause" else "play") }
-                        Control(Icons.Rounded.SkipNext, tr("Next", "Sonraki"), 30) { sync.command(device.id, "next") }
+                        if (episode) Control(Icons.Rounded.Forward30, tr("Forward 30 seconds", "30 saniye ileri"), 30) { jump(30_000) }
+                        else Control(Icons.Rounded.SkipNext, tr("Next", "Sonraki"), 30) { sync.command(device.id, "next") }
                     }
+                    RemoteVolume(device.id, state.volume) { sync.command(device.id, "volume") { put("volume", JsonPrimitive(it)) } }
                 }
                 if (state != null) {
-                    Pill(tr("Play “${state.song.title}” here", "“${state.song.title}” burada çalsın"), Modifier.fillMaxWidth()) { sync.continueFrom(device); onDismiss() }
+                    Pill(tr("Play “%s” here", "“%1\$s” burada çalsın").format(state.song.title), Modifier.fillMaxWidth()) { sync.continueFrom(device); onDismiss() }
                 }
                 if (currentTitle != null && currentId != state?.song?.id) {
-                    Pill(tr("Play “$currentTitle” on ${device.name}", "“$currentTitle” ${device.name} üzerinde çalsın"), Modifier.fillMaxWidth()) { sync.playOn(device); onDismiss() }
+                    Pill(tr("Play “%s” on %s", "“%1\$s” %2\$s üzerinde çalsın").format(currentTitle, device.name), Modifier.fillMaxWidth()) { sync.playOn(device); onDismiss() }
                 }
             }
         }
@@ -218,7 +226,8 @@ internal fun PlayOnSheet(currentId: String?, onDismiss: () -> Unit, openPhoneOut
     LaunchedEffect(Unit) { if (!sync.connected.value) sync.reconnect() }
     val controlled by sync.remote.collectAsStateWithLifecycle()
     val c = AppTheme.colors
-    val currentTitle = com.enes.liquidtube.playback.LocalPlayerConnection.current?.current?.collectAsStateWithLifecycle()?.value?.title
+    val currentTitle = com.enes.liquidtube.playback.LocalPlayerConnection.current?.current?.collectAsStateWithLifecycle()?.value
+        ?.takeUnless { com.enes.liquidtube.data.LocalMusic.isLocal(it.id) }?.title
     var shown by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
@@ -330,5 +339,23 @@ internal fun PlayOnSheet(currentId: String?, onDismiss: () -> Unit, openPhoneOut
                         }
                     }
         }
+    }
+}
+
+/** The other player's volume: sent when the finger lifts, so a drag isn't a flood of commands. */
+@Composable
+private fun RemoteVolume(device: String, reported: Int, send: (Int) -> Unit) {
+    // Holds the chosen value until the other device reports a new one.
+    var dragged by remember(device, reported) { mutableStateOf<Float?>(null) }
+    val c = AppTheme.colors
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.AutoMirrored.Rounded.VolumeUp, tr("Volume", "Ses Düzeyi"), tint = c.secondaryLabel, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        androidx.compose.material3.Slider(
+            value = dragged ?: reported.toFloat(), onValueChange = { dragged = it }, valueRange = 0f..100f,
+            onValueChangeFinished = { dragged?.let { send(it.toInt()) } },
+            colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = c.label, activeTrackColor = c.label, inactiveTrackColor = c.fill),
+            modifier = Modifier.weight(1f),
+        )
     }
 }

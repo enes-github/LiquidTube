@@ -6,6 +6,7 @@ import android.os.Build
 import android.util.Log
 import com.enes.innertube.InnerTube
 import com.enes.innertube.models.CollectionItem
+import com.enes.innertube.models.CollectionType
 import com.enes.innertube.models.SectionRef
 import com.enes.innertube.models.SongItem
 import com.enes.liquidtube.data.AuthStore
@@ -70,7 +71,7 @@ data class RemoteDevice(
     @kotlinx.serialization.Transient val received: Long = 0,
 )
 
-data class ContinueFrom(val name: String, val songs: List<SongItem>, val index: Int, val positionMs: Long)
+data class ContinueFrom(val name: String, val songs: List<SongItem>, val index: Int, val positionMs: Long, val at: Long = 0, val podcast: Boolean = false, val device: String = "")
 
 data class SyncStatus(
     val signedIn: Boolean = false,
@@ -82,6 +83,7 @@ data class SyncStatus(
     val askShare: Boolean = false,
     /** Optional, and not verified yet: the server can't send mail for now. */
     val email: String? = null,
+    val emailVerified: Boolean = true,
 )
 
 /**
@@ -97,11 +99,12 @@ class ServerSync @Inject constructor(
     private val searches: SearchHistory,
     private val auth: AuthStore,
     private val player: dagger.Lazy<PlayerConnection>,
+    private val podcasts: com.enes.liquidtube.data.PodcastStore,
 ) {
     private val prefs = context.getSharedPreferences("server_sync", Context.MODE_PRIVATE)
     private val file = File(context.filesDir, "server_sync.json")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val reconciler = SyncReconciler(library, settings, searches)
+    private val reconciler = SyncReconciler(library, settings, searches, podcasts)
     private val mutex = Mutex()
     private var job: Job? = null
 
@@ -116,6 +119,7 @@ class ServerSync @Inject constructor(
             shareYouTube = prefs.getBoolean("shareYouTube", false),
             askShare = token != null && !prefs.contains("shareYouTube"),
             email = prefs.getString("email", null),
+            emailVerified = prefs.getBoolean("emailVerified", true),
         ),
     )
     val status: StateFlow<SyncStatus> = _status.asStateFlow()
@@ -209,12 +213,16 @@ class ServerSync @Inject constructor(
     private fun rememberEmail(reply: JsonObject) {
         val account = reply["account"] as? JsonObject ?: return
         val email = account["email"]?.jsonPrimitive?.contentOrNull
-        prefs.edit().apply { if (email == null) remove("email") else putString("email", email) }.apply()
-        _status.value = _status.value.copy(email = email)
+        val verified = account["emailVerified"]?.jsonPrimitive?.contentOrNull != "false"
+        prefs.edit().apply { if (email == null) remove("email") else putString("email", email) }
+            .putBoolean("emailVerified", verified).apply()
+        _status.value = _status.value.copy(email = email, emailVerified = verified)
     }
 
-    suspend fun setEmail(email: String) =
-        rememberEmail(ServerApi.call("/auth/email", token, buildJsonObject { put("email", email) }.toString()))
+    /** The email is changed and confirmed on the website, so ask again on the way back. */
+    suspend fun refreshAccount() {
+        if (token != null) runCatching { rememberEmail(ServerApi.call("/me", token)) }
+    }
 
     fun accountName(reply: JsonObject): String = reply["account"]!!.jsonObject["username"]!!.jsonPrimitive.content
 
@@ -244,11 +252,6 @@ class ServerSync @Inject constructor(
         rememberEmail(reply)
         start()
         scope.launch { sync(); snapshot(force = true) }
-    }
-
-    /** A forgotten password: this phone's session may set a new one. Other devices are signed out. */
-    suspend fun setPassword(password: String) {
-        ServerApi.call("/auth/password", token, buildJsonObject { put("password", password) }.toString())
     }
 
     fun signOut() {
@@ -345,7 +348,7 @@ class ServerSync @Inject constructor(
             // Changes go up a moment after they happen.
             launch {
                 mergeFlows(
-                    library.favorites, library.recents, searches.entries, settings.accent, settings.background, settings.appLanguage,
+                    library.favorites, library.recents, podcasts.followed, searches.entries, settings.accent, settings.background, settings.themeMode, settings.appLanguage,
                     settings.translateLyrics, settings.translateTo, settings.autoplay,
                 ).debounce(2_000).collect { sync() }
             }
@@ -404,6 +407,7 @@ class ServerSync @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            com.enes.liquidtube.data.Usage.add("sync_error")
             Log.w("LiquidTube", "Sync failed: ${e.message}")
             if ((e as? ServerApi.HttpError)?.code == 401) signOut()
             else _status.value = _status.value.copy(failed = true)
@@ -477,6 +481,7 @@ class ServerSync @Inject constructor(
                 follow(player.get().isPlaying.value)
             }
             "sync" -> scope.launch { sync() }
+            "together" -> _together.value++
             "command" -> run(event["command"]!!.jsonObject)
         }
     }
@@ -547,6 +552,63 @@ class ServerSync @Inject constructor(
 
     // ------------------------------------------------------------ devices, links, parties
 
+    private val _together = MutableStateFlow(0)
+    /** Counts up when a shared playlist or the friend list changed. */
+    val together: StateFlow<Int> = _together.asStateFlow()
+
+    /** A call to the account server; every change we make ourselves also counts. */
+    internal suspend fun api(path: String, body: JsonObject? = null): JsonObject =
+        ServerApi.call(path, token, body?.toString()).also { if (body != null) _together.value++ }
+
+    // ------------------------------------------------------------ listening along
+
+    private val _along = MutableStateFlow<String?>(null)
+    /** The party whose music this phone is following. */
+    val along: StateFlow<String?> = _along.asStateFlow()
+    private var alongJob: kotlinx.coroutines.Job? = null
+
+    fun stopAlong() {
+        alongJob?.cancel()
+        _along.value = null
+    }
+
+    /** Plays what the host plays, at the same place, until stopped or another song is picked here. */
+    fun listenAlong(code: String) {
+        stopAlong()
+        _along.value = code
+        com.enes.liquidtube.data.Usage.feature("listen_along")
+        alongJob = scope.launch(Dispatchers.Main) {
+            var followed: String? = null
+            // A song that was just asked for takes a moment to load.
+            var settling = 0
+            while (true) {
+                val reply = runCatching { ServerApi.call("/party/$code", token) }
+                if ((reply.exceptionOrNull() as? ServerApi.HttpError)?.code == 404) break
+                val now = reply.getOrNull()?.get("now") as? JsonObject
+                val song = (now?.get("song") as? JsonObject)?.song()
+                if (now != null && song != null) {
+                    val p = player.get()
+                    val position = now["positionMs"]?.jsonPrimitive?.longOrNull ?: 0L
+                    val playing = now["playing"]?.jsonPrimitive?.content == "true"
+                    if (followed != song.id) {
+                        followed = song.id
+                        settling = 3
+                        takeOver(listOf(song), 0, position)
+                    } else if (p.current.value?.id == song.id) {
+                        settling = 0
+                        // Small differences are left alone: correcting them would stutter.
+                        if (kotlin.math.abs(p.positionMs.value - position) > 2_500) p.seekTo(position)
+                        if (playing != p.isPlaying.value) p.togglePlayPause()
+                    } else if (settling-- <= 0) {
+                        break // another song was chosen on this phone
+                    }
+                }
+                delay(3_000)
+            }
+            _along.value = null
+        }
+    }
+
     suspend fun sessions(): List<AccountSession> = runCatching {
         ServerApi.call("/sessions", token)["sessions"]!!.jsonArray.map { syncJson.decodeFromJsonElement<AccountSession>(it) }
             .sortedWith(compareByDescending<AccountSession> { it.current }.thenByDescending { it.seen })
@@ -557,7 +619,29 @@ class ServerSync @Inject constructor(
     private val web = "https://yilansoft.com/liquidtube/webplayer"
 
     /** A link friends open to add songs to what this phone plays. */
+    // ------------------------------------------------------------ opened links
+
+    suspend fun partyHost(code: String): String =
+        ServerApi.call("/party/$code", token)["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+
+    /** Signed in, the host sees your username; signed out, "Guest". */
+    suspend fun partyAdd(code: String, song: SongItem) {
+        com.enes.liquidtube.data.Usage.feature("party_add")
+        ServerApi.call("/party/$code", token, buildJsonObject { put("song", song.json()) }.toString())
+    }
+
+    /** A shared playlist: its title, who shared it and the songs. */
+    suspend fun shared(id: String): Triple<String, String, List<SongItem>> {
+        val reply = ServerApi.call("/share/$id")
+        return Triple(
+            reply["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            reply["by"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            (reply["songs"] as? JsonArray).orEmpty().mapNotNull { it.song() },
+        )
+    }
+
     suspend fun startParty(): String? = runCatching {
+        com.enes.liquidtube.data.Usage.feature("party_start")
         val body = buildJsonObject { put("device", state.device); put("name", deviceName) }.toString()
         web + "/party/" + ServerApi.call("/party", token, body)["code"]!!.jsonPrimitive.content
     }.getOrNull()
@@ -572,6 +656,7 @@ class ServerSync @Inject constructor(
     }.getOrNull()
 
     fun command(to: String, action: String, extra: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {}) {
+        if (action == "play" || action == "load") com.enes.liquidtube.data.Usage.feature("remote")
         val key = token ?: return
         // Show the effect at once; the device's own report follows.
         val target = if (action == "seek") buildJsonObject(extra)["positionMs"]?.jsonPrimitive?.content?.toLongOrNull() else null
@@ -595,9 +680,9 @@ class ServerSync @Inject constructor(
 
     private fun handover(): Triple<List<SongItem>, Int, Long>? {
         val p = player.get()
-        val current = p.current.value ?: return null
-        val before = p.history.value.takeLast(20).map { it.song }
-        val songs = before + current + p.upNext.value.take(120).map { it.song }
+        val current = p.current.value?.takeUnless { com.enes.liquidtube.data.LocalMusic.isLocal(it.id) } ?: return null
+        val before = p.history.value.takeLast(20).map { it.song }.filterNot { com.enes.liquidtube.data.LocalMusic.isLocal(it.id) }
+        val songs = before + current + p.upNext.value.take(120).map { it.song }.filterNot { com.enes.liquidtube.data.LocalMusic.isLocal(it.id) }
         return Triple(songs, before.size, p.positionMs.value)
     }
 
@@ -607,7 +692,7 @@ class ServerSync @Inject constructor(
     private fun report() {
         val key = token ?: return
         val p = player.get()
-        val song = p.current.value
+        val song = p.current.value?.takeUnless { com.enes.liquidtube.data.LocalMusic.isLocal(it.id) }
         val playing = p.isPlaying.value
         val signature = "${song?.id}|$playing|${p.durationMs.value / 1000}"
         if (signature == lastReport && System.currentTimeMillis() - lastReportAt < 10_000) return
@@ -642,28 +727,51 @@ class ServerSync @Inject constructor(
         if (signature == lastSession && !(playing && now - lastSessionAt > 20_000)) return
         lastSession = signature
         lastSessionAt = now
-        val (songs, index, positionMs) = handover() ?: return
-        state.put("session", "current", buildJsonObject {
+        val (all, at, positionMs) = handover() ?: return
+        // Every device keeps its own place ("music:<device>", "podcast:<device>"), so all can be
+        // offered. "current" is the latest music of any device, which older app versions read.
+        val songs = all.filter { it.episode == song.episode }
+        val index = songs.indexOfFirst { it.id == song.id }
+        if (index < 0 || all.getOrNull(at)?.id != song.id) return
+        val place = buildJsonObject {
             put("songs", buildJsonArray { songs.forEach { add(it.json()) } })
             put("index", index)
             put("positionMs", positionMs)
             put("device", state.device)
             put("name", deviceName)
-        }, now)
+        }
+        state.put("session", (if (song.episode) "podcast:" else "music:") + state.device, place, now)
+        if (!song.episode) state.put("session", "current", place, now)
         scope.launch { sync() }
     }
 
-    /** What another device was playing last, if it isn't what's loaded here. */
-    fun elsewhere(currentId: String?): ContinueFrom? {
-        val value = state.get("session", "current")?.value as? JsonObject ?: return null
-        if (value["device"]?.jsonPrimitive?.content == state.device) return null
+    private fun place(record: SyncRecord): ContinueFrom? {
+        val value = record.value as? JsonObject ?: return null
+        val device = value["device"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        if (device == state.device) return null
         val songs = (value["songs"] as? JsonArray).orEmpty().mapNotNull { it.song() }
         val index = value["index"]?.jsonPrimitive?.content?.toIntOrNull() ?: return null
-        if (index !in songs.indices || songs[index].id == currentId) return null
+        if (index !in songs.indices) return null
         return ContinueFrom(
             value["name"]?.jsonPrimitive?.contentOrNull.orEmpty(), songs, index,
             value["positionMs"]?.jsonPrimitive?.longOrNull ?: 0L,
+            record.updatedAt, record.key.startsWith("podcast"), device,
         )
+    }
+
+    /** What another device was playing last, if it isn't what's loaded here. */
+    fun elsewhere(currentId: String?): ContinueFrom? =
+        state.get("session", "current")?.let(::place)?.takeIf { it.songs[it.index].id != currentId }
+
+    /** Every other device's place in music and in podcasts, from the last month. */
+    fun others(): List<ContinueFrom> {
+        val since = System.currentTimeMillis() - 30L * 86_400_000
+        val records = state.live("session").filter { it.updatedAt > since }
+        val own = records.filter { it.key.startsWith("music:") }.mapNotNullTo(HashSet()) { place(it)?.device }
+        return records.mapNotNull { record ->
+            // "current" counts only for a device that doesn't keep its own (an older app).
+            place(record)?.takeIf { record.key != "current" || it.device !in own }
+        }
     }
 
     fun resume(from: ContinueFrom) = takeOver(from.songs, from.index, from.positionMs)
@@ -704,7 +812,7 @@ class ServerSync @Inject constructor(
     }
 
     /** One playlist with all its songs, stored in chunks of 500. */
-    private suspend fun uploadList(id: String, fallbackTitle: String, thumbnail: String?) {
+    private suspend fun uploadList(id: String, fallbackTitle: String, thumbnail: String?, auto: Boolean = false) {
         val (title, editable, songs) = withContext(Dispatchers.IO) {
             val page = InnerTube.browse("VL$id")
             val songs = page.songs.toMutableList()
@@ -723,7 +831,8 @@ class ServerSync @Inject constructor(
             put("list:$id#$part", buildJsonObject {
                 put("title", title)
                 put("thumbnailUrl", thumbnail?.let { JsonPrimitive(it) } ?: JsonNull)
-                put("editable", editable)
+                put("editable", editable && !auto)
+                if (auto) put("auto", true)
                 put("parts", chunks.size)
                 put("songs", items(chunk))
             })
@@ -762,7 +871,15 @@ class ServerSync @Inject constructor(
                     })
                 })
             }
-            shelves("home") { InnerTube.homeFeed(null).shelves.map { it.title to it.items } }
+            // Mixes on Home that only this phone's sign-in can open: the web gets their songs too.
+            val homeMixes = mutableListOf<Triple<String, String, String?>>()
+            shelves("home") {
+                InnerTube.homeFeed(null).shelves.map { shelf ->
+                    shelf.items.filterIsInstance<CollectionItem>().filter { it.type == CollectionType.PLAYLIST }
+                        .forEach { homeMixes += Triple(it.browseId.removePrefix("VL"), it.title, it.thumbnailUrl) }
+                    shelf.title to shelf.items
+                }
+            }
             shelves("history") { listOf("YouTube Music History" to InnerTube.history()) }
             shelves("library") {
                 listOf(
@@ -773,6 +890,10 @@ class ServerSync @Inject constructor(
             sync()
 
             runCatching { uploadList("LM", "Liked Songs", null) }.onFailure { Log.w("LiquidTube", "Upload of likes failed", it) }
+            val mixes = homeMixes.distinctBy { it.first }.filter { (id, _, _) -> id != "LM" && id != "SE" && !id.startsWith("PL") }.take(15)
+            for ((id, title, thumbnail) in mixes) {
+                runCatching { uploadList(id, title, thumbnail, auto = true) }.onFailure { Log.w("LiquidTube", "Upload of a mix failed", it) }
+            }
             val playlists = runCatching { allItems("FEmusic_liked_playlists") }.getOrNull()
                 ?.filterIsInstance<CollectionItem>()
                 ?.map { Triple(it.browseId.removePrefix("VL"), it.title, it.thumbnailUrl) }
@@ -782,7 +903,7 @@ class ServerSync @Inject constructor(
                 runCatching { uploadList(id, title, thumbnail) }.onFailure { Log.w("LiquidTube", "Upload of a playlist failed", it) }
             }
             // Playlists that are gone from YouTube Music disappear from the web too.
-            val kept = playlists.mapTo(HashSet()) { it.first } + "LM"
+            val kept = playlists.mapTo(HashSet()) { it.first } + "LM" + mixes.map { it.first }
             if (playlists.isNotEmpty()) {
                 state.live("snapshot").map { it.key }
                     .filter { it.startsWith("list:") && it.substringAfter(':').substringBefore('#') !in kept }

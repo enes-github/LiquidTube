@@ -347,6 +347,7 @@ fun CollectionScreen(onBack: () -> Unit, viewModel: CollectionViewModel = hiltVi
             page.title, visible = title.collapsed, backdrop = backdrop, scrolled = title.scrolled,
             // Pages sit on a tinted artwork backdrop; keep its colour under the bar.
             tint = AppTheme.colors.background.copy(alpha = 0.3f),
+            buttons = androidx.compose.foundation.layout.PaddingValues(start = 68.dp, end = 128.dp),
         )
         Toolbar(page, title, artist, backdrop, onBack, onReload = viewModel::load)
     }
@@ -872,7 +873,7 @@ private fun PageActions(page: BrowsePage, backdrop: GlassBackdrop, tint: Color, 
                 add(MenuAction(tr("Delete Playlist", "Çalma Listesini Sil"), Icons.Rounded.Delete, destructive = true) {
                     overlay.prompt(
                         PromptSpec(
-                            title = "Delete “${page.title}”?",
+                            title = com.enes.liquidtube.ui.theme.tr("Delete “%s”?", "“%s” silinsin mi?").format(page.title),
                             message = tr("Type DELETE to confirm. This removes it from your YouTube Music account.", "Onaylamak için DELETE yazın. Bu, listeyi YouTube Music hesabınızdan kaldırır."),
                             placeholder = "DELETE",
                             confirm = tr("Delete", "Sil"),

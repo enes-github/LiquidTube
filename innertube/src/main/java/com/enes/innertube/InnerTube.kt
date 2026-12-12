@@ -8,6 +8,7 @@ import com.enes.innertube.models.FeedShelf
 import com.enes.innertube.models.Lyrics
 import com.enes.innertube.models.PlaylistOption
 import com.enes.innertube.models.SearchResults
+import com.enes.innertube.models.PodcastPage
 import com.enes.innertube.models.SearchFilter
 import com.enes.innertube.models.SearchPage
 import com.enes.innertube.models.HomeChip
@@ -101,7 +102,18 @@ object InnerTube {
     private val PLAYER_CLIENTS = listOf(YouTubeClient.VISIONOS, YouTubeClient.ANDROID_VR)
     private val DURATION = Regex("""\d+(:\d{2}){1,2}""")
     private val YEAR = Regex("""\d{4}""")
-    private val TYPE_PREFIXES = setOf("Song", "Video", "Single", "EP", "Album", "Playlist", "Artist")
+    // What a result is, in the request's language (en, tr, de, es, es-419, fr).
+    private val TYPE_PREFIXES = setOf(
+        "Song", "Video", "Single", "EP", "Album", "Playlist", "Artist",
+        "Şarkı", "Albüm", "Oynatma listesi", "Sanatçı",
+        "Titel", "Künstler",
+        "Canción", "Vídeo", "Álbum", "Sencillo", "Lista de reproducción", "Artista",
+        "Titre", "Vidéo", "Artiste",
+    )
+
+    /** Repairs a song saved while that label was mistaken for the artist, which pushed the artist into `album`. */
+    fun repaired(song: SongItem): SongItem =
+        if (song.artists in TYPE_PREFIXES) song.copy(artists = song.album ?: UNKNOWN_ARTIST, album = null) else song
 
     // ------------------------------------------------------------ visitor id
 
@@ -137,17 +149,17 @@ object InnerTube {
             put("query", query)
             filter.params?.let { put("params", java.net.URLDecoder.decode(it, "UTF-8")) }
         })
-        return searchPage(res)
+        return searchPage(res, episodes = filter == SearchFilter.Episodes)
     }
 
-    suspend fun searchMore(token: String): SearchPage {
+    suspend fun searchMore(token: String, filter: SearchFilter? = null): SearchPage {
         val res = post("$MUSIC_API/search", YouTubeClient.WEB_REMIX, JsonObject(emptyMap()),
             query = mapOf("ctoken" to token, "continuation" to token, "type" to "next"))
-        return searchPage(res)
+        return searchPage(res, episodes = filter == SearchFilter.Episodes)
     }
 
-    private fun searchPage(res: JsonObject): SearchPage {
-        val items = collect(res, "musicResponsiveListItemRenderer").mapNotNull(::parseResponsive)
+    private fun searchPage(res: JsonObject, episodes: Boolean = false): SearchPage {
+        val items = collect(res, "musicResponsiveListItemRenderer").mapNotNull { if (episodes) parseFoundEpisode(it) else parseResponsive(it) }
             .distinctBy { (it as? SongItem)?.id ?: (it as CollectionItem).browseId }
         return SearchPage(items, findFirst(res, "nextContinuationData")?.str("continuation"))
     }
@@ -734,9 +746,11 @@ object InnerTube {
             header("X-YouTube-Client-Version", yt.clientVersion)
             visitor?.let { header("X-Goog-Visitor-Id", it) }
             if (yt.isWeb) {
-                header("Origin", ORIGIN)
-                header("Referer", "$ORIGIN/")
-                header("X-Origin", ORIGIN)
+                // The main site refuses a request that claims to come from the music one.
+                val origin = if (url.startsWith("https://www.youtube.com/")) "https://www.youtube.com" else ORIGIN
+                header("Origin", origin)
+                header("Referer", "$origin/")
+                header("X-Origin", origin)
             }
             if (authCookie != null && sapisid != null) {
                 header(HttpHeaders.Cookie, authCookie)
@@ -851,6 +865,8 @@ object InnerTube {
                     subtitle = sub.joinToString(" · ").ifBlank { null },
                     thumbnailUrl = thumb?.let(::hiResThumbnail),
                     type = pageKind,
+                    channelId = if (pageKind != CollectionType.PODCAST) null
+                    else cols.getOrNull(1)?.let { findFirst(it, "browseEndpoint") }?.str("browseId")?.takeIf { it.startsWith("UC") },
                 )
             }
         }
@@ -894,6 +910,101 @@ object InnerTube {
             thumbnailUrl = thumb?.let(::hiResThumbnail),
             type = type,
         )
+    }
+
+    // ------------------------------------------------------------ podcasts
+
+    /** An episode in the search results: "date • show" under the title. */
+    private fun parseFoundEpisode(r: JsonObject): SongItem? {
+        val cols = (r["flexColumns"] as? JsonArray).orEmpty().mapNotNull {
+            (it as? JsonObject)?.obj("musicResponsiveListItemFlexColumnRenderer")?.obj("text")
+        }
+        val title = cols.getOrNull(0)?.runs()?.joinToString("")?.takeIf { it.isNotBlank() } ?: return null
+        val videoId = r.obj("playlistItemData")?.str("videoId")
+            ?: r.obj("overlay")?.let { findFirst(it, "watchEndpoint") }?.str("videoId") ?: return null
+        val groups = splitBullets(cols.getOrNull(1)?.runs().orEmpty())
+        // The show's page is whatever the second line links to.
+        val show = cols.getOrNull(1)?.let { findFirst(it, "browseEndpoint") }?.str("browseId")?.takeIf { it.startsWith("MPSP") }
+        return SongItem(
+            id = videoId, title = title, artists = groups.lastOrNull().orEmpty(), album = if (groups.size > 1) groups.first() else null,
+            thumbnailUrl = collect(r, "musicThumbnailRenderer").firstOrNull()?.thumbUrl()?.let(::hiResThumbnail),
+            albumId = show, episode = true,
+        )
+    }
+
+    private fun JsonObject.line(key: String): String? = obj(key)?.runs()?.joinToString("")?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** A show's page. Later pages come without the header, so the caller passes [shown] back in. */
+    suspend fun podcast(browseId: String, token: String? = null, shown: PodcastPage? = null): PodcastPage {
+        val res = if (token == null) web("browse", buildJsonObject { put("browseId", browseId) }) else webContinuation(token, query = true)
+        val header = findFirst(res, "musicResponsiveHeaderRenderer")
+        val title = header?.line("title") ?: shown?.title.orEmpty()
+        val art = header?.obj("thumbnail")?.let { collect(it, "musicThumbnailRenderer").firstOrNull()?.thumbUrl() }?.let(::hiResThumbnail)
+            ?: shown?.thumbnailUrl
+        val episodes = collect(res, "musicMultiRowListItemRenderer").mapNotNull { row ->
+            val name = row.line("title") ?: return@mapNotNull null
+            val videoId = row.obj("onTap")?.let { findFirst(it, "watchEndpoint") }?.str("videoId") ?: return@mapNotNull null
+            val length = row.obj("playbackProgress")?.let { findFirst(it, "durationText") }
+                ?.runs()?.joinToString("")?.trim()?.trimStart('•', ' ')
+            SongItem(
+                id = videoId, title = name, artists = title,
+                album = splitBullets(row.obj("subtitle")?.runs().orEmpty()).lastOrNull(),
+                durationText = length?.takeIf { it.isNotBlank() },
+                thumbnailUrl = art ?: collect(row, "musicThumbnailRenderer").firstOrNull()?.thumbUrl(),
+                albumId = browseId, episode = true,
+            )
+        }
+        return PodcastPage(
+            browseId = browseId, title = title,
+            author = header?.line("straplineTextOne") ?: shown?.author,
+            description = header?.obj("description")?.let { findFirst(it, "description") }?.runs()?.joinToString("") ?: shown?.description,
+            thumbnailUrl = art, episodes = episodes,
+            continuation = findFirst(res, "nextContinuationData")?.str("continuation"),
+            channelId = header?.obj("straplineTextOne")?.let { findFirst(it, "browseEndpoint") }?.str("browseId") ?: shown?.channelId,
+        )
+    }
+
+    private fun JsonElement?.words(): String? {
+        val o = this as? JsonObject ?: return null
+        return o.str("content") ?: o.runs().joinToString("").takeIf { it.isNotEmpty() }
+    }
+
+    /** What YouTube itself suggests next to an episode, keeping the long ones (episodes, not clips). */
+    suspend fun relatedEpisodes(videoId: String): List<SongItem> {
+        val res = post("https://www.youtube.com/youtubei/v1/next", YouTubeClient.WEB, buildJsonObject { put("videoId", videoId) }, includeVisitor = false, auth = false)
+        return collect(res, "lockupViewModel").mapNotNull { row ->
+            if (row.str("contentType") != "LOCKUP_CONTENT_TYPE_VIDEO") return@mapNotNull null
+            val id = row.str("contentId") ?: return@mapNotNull null
+            val meta = row.obj("metadata")?.obj("lockupMetadataViewModel") ?: return@mapNotNull null
+            val title = meta["title"].words() ?: return@mapNotNull null
+            val length = row.obj("contentImage")?.let { collect(it, "thumbnailBadgeViewModel") }.orEmpty()
+                .mapNotNull { it.str("text") }.firstOrNull { DURATION.matches(it) } ?: return@mapNotNull null
+            val parts = length.split(":")
+            // Twenty minutes or more.
+            if (parts.size < 3 && (parts[0].toIntOrNull() ?: 0) < 20) return@mapNotNull null
+            val words = ArrayList<String>()
+            fun gather(e: JsonElement) {
+                when (e) {
+                    is JsonObject -> e.forEach { (key, value) ->
+                        if (key == "metadataParts" && value is JsonArray) value.forEach { p -> (p as? JsonObject)?.get("text").words()?.let(words::add) }
+                        else gather(value)
+                    }
+                    is JsonArray -> e.forEach(::gather)
+                    else -> {}
+                }
+            }
+            gather(meta)
+            SongItem(
+                id = id, title = title, artists = words.firstOrNull().orEmpty(), album = if (words.size > 2) words.last() else null,
+                durationText = length, thumbnailUrl = "https://i.ytimg.com/vi/$id/hqdefault.jpg", episode = true,
+            )
+        }.distinctBy { it.id }
+    }
+
+    /** A channel's subscriber count, as YouTube words it ("8.07M"). */
+    suspend fun followers(channelId: String): String? {
+        val res = web("browse", buildJsonObject { put("browseId", channelId) })
+        return findFirstAny(res, "subscriberCountText").words()
     }
 
     private fun parsePanelItem(r: JsonObject): SongItem? {
@@ -946,6 +1057,7 @@ object InnerTube {
         "MUSIC_PAGE_TYPE_ALBUM", "MUSIC_PAGE_TYPE_AUDIOBOOK" -> CollectionType.ALBUM
         "MUSIC_PAGE_TYPE_PLAYLIST" -> CollectionType.PLAYLIST
         "MUSIC_PAGE_TYPE_ARTIST", "MUSIC_PAGE_TYPE_LIBRARY_ARTIST" -> CollectionType.ARTIST
+        "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE" -> CollectionType.PODCAST
         else -> null
     }
 

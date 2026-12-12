@@ -1,5 +1,6 @@
 package com.enes.liquidtube.ui.components
 
+import androidx.compose.material.icons.rounded.Forward30
 import androidx.compose.foundation.border
 import com.enes.liquidtube.ui.theme.tr
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -166,7 +167,11 @@ fun MiniPlayer(
                 ) { connection.togglePlayPause() }
             }
             if (!compact) {
-                MiniButton(Icons.Rounded.FastForward, tr("Next", "Sonraki"), size = 32.dp) { connection.skipNext() }
+                if (connection.current.collectAsStateWithLifecycle().value?.episode == true) {
+                    MiniButton(Icons.Rounded.Forward30, tr("Forward 30 seconds", "30 saniye ileri"), size = 30.dp) { connection.skipBy(30_000) }
+                } else {
+                    MiniButton(Icons.Rounded.FastForward, tr("Next", "Sonraki"), size = 32.dp) { connection.skipNext() }
+                }
             }
         }
     }

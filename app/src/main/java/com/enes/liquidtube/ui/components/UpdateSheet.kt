@@ -85,7 +85,7 @@ fun UpdateSheet() {
             when (val s = status) {
                 is AppUpdater.Status.Downloading -> {
                     Text(
-                        tr("Downloading… ${(s.fraction * 100).toInt()}%", "İndiriliyor… %${(s.fraction * 100).toInt()}"),
+                        tr("Downloading… %s%%", "İndiriliyor… %%%1\$s").format((s.fraction * 100).toInt()),
                         style = AppTheme.type.footnote, color = c.secondaryLabel,
                     )
                     Spacer(Modifier.height(8.dp))

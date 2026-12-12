@@ -132,7 +132,7 @@ fun AddSongsScreen(onBack: () -> Unit, viewModel: AddSongsViewModel = hiltViewMo
         if (!searching) {
             item(key = "suggest-title") {
                 Text(
-                    if (viewModel.title.isNotBlank()) tr("Suggested for “${viewModel.title}”", "“${viewModel.title}” için öneriler") else tr("Suggested", "Önerilenler"),
+                    if (viewModel.title.isNotBlank()) tr("Suggested for “%s”", "“%1\$s” için öneriler").format(viewModel.title) else tr("Suggested", "Önerilenler"),
                     style = AppTheme.type.title3.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
                     color = c.label,
                     modifier = Modifier.padding(start = Gutter, end = Gutter, top = 14.dp, bottom = 2.dp),

@@ -23,6 +23,11 @@ class App : Application(), SingletonImageLoader.Factory {
         com.enes.liquidtube.data.AutoBackup.init(this)
         com.enes.liquidtube.data.AppUpdater.init(this)
         com.enes.liquidtube.data.Shortcuts.refresh(this)
+        com.enes.liquidtube.data.Usage.init(
+            this,
+            isEnabled = { getSharedPreferences("settings", MODE_PRIVATE).getBoolean("countPlays", true) },
+            isSignedIn = { getSharedPreferences("server_sync", MODE_PRIVATE).contains("token") },
+        )
         serverSync.start()
     }
 

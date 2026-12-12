@@ -164,7 +164,9 @@ class DownloadUtil @Inject constructor(
         }
     }
 
-    fun download(songs: List<SongItem>, manual: Boolean = true) {
+    fun download(wanted: List<SongItem>, manual: Boolean = true) {
+        val songs = wanted.filterNot { com.enes.liquidtube.data.LocalMusic.isLocal(it.id) }
+        if (manual) com.enes.liquidtube.data.Usage.feature("download")
         // Downloading something yourself makes it a regular download, even if it was auto.
         if (manual) setAuto(_autoIds.value - songs.map { it.id }.toSet())
         songs.filter { _downloads.value[it.id]?.let { d -> d.isDone || d.isActive } != true }.forEach { song ->

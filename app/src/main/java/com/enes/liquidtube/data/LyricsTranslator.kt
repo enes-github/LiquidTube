@@ -47,6 +47,8 @@ object LyricsTranslator {
     private val lock = kotlinx.coroutines.sync.Mutex()
 
     suspend fun translate(songId: String, lines: List<String>, lang: String): List<String>? =
+        // Counted by use, not by what is translated.
+        com.enes.liquidtube.data.Usage.feature("translate").let { null } ?:
         lock.withLock { translateLocked(songId, lines, lang) }
 
     private suspend fun translateLocked(songId: String, lines: List<String>, lang: String): List<String>? = withContext(Dispatchers.IO) {

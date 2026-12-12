@@ -211,7 +211,7 @@ private fun IntroCard(s: ReplayStats) {
             }
             Spacer(Modifier.height(36.dp))
         }
-        Text(tr("Your ${s.monthTitle}", "${s.monthTitle} Özetiniz"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.rise(150))
+        Text(tr("Your %s", "%1\$s Özetiniz").format(s.monthTitle), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.rise(150))
         Text(tr("Replay", "Replay"), color = Color.White, fontSize = Huge, fontWeight = FontWeight.Black, lineHeight = 92.sp, maxLines = 1, softWrap = false, modifier = Modifier.rise(250))
         Text(tr("Here’s how your month sounded.", "İşte ayınızın sesi."), color = Color.White.copy(alpha = 0.8f), fontSize = 20.sp, modifier = Modifier.rise(450))
     }
@@ -222,12 +222,13 @@ private fun MinutesCard(s: ReplayStats) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
         Text(tr("You listened for", "Dinlediğiniz süre"), color = Color.White.copy(alpha = 0.85f), fontSize = 24.sp, modifier = Modifier.rise(0))
         Text("%,d".format(s.minutes), color = Color.White, fontSize = 110.sp, fontWeight = FontWeight.Black, lineHeight = 112.sp, modifier = Modifier.rise(200))
-        Text("minutes", color = Color.White, fontSize = Big, lineHeight = 52.sp, fontWeight = FontWeight.Bold, modifier = Modifier.rise(350))
+        Text(tr("minutes", "dakika"), color = Color.White, fontSize = Big, lineHeight = 52.sp, fontWeight = FontWeight.Bold, modifier = Modifier.rise(350))
         Spacer(Modifier.height(24.dp))
         val hours = s.minutes / 60
         Text(
-            if (hours >= 1) "That’s about $hours hour${if (hours == 1L) "" else "s"} of music, across ${s.songs.size} songs."
-            else tr("Across ${s.songs.size} songs. Just getting started.", "${s.songs.size} şarkı boyunca. Daha yeni başlıyor."),
+            if (hours > 1) tr("That’s about %s hours of music, across %s songs.", "Bu yaklaşık %1\$s saatlik müzik, %2\$s şarkıda.").format(hours, s.songs.size)
+            else if (hours == 1L) tr("That’s about an hour of music, across %s songs.", "Bu yaklaşık bir saatlik müzik, %s şarkıda.").format(s.songs.size)
+            else tr("Across %s songs. Just getting started.", "%1\$s şarkı boyunca. Daha yeni başlıyor.").format(s.songs.size),
             color = Color.White.copy(alpha = 0.85f), fontSize = 20.sp, modifier = Modifier.rise(550),
         )
     }
@@ -241,7 +242,7 @@ private fun TopArtistCard(name: String, ms: Long, art: String?) {
         Artwork(art, Modifier.size(230.dp).rise(150), corner = 115.dp)
         Spacer(Modifier.height(24.dp))
         Text(name, color = Color.White, fontSize = Big, fontWeight = FontWeight.Black, textAlign = TextAlign.Center, lineHeight = 50.sp, modifier = Modifier.rise(300))
-        Text(tr("${ms / 60_000} minutes together", "Birlikte ${ms / 60_000} dakika"), color = Color.White.copy(alpha = 0.85f), fontSize = 20.sp, modifier = Modifier.rise(450))
+        Text(tr("%s minutes together", "Birlikte %1\$s dakika").format(ms / 60_000), color = Color.White.copy(alpha = 0.85f), fontSize = 20.sp, modifier = Modifier.rise(450))
     }
 }
 
@@ -286,10 +287,10 @@ private fun TopArtistsCard(s: ReplayStats) {
 @Composable
 private fun HabitsCard(s: ReplayStats) {
     val (emoji, phrase) = when (s.daypart) {
-        "morning" -> "☀️" to "a morning person"
-        "afternoon" -> "🌤️" to "an afternoon listener"
-        "evening" -> "🌆" to "an evening listener"
-        "night" -> "🌙" to "a night owl"
+        "morning" -> "☀️" to tr("a morning person", "bir sabah insanısınız")
+        "afternoon" -> "🌤️" to tr("an afternoon listener", "öğleden sonra dinleyicisisiniz")
+        "evening" -> "🌆" to tr("an evening listener", "akşam dinleyicisisiniz")
+        "night" -> "🌙" to tr("a night owl", "bir gece kuşusunuz")
         else -> "🎧" to tr("always listening", "hep müzik dinliyorsunuz")
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
@@ -299,7 +300,7 @@ private fun HabitsCard(s: ReplayStats) {
         Text(phrase, color = Color.White, fontSize = Big, fontWeight = FontWeight.Black, lineHeight = 50.sp, modifier = Modifier.rise(300))
         Spacer(Modifier.height(24.dp))
         Text(
-            tr("${s.songs.size} different songs from ${s.artists.size} artists this month.", "Bu ay ${s.artists.size} sanatçıdan ${s.songs.size} farklı şarkı."),
+            tr("%s different songs from %s artists this month.", "Bu ay %2\$s sanatçıdan %1\$s farklı şarkı.").format(s.songs.size, s.artists.size),
             color = Color.White.copy(alpha = 0.85f), fontSize = 20.sp, modifier = Modifier.rise(450),
         )
     }
@@ -342,7 +343,7 @@ private suspend fun shareStory(context: Context, s: ReplayStats) {
     val send = Intent(Intent.ACTION_SEND)
         .setType("image/png")
         .putExtra(Intent.EXTRA_STREAM, uri)
-        .putExtra(Intent.EXTRA_TEXT, tr("My ${s.monthTitle} on LiquidTube: ${"%,d".format(s.minutes)} minutes", "LiquidTube'da ${s.monthTitle}: ${"%,d".format(s.minutes)} dakika"))
+        .putExtra(Intent.EXTRA_TEXT, tr("My %s on LiquidTube: %s minutes", "LiquidTube'da %1\$s: %2\$s dakika").format(s.monthTitle, "%,d".format(s.minutes)))
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     context.startActivity(Intent.createChooser(send, tr("Share Replay", "Replay'i Paylaş")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
@@ -379,11 +380,11 @@ private suspend fun renderStory(context: Context, s: ReplayStats): Bitmap {
 
     val x = 90f
     var y = 230f
-    c.drawText(tr("My ${s.monthTitle}", "${s.monthTitle}"), x, y, paint(56f, 600, 220)); y += 130f
+    c.drawText(tr("My %s", "%1\$s").format(s.monthTitle), x, y, paint(56f, 600, 220)); y += 130f
     c.drawText(tr("Replay", "Replay"), x, y, paint(140f, 900)); y += 150f
     c.drawText(tr("%,d minutes", "%,d dakika").format(s.minutes), x, y, paint(84f, 800)); y += 70f
     s.artists.firstOrNull()?.let { (name, _) ->
-        c.drawText(ellipsize(tr("Top artist: $name", "En çok dinlenen: $name"), paint(46f, 600, 230), w - 2 * x), x, y, paint(46f, 600, 230))
+        c.drawText(ellipsize(tr("Top artist: %s", "En çok dinlenen: %1\$s").format(name), paint(46f, 600, 230), w - 2 * x), x, y, paint(46f, 600, 230))
     }
     y += 110f
     c.drawText(tr("Top songs", "En çok dinlenen şarkılar"), x, y, paint(52f, 800)); y += 40f

@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.media3.common.C
@@ -44,6 +45,7 @@ data class QueueEntry(val index: Int, val song: SongItem)
 class PlayerConnection @Inject constructor(
     @ApplicationContext private val context: Context,
     private val repository: MusicRepository,
+    val podcasts: com.enes.liquidtube.data.PodcastStore,
     val library: LibraryStore,
     val auth: AuthStore,
     val downloads: com.enes.liquidtube.download.DownloadUtil,
@@ -96,6 +98,7 @@ class PlayerConnection @Inject constructor(
             SkipOffer.Kind.INTRO -> tr("Skipped the intro", "Giriş atlandı")
             SkipOffer.Kind.BREAK -> tr("Skipped an instrumental break", "Enstrümantal ara atlandı")
             SkipOffer.Kind.SILENCE -> tr("Skipping silence", "Sessizlik atlanıyor")
+            SkipOffer.Kind.SPONSOR -> tr("Skipped a sponsor", "Reklam atlandı")
         },
     )
 
@@ -232,16 +235,40 @@ class PlayerConnection @Inject constructor(
     val advanceForward: StateFlow<Boolean> = _advanceForward.asStateFlow()
 
     private var lastTransitionIndex = -1
+    private var countedId: String? = null
+    /** When the current song was asked for, to time how long it takes to start. */
+    private var askedAt = 0L
 
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = sync(player)
+        override fun onEvents(player: Player, events: Player.Events) {
+            sync(player)
+            // Counted once it is really playing: a queue restored at launch is not a play.
+            val song = if (player.isPlaying) player.currentMediaItem?.toSong() else null
+            if (song != null && song.id != countedId) {
+                countedId = song.id
+                if (askedAt > 0) {
+                    val wait = android.os.SystemClock.elapsedRealtime() - askedAt
+                    com.enes.liquidtube.data.Usage.add("start." + when { wait < 1000 -> "1"; wait < 3000 -> "3"; wait < 10_000 -> "10"; else -> "more" })
+                    askedAt = 0
+                }
+                if (!song.episode && !com.enes.liquidtube.data.LocalMusic.isLocal(song.id)) {
+                    com.enes.liquidtube.data.Usage.songStarted(song.id)
+                    if (settings.countPlays.value) com.enes.liquidtube.sync.GuestPlays.played(context, song)
+                }
+            }
+        }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPlaying) {
+                keepPlace()
+                controller?.let(::keepSlot)
+            }
             controller?.let(::saveSession)
             if (!isPlaying) sessionPrefs.edit().putLong(KEY_PAUSED_AT, System.currentTimeMillis()).apply()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            askedAt = if (controller?.playWhenReady == true) android.os.SystemClock.elapsedRealtime() else 0
             // Songs ending into the next one (autoplay / gapless / crossfade) advance forward.
             // A crossfade (and any other jump the service makes itself) arrives as a SEEK, so
             // judge by where in the queue we went rather than by the reason alone.
@@ -253,13 +280,20 @@ class PlayerConnection @Inject constructor(
             lastTransitionIndex = index
             controller?.let(::saveSession)
             mediaItem?.toSong()?.let {
+                // An episode carries on where it was left, here or on another device.
+                if (it.episode) {
+                    val at = podcasts.resumeAt(it.id)
+                    val c = controller
+                    if (at > 0 && c != null && c.currentPosition < 3_000) c.seekTo(at)
+                }
                 library.addRecent(it)
-                playCache.remember(it)
+                if (!com.enes.liquidtube.data.LocalMusic.isLocal(it.id)) playCache.remember(it)
             }
             maybeExtendQueue()
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            com.enes.liquidtube.data.Usage.add("play_error")
             val c = controller
             val networkError = error.errorCode in NETWORK_ERRORS
             if (networkError) network.reportFailure()
@@ -286,7 +320,7 @@ class PlayerConnection @Inject constructor(
                 }
             }
             val title = c?.currentMediaItem?.mediaMetadata?.title ?: "this track"
-            toast(tr("Couldn't play “$title”", "“$title” çalınamadı"))
+            toast(tr("Couldn't play “%s”", "“%1\$s” çalınamadı").format(title))
         }
     }
 
@@ -385,9 +419,42 @@ class PlayerConnection @Inject constructor(
     private var saveTick = 0
 
     /** Persist the queue, current song and position (cheap: the queue only when it changed). */
+    /** What "Continue" brings back: a queue of one kind, where you were in it, and when. */
+    @kotlinx.serialization.Serializable
+    data class Slot(val songs: List<SongItem>, val index: Int, val positionMs: Long, val at: Long)
+
+    private val slotVersion = MutableStateFlow(0)
+    /** Counts up when a remembered queue changes. */
+    val slots: StateFlow<Int> = slotVersion.asStateFlow()
+
+    fun slot(podcast: Boolean): Slot? = sessionPrefs.getString(if (podcast) "slot_podcast" else "slot_music", null)
+        ?.let { runCatching { sessionJson.decodeFromString(Slot.serializer(), it) }.getOrNull() }
+        ?.takeIf { it.index in it.songs.indices }
+
+    /** Music and podcasts are remembered apart, so starting one never loses your place in the other. */
+    private fun keepSlot(c: Player) {
+        val playing = c.currentMediaItem?.toSong() ?: return
+        val from = (c.currentMediaItemIndex - 20).coerceAtLeast(0)
+        val to = (c.currentMediaItemIndex + 130).coerceAtMost(c.mediaItemCount)
+        val songs = (from until to).map { c.getMediaItemAt(it).toSong() }.filter { it.episode == playing.episode }
+        val index = songs.indexOfFirst { it.id == playing.id }
+        if (index < 0) return
+        val slot = Slot(songs, index, c.currentPosition.coerceAtLeast(0), System.currentTimeMillis())
+        sessionPrefs.edit().putString(if (playing.episode) "slot_podcast" else "slot_music", sessionJson.encodeToString(Slot.serializer(), slot)).apply()
+        // Only a change of song matters to what is on screen.
+        val key = "${playing.episode}:${playing.id}"
+        if (key != slotShown) {
+            slotShown = key
+            slotVersion.value++
+        }
+    }
+    private var slotShown = ""
+
     private fun saveSession(c: Player) {
         val count = c.mediaItemCount
         if (count == 0) return
+        // While it only sits there (the app just reopened), the slot keeps when it was last listened to.
+        if (c.isPlaying) keepSlot(c)
         val index = c.currentMediaItemIndex
         // Keep a window around the current song so huge radios stay small.
         val from = (index - 50).coerceAtLeast(0)
@@ -501,6 +568,7 @@ class PlayerConnection @Inject constructor(
 
         withController { c ->
             c.shuffleModeEnabled = shuffle
+            if (c.isPlaying) keepSlot(c)
             c.setMediaItems(songs.map { it.toMediaItem() }, start, 0L)
             c.prepare()
             c.play()
@@ -534,9 +602,10 @@ class PlayerConnection @Inject constructor(
     }
 
     /** Single tap on a song: play it and keep going with its radio. */
-    fun playSong(song: SongItem) = play(listOf(song), radio = true)
+    fun playSong(song: SongItem) = play(listOf(song), radio = !song.episode)
 
     fun shufflePlay(songs: List<SongItem>) {
+        com.enes.liquidtube.data.Usage.feature("shuffle")
         if (songs.isEmpty()) return
         val order = smartShuffle(songs, lastArtists = emptyList())
         play(order, startIndex = 0, shuffle = false)
@@ -725,6 +794,7 @@ class PlayerConnection @Inject constructor(
 
     /** Shuffle the rest of the queue (smart shuffle), or put it back in its original order. */
     fun toggleShuffle() = withController { c ->
+        if (!_shuffle.value) com.enes.liquidtube.data.Usage.feature("shuffle")
         if (c.shuffleModeEnabled) {
             c.shuffleModeEnabled = false
             return@withController
@@ -778,20 +848,25 @@ class PlayerConnection @Inject constructor(
         if (cur + 1 < count) c.removeMediaItems(cur + 1, count)
     }
 
-    /** A party guest's pick: after what was chosen, ahead of what autoplay added. */
+    /** A party guest's pick plays next, after the picks already waiting. */
     fun addForParty(song: SongItem) = withController { c ->
         if (c.mediaItemCount == 0) playSong(song) else {
-            val at = (c.currentMediaItemIndex + 1 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId in autoIds }
+            var at = c.currentMediaItemIndex + 1
+            while (at < c.mediaItemCount && c.getMediaItemAt(at).toSong().addedBy != null) at++
             autoIds -= song.id
-            c.addMediaItem(at ?: c.mediaItemCount, song.toMediaItem())
+            c.addMediaItem(at, song.toMediaItem())
         }
         toast(tr("Added to queue", "Sıraya eklendi"))
     }
 
+    /** The song the running autoplay request is for. */
+    private var radioFor: String? = null
+
     /** Autoplay: when two or fewer songs are left, append a radio of the current song. */
     private fun maybeExtendQueue() {
-        if (!settings.autoplay.value || radioJob?.isActive == true) return
         val c = controller ?: return
+        if (radioFor != c.currentMediaItem?.mediaId) radioJob?.cancel()
+        if (!settings.autoplay.value || radioJob?.isActive == true) return
         if (c.repeatMode != Player.REPEAT_MODE_OFF) return
         if (c.mediaItemCount - c.currentMediaItemIndex > 2) return
         // Offline: keep going with downloads instead of a radio we can't fetch.
@@ -800,12 +875,23 @@ class PlayerConnection @Inject constructor(
             return
         }
         val seed = c.currentMediaItem?.mediaId ?: return
+        if (c.currentMediaItem?.toSong()?.episode == true) return // a podcast doesn't grow into a station
+        if (com.enes.liquidtube.data.LocalMusic.isLocal(seed)) return // no station grows from a file
+        radioFor = seed
         radioJob = scope.launch {
             val existingSongs = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).toSong() }
             val existing = existingSongs.map { it.id }.toSet()
             val existingKeys = existingSongs.map { songKey(it) }.toSet()
             val seedSong = c.currentMediaItem?.toSong()
-            val more = shapeStation(repository.radio(seed).filterNot { it.id in existing }, seedSong, existingKeys)
+            // A refused or dropped request must not end the music: ask again while this song still plays.
+            var radio = repository.radio(seed)
+            for (wait in listOf(5_000L, 20_000L, 45_000L)) {
+                if (radio.isNotEmpty()) break
+                delay(wait)
+                if (c.currentMediaItem?.mediaId != seed || !network.online.value) return@launch
+                radio = repository.radio(seed)
+            }
+            val more = shapeStation(radio.filterNot { it.id in existing }, seedSong, existingKeys)
                 .filterNot { it.id in existing }.take(25)
             autoIds += more.map { it.id }
             if (more.isNotEmpty()) withController { it.addMediaItems(more.map { s -> s.toMediaItem() }) }
@@ -821,6 +907,7 @@ class PlayerConnection @Inject constructor(
 
     /** Pause after [minutes]; 0 = at the end of this song; null cancels. */
     fun setSleepTimer(minutes: Int?) {
+        if (minutes != null) com.enes.liquidtube.data.Usage.feature("sleep")
         sleepJob?.cancel()
         _sleepAtMs.value = null
         if (minutes == null) { toast(tr("Sleep timer off", "Uyku zamanlayıcısı kapalı")); return }
@@ -855,7 +942,7 @@ class PlayerConnection @Inject constructor(
             }
             _sleepAtMs.value = null
         }
-        toast(tr("Sleep timer: $minutes min", "Uyku zamanlayıcısı: $minutes dk"))
+        toast(tr("Sleep timer: %s min", "Uyku zamanlayıcısı: %1\$s dk").format(minutes))
     }
 
     private val _speed = MutableStateFlow(1f)
@@ -912,7 +999,31 @@ class PlayerConnection @Inject constructor(
         }
     }
 
-    suspend fun lyrics(song: SongItem, durationMs: Long) = repository.lyrics(song, durationMs)
+    suspend fun lyrics(song: SongItem, durationMs: Long) = if (song.episode) null else repository.lyrics(song, durationMs)
+
+    suspend fun podcast(browseId: String, token: String? = null, shown: com.enes.innertube.models.PodcastPage? = null) =
+        repository.podcast(browseId, token, shown)
+
+    suspend fun searchPodcasts(query: String, filter: com.enes.innertube.models.SearchFilter, rank: Boolean = true) = repository.searchFiltered(query, filter, rank)
+
+    suspend fun relatedEpisodes(videoId: String) = repository.relatedEpisodes(videoId).getOrDefault(emptyList())
+    suspend fun followers(channelId: String) = repository.followers(channelId)
+    suspend fun popularShows(queries: List<String>) = repository.popularShows(queries)
+
+    /** Remembers where the episode being played has got to. */
+    private fun keepPlace() {
+        val c = controller ?: return
+        val song = c.currentMediaItem?.toSong()?.takeIf { it.episode } ?: return
+        podcasts.save(song, c.currentPosition, c.duration.coerceAtLeast(0))
+    }
+
+    /** Back or forward within an episode. */
+    fun skipBy(ms: Long) {
+        val c = controller ?: return
+        val end = if (c.duration > 0) c.duration - 1_000 else Long.MAX_VALUE
+        seekTo((c.currentPosition + ms).coerceIn(0, end))
+        keepPlace()
+    }
 
     // ------------------------------------------------------ collections & playlists
 
@@ -929,7 +1040,7 @@ class PlayerConnection @Inject constructor(
             val songs = repository.browse(browseId).getOrNull()?.songs.orEmpty()
             if (songs.isEmpty()) toast(tr("Couldn't load songs", "Şarkılar yüklenemedi")) else {
                 downloads.download(songs)
-                toast(tr("Downloading ${songs.size} songs", "${songs.size} şarkı indiriliyor"))
+                toast(tr("Downloading %s songs", "%1\$s şarkı indiriliyor").format(songs.size))
             }
         }
     }
@@ -947,7 +1058,7 @@ class PlayerConnection @Inject constructor(
         scope.launch {
             repository.addToPlaylist(playlistId, songs.map { it.id })
                 .onSuccess {
-                    if (!quiet) toast(tr("Added to \u201C$title\u201D", "“$title” listesine eklendi"))
+                    if (!quiet) toast(tr("Added to \u201C%s\u201D", "“%1\$s” listesine eklendi").format(title))
                     changed(playlistId)
                     onDone()
                 }
@@ -956,10 +1067,11 @@ class PlayerConnection @Inject constructor(
     }
 
     fun createPlaylist(title: String, songs: List<SongItem>, onCreated: (String) -> Unit = {}) {
+        com.enes.liquidtube.data.Usage.feature("playlist_new")
         scope.launch {
             val id = repository.createPlaylist(title, songs.map { it.id }).getOrNull()
             if (id != null) {
-                toast(tr("Created \u201C$title\u201D", "“$title” oluşturuldu"))
+                toast(tr("Created \u201C%s\u201D", "“%1\$s” oluşturuldu").format(title))
                 onCreated(id)
             } else toast(tr("Couldn't create playlist", "Çalma listesi oluşturulamadı"))
         }
@@ -1089,6 +1201,8 @@ class PlayerConnection @Inject constructor(
 
     /** Local favorite; when signed in, also likes/unlikes it on YouTube Music. */
     fun toggleFavorite(song: SongItem) {
+        if (com.enes.liquidtube.data.LocalMusic.isLocal(song.id)) return toast(tr("Files on this phone can’t be favorited", "Telefondaki dosyalar favorilere eklenemez"))
+        com.enes.liquidtube.data.Usage.feature("favorite")
         val nowFavorite = library.favorites.value.none { it.id == song.id }
         library.toggleFavorite(song)
         pushWidget()
@@ -1137,7 +1251,9 @@ class PlayerConnection @Inject constructor(
         val song = _current.value
         val fav = song != null && library.favorites.value.any { it.id == song.id }
         com.enes.liquidtube.widget.WidgetState.update(
-            context, song?.title, song?.artists, song?.thumbnailUrl, _isPlaying.value, fav,
+            context, song?.title, song?.artists, song?.thumbnailUrl, _isPlaying.value, fav, _shuffle.value, _repeatMode.value,
+            // "From the artwork" has no one colour here: the app’s red stands in.
+            com.enes.liquidtube.ui.theme.AccentPalette.getOrElse(settings.accent.value) { com.enes.liquidtube.ui.theme.AccentPalette[0] }.second.toArgb(),
         )
     }
 
@@ -1150,10 +1266,12 @@ class PlayerConnection @Inject constructor(
                         _positionMs.value = c.currentPosition
                         if (c.isPlaying) _current.value?.let {
                             library.listen(it, 250L)
+                            com.enes.liquidtube.data.Usage.listened(250L)
                             countTowardHistory(it)
                         }
                         if (c.duration > 0) _durationMs.value = c.duration
                         if (++saveTick % 16 == 0) saveSession(c) // every ~4 seconds
+                        if (c.isPlaying && saveTick % 32 == 0) keepPlace()
                         lyricsWidgetTick(c)
                     }
                 }
@@ -1326,9 +1444,11 @@ class PlayerConnection @Inject constructor(
         const val KEY_ALBUM = "album"
         const val KEY_ARTIST_ID = "artistId"
         const val KEY_ALBUM_ID = "albumId"
+        const val KEY_ADDED_BY = "addedBy"
+        const val KEY_EPISODE = "episode"
 
         fun SongItem.toMediaItem(): MediaItem {
-            AudioTwins.hint(this)
+            if (!episode) AudioTwins.hint(this)
             return MediaItem.Builder()
                 .setMediaId(id)
                 .setUri(PlaybackService.placeholderUri(id))
@@ -1344,6 +1464,8 @@ class PlayerConnection @Inject constructor(
                             putString(KEY_ALBUM, album)
                             putString(KEY_ARTIST_ID, artistId)
                             putString(KEY_ALBUM_ID, albumId)
+                            putString(KEY_ADDED_BY, addedBy)
+                            if (episode) putBoolean(KEY_EPISODE, true)
                         })
                         .build()
                 )
@@ -1361,6 +1483,8 @@ class PlayerConnection @Inject constructor(
                 thumbnailUrl = m.artworkUri?.toString(),
                 artistId = m.extras?.getString(KEY_ARTIST_ID),
                 albumId = m.extras?.getString(KEY_ALBUM_ID),
+                addedBy = m.extras?.getString(KEY_ADDED_BY),
+                episode = m.extras?.getBoolean(KEY_EPISODE) == true,
             )
         }
     }

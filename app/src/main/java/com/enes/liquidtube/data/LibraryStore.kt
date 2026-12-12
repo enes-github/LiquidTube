@@ -52,13 +52,17 @@ class LibraryStore @Inject constructor(
     /** When each song was last played (video id → epoch ms): smart playlists use it. */
     val lastPlayed: StateFlow<Map<String, Long>> = _lastPlayed.asStateFlow()
 
-    fun addRecent(song: SongItem) {
+    fun addRecent(played: SongItem) {
+        if (LocalMusic.isLocal(played.id)) return
+        // Who added it belongs to this queue only, not to your library.
+        val song = played.copy(addedBy = null)
         _lastPlayed.update { (it + (song.id to System.currentTimeMillis())).entries.sortedByDescending { e -> e.value }.take(4000).associate { e -> e.key to e.value } }
         prefs.edit().putString(KEY_LAST, json.encodeToString(timeSerializer, _lastPlayed.value)).apply()
         _recents.update { list -> (listOf(song) + list.filterNot { it.id == song.id }).take(100) }
         _here.update { list -> (listOf(song) + list.filterNot { it.id == song.id }).take(100) }
         save(KEY_HERE, _here.value)
         save(KEY_RECENTS, _recents.value)
+        if (song.episode) return // podcasts are not part of the music counts
         val count = (_playCounts.value[song.id] ?: 0) + 1
         _playCounts.update { it + (song.id to count) }
         prefs.edit().putString(KEY_COUNTS, json.encodeToString(countSerializer, _playCounts.value)).apply()
@@ -93,6 +97,7 @@ class LibraryStore @Inject constructor(
 
     /** Add [ms] of listening to [song] in the current month. */
     fun listen(song: SongItem, ms: Long) {
+        if (song.episode || LocalMusic.isLocal(song.id)) return // Replay is about music, and files stay on the phone
         val part = daypart()
         _dayparts.update { all ->
             val m = all[part].orEmpty()
@@ -169,6 +174,7 @@ class LibraryStore @Inject constructor(
     }
 
     fun toggleFavorite(song: SongItem) {
+        if (LocalMusic.isLocal(song.id)) return
         _favorites.update { list ->
             if (list.any { it.id == song.id }) list.filterNot { it.id == song.id } else listOf(song) + list
         }
@@ -179,6 +185,7 @@ class LibraryStore @Inject constructor(
         prefs.getString(key, null)
             ?.let { runCatching { json.decodeFromString(serializer, it) }.getOrNull() }
             .orEmpty()
+            .map(com.enes.innertube.InnerTube::repaired)
 
     private fun save(key: String, list: List<SongItem>) {
         prefs.edit().putString(key, json.encodeToString(serializer, list)).apply()

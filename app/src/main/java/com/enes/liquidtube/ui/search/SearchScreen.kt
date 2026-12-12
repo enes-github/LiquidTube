@@ -355,7 +355,7 @@ fun SearchScreen(onShowMoreHistory: () -> Unit = {}, viewModel: SearchViewModel 
                 },
                 onCollection = { keyboard?.hide(); nav.openCollection(it.browseId) },
             )
-            else -> searchResults(state.results, onSong = {
+            else -> searchResults(state.results, query = state.query, onSong = {
                 keyboard?.hide()
                 viewModel.recordOpened(SearchEntry.Song(it))
                 connection.playSong(it)
@@ -389,6 +389,7 @@ private fun LazyListScope.filteredResults(
 
 private fun LazyListScope.searchResults(
     r: SearchResults,
+    query: String,
     onSong: (SongItem) -> Unit,
     onCollection: (CollectionItem) -> Unit,
     onSeeAll: (SearchFilter) -> Unit,
@@ -400,6 +401,7 @@ private fun LazyListScope.searchResults(
                 ?: r.topSong?.let { top -> SwipeToQueue(top) { SongRow(top, onClick = { onSong(top) }, showDivider = false) } }
         }
     }
+    if (podcastsLead(query)) item(key = "podcasts-found") { FoundPodcasts(query) }
     if (r.songs.isNotEmpty()) {
         item { SectionHeader(tr("Songs", "Şarkılar"), onClick = { onSeeAll(SearchFilter.Songs) }) }
         val songs = r.songs.take(8)
@@ -411,6 +413,33 @@ private fun LazyListScope.searchResults(
     if (r.artists.isNotEmpty()) item { CollectionShelf(tr("Artists", "Sanatçılar"), r.artists, onHeaderClick = { onSeeAll(SearchFilter.Artists) }) }
     if (r.albums.isNotEmpty()) item { CollectionShelf(tr("Albums", "Albümler"), r.albums, onHeaderClick = { onSeeAll(SearchFilter.Albums) }) }
     if (r.playlists.isNotEmpty()) item { CollectionShelf(tr("Playlists", "Çalma Listeleri"), r.playlists, onHeaderClick = { onSeeAll(SearchFilter.Playlists) }) }
+    if (!podcastsLead(query)) item(key = "podcasts-found") { FoundPodcasts(query) }
+}
+
+private val podcastTopics = listOf(
+    "news", "comedy", "science", "true crime", "crime", "technology", "history", "sports", "health", "business", "culture", "society",
+    "education", "music", "tv & film", "politics", "self improvement", "interviews", "kids", "fiction", "gaming", "food", "travel",
+    "haber", "komedi", "bilim", "suç", "teknoloji", "tarih", "spor", "sağlık", "kültür", "toplum", "eğitim", "müzik", "siyaset", "röportaj", "kurgu", "oyun", "yemek", "seyahat",
+    "nachrichten", "wissenschaft", "geschichte", "gesundheit", "wirtschaft", "gesellschaft", "bildung", "politik", "noticias", "ciencia", "historia", "salud", "negocios",
+)
+
+/** A search for a topic ("true crime") or the word "podcast" is likelier after shows than songs. */
+internal fun podcastsLead(query: String): Boolean {
+    val q = query.trim().lowercase()
+    if (q.length < 4) return false
+    if (Regex("""\b(podcasts?|pod|pódcasts?|podcast’ler|podcastler)\b""").containsMatchIn(q)) return true
+    return podcastTopics.any { q == it || (q.length >= 5 && (it.startsWith(q) || q.startsWith(it))) }
+}
+
+@Composable
+private fun FoundPodcasts(query: String) {
+    val connection = com.enes.liquidtube.playback.LocalPlayerConnection.current ?: return
+    var shows by remember(query) { mutableStateOf(emptyList<com.enes.innertube.models.CollectionItem>()) }
+    LaunchedEffect(query) {
+        shows = connection.searchPodcasts(query, SearchFilter.Podcasts).getOrNull()?.items.orEmpty()
+            .filterIsInstance<com.enes.innertube.models.CollectionItem>().take(10)
+    }
+    if (shows.isNotEmpty()) CollectionShelf(tr("Podcasts", "Podcast’ler"), shows)
 }
 
 @Composable
@@ -507,6 +536,8 @@ private fun SearchFilter.localizedLabel(): String = when (this) {
     SearchFilter.Playlists -> tr("Playlists", "Çalma Listeleri")
     SearchFilter.Community -> tr("Community Playlists", "Topluluk Listeleri")
     SearchFilter.Videos -> tr("Videos", "Videolar")
+    SearchFilter.Podcasts -> tr("Podcasts", "Podcast’ler")
+    SearchFilter.Episodes -> tr("Episodes", "Bölümler")
 }
 
 /** A song from your own library matching the search; [line] = the lyric that matched. */

@@ -264,6 +264,7 @@ internal fun HistoryEntryRow(
                 CollectionType.ARTIST -> tr("Artist", "Sanatçı")
                 CollectionType.ALBUM -> tr("Album", "Albüm")
                 CollectionType.PLAYLIST -> tr("Playlist", "Çalma Listesi")
+                CollectionType.PODCAST -> tr("Podcast", "Podcast")
             }
             subtitle = if (entry.item.type == CollectionType.ARTIST) kind else listOfNotNull(kind, entry.item.subtitle).joinToString(" · ")
         }

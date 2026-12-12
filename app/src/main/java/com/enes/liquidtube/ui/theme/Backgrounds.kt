@@ -21,7 +21,7 @@ import kotlin.math.sin
 /** One painted layer of a background: an ellipse gradient or a straight one. */
 class WashLayer(val radial: Boolean, val x: Float, val y: Float, val w: Float, val h: Float, val angle: Float, val stops: List<Triple<Float, String, Float>>)
 
-class Wash(val id: String, val name: String, val tint: Color?, val layers: List<WashLayer>)
+class Wash(val id: String, val name: String, val group: String, val rank: Int, val tint: Color?, val layers: List<WashLayer>)
 
 /**
  * The account backgrounds. The list lives on the server, so new ones appear without an app update; a copy
@@ -61,7 +61,7 @@ object Backgrounds {
             val o = a.getJSONObject(i)
             val layers = o.getJSONArray("layers")
             Wash(
-                o.getString("id"), o.getString("name"),
+                o.getString("id"), o.getString("name"), o.optString("group", "More"), o.optInt("rank", 9),
                 if (o.isNull("tint")) null else color(o.getString("tint")),
                 (0 until layers.length()).mapNotNull { layer(layers.getJSONObject(it)) },
             )

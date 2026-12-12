@@ -21,7 +21,7 @@ import kotlin.math.abs
 
 /** What the Now Playing "Skip" pill is offering right now (null: nothing to skip). */
 object SkipOffer {
-    enum class Kind { INTRO, BREAK, SILENCE }
+    enum class Kind { INTRO, BREAK, SILENCE, SPONSOR }
 
     val kind = MutableStateFlow<Kind?>(null)
     internal var action: (() -> Unit)? = null
@@ -88,6 +88,8 @@ class SkipAssist(
     private val excluded: (String) -> Boolean,
     /** Something was just skipped without asking. */
     private val onAutoSkip: (SkipOffer.Kind) -> Unit,
+    /** Whether to jump over paid reads in podcasts. */
+    private val sponsors: () -> Boolean,
 ) {
     private class Segment(val start: Long, val end: Long, val kind: SkipOffer.Kind)
 
@@ -128,6 +130,25 @@ class SkipAssist(
             local.skipSilenceEnabled = false
         }
         if (item == null) return offer(null, null)
+        // In a podcast the quiet parts and long openings are the programme; only paid reads go.
+        if (item.mediaMetadata.extras?.getBoolean(PlayerConnection.KEY_EPISODE) == true) {
+            offer(null, null)
+            if (!sponsors()) return
+            if (lyricsJob == null) {
+                val id = item.mediaId
+                lyricsJob = scope.launch {
+                    val found = com.enes.liquidtube.data.SponsorSegments.of(id)
+                    if (songId == id) segments = found.map { Segment(it.first, it.last, SkipOffer.Kind.SPONSOR) }
+                }
+            }
+            val at = p.currentPosition
+            val read = segments.firstOrNull { at >= it.start && at < it.end - 1_500 }
+            if (read != null && p.isPlaying && done.add(read)) {
+                p.seekTo(read.end)
+                onAutoSkip(read.kind)
+            }
+            return
+        }
         if (excluded(item.mediaId)) {
             local.skipSilenceEnabled = false
             return offer(null, null)

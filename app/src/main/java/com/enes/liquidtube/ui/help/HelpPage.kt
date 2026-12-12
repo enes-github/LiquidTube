@@ -1,5 +1,6 @@
 package com.enes.liquidtube.ui.help
 
+import androidx.compose.material.icons.rounded.NewReleases
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -23,7 +24,6 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Computer
@@ -70,6 +70,27 @@ private fun issue(context: Context, title: String, label: String) {
     open(context, "$REPO/issues/new?title=" + Uri.encode(title) + "&labels=" + Uri.encode(label) + "&body=" + Uri.encode(body))
 }
 
+private fun listening() = listOf(
+    tr("How do podcasts work?", "Podcast’ler nasıl çalışır?") to
+        tr("The Podcasts tab suggests shows from the start, with topic chips; the Search button finds any other. Tap Follow on a show. Episodes carry on where you stopped, and the player's side buttons go back 15 or forward 30 seconds.",
+            "Podcast sekmesi baştan öneriler ve konu etiketleri gösterir; diğerlerini Ara tuşu bulur. Bir programda Takip Et’e dokunun. Bölümler kaldığınız yerden sürer; oynatıcının yan tuşları 15 saniye geri, 30 saniye ileri alır."),
+    tr("Why are parts of a podcast skipped?", "Podcast’in bazı kısımları neden atlanıyor?") to
+        tr("Paid reads that listeners marked in SponsorBlock are jumped over. Seek back to hear one, or turn it off in Settings → Playback. Many episodes, especially smaller or non-English shows, have no marks.",
+            "Dinleyicilerin SponsorBlock’ta işaretlediği reklamlar atlanır. Dinlemek için geri sarın veya Ayarlar → Oynatma’dan kapatın. Birçok bölümde, özellikle küçük veya İngilizce olmayan programlarda işaret yoktur."),
+    tr("What is in Continue Listening?", "Dinlemeye Devam Et’te neler var?") to
+        tr("Where you left music and podcasts, on this phone and on your other signed-in devices, newest first. Swipe sideways to see them all. Tapping one brings back its queue.",
+            "Müzik ve podcast’lerde kaldığınız yerler; bu telefonda ve giriş yaptığınız diğer cihazlarda, en yeni başta. Tümünü görmek için yana kaydırın. Dokununca sırası geri gelir."),
+    tr("What can my friends see?", "Arkadaşlarım neyi görebilir?") to
+        tr("Nothing until you turn on “Show friends what I play” in Library → Friends. Then they see your current or last song and can make a mix from both of your favorites.",
+            "Kitaplık → Arkadaşlar’da “Dinlediklerimi arkadaşlarıma göster”i açana kadar hiçbir şey. Sonrasında çalan veya son şarkınızı görür ve favorilerinizden karışım yapabilirler."),
+    tr("How do shared playlists work?", "Ortak listeler nasıl çalışır?") to
+        tr("Make one in Library → Together and tap Invite. Anyone with the link can see it; signed-in people can add songs. You can remove your own songs, and the owner any.",
+            "Kitaplık → Birlikte’den oluşturup Davet Et’e dokunun. Bağlantısı olan herkes görür; giriş yapanlar şarkı ekleyebilir. Kendi eklediklerinizi, sahibi ise hepsini kaldırabilir."),
+    tr("Can I play my own music files?", "Kendi müzik dosyalarımı çalabilir miyim?") to
+        tr("Yes: Library → On This Phone. They stay on the phone: they aren't synced, and can't be favorited or cast.",
+            "Evet: Kitaplık → Bu Telefonda. Telefonda kalırlar: eşitlenmez, favoriye eklenemez ve yayınlanamaz."),
+)
+
 private fun questions() = listOf(
     tr("How do I connect the web player?", "Web oynatıcıyı nasıl bağlarım?") to
         tr("1. Open Settings → YılanSoft Account here and sign in or create an account.\n2. On your computer open yilansoft.com/liquidtube/webplayer and sign in with the same account.\nOr scan the code on the website with “Sign In a Browser with QR”.",
@@ -81,8 +102,8 @@ private fun questions() = listOf(
         tr("On the phone: the Play On button in the player, or Settings → YılanSoft Account. On the web: the devices button. The phone can be reached while LiquidTube is open or playing.",
             "Telefonda: oynatıcıdaki Şurada Çal tuşu veya Ayarlar → YılanSoft Hesabı. Web'de: cihazlar tuşu. Telefona LiquidTube açıkken veya çalarken ulaşılır."),
     tr("I forgot my password.", "Şifremi unuttum.") to
-        tr("If this phone is still signed in: Settings → YılanSoft Account → Change Password. The old one isn't needed.",
-            "Bu telefonda oturum açıksa: Ayarlar → YılanSoft Hesabı → Şifre Değiştir. Eski şifre gerekmez."),
+        tr("Open Manage Account (or yilansoft.com/accounts) and use \"Forgot your password?\". We email you a link, so your account needs a confirmed email. Check your spam folder too.",
+            "Hesabı Yönet'i (veya yilansoft.com/accounts) açıp \"Parolanızı mı unuttunuz?\" bağlantısını kullanın. E-postanıza bir bağlantı göndeririz; hesabınızda onaylı bir e-posta olmalı. Spam klasörüne de bakın."),
     tr("A change I made on the web isn't on YouTube Music yet.", "Web'de yaptığım değişiklik YouTube Music'te yok.") to
         tr("Likes and playlist edits from the web wait until this app is running and online, then it applies them.",
             "Web'deki beğeni ve liste değişiklikleri uygulama açık ve çevrimiçi olunca uygulanır."),
@@ -121,11 +142,19 @@ fun ColumnScope.HelpPage(onGuide: () -> Unit, onTour: () -> Unit) {
 
     GroupLabel(tr("Learn", "Öğrenin"))
     Group {
+        ActionRow(tr("What’s New", "Yenilikler"), Icons.Rounded.NewReleases, chip = Color(0xFFFF375F)) { WhatsNew.show = true }
+        RowDivider()
         ActionRow(tr("Gesture Guide", "Hareket Rehberi"), Icons.Rounded.TouchApp, chip = Color(0xFF5E5CE6)) { onGuide() }
         RowDivider()
-        ActionRow(tr("What's New", "Yenilikler"), Icons.Rounded.AutoAwesome, chip = Color(0xFFFF9F0A)) { WhatsNew.show = true }
-        RowDivider()
         ActionRow(tr("Welcome Tour", "Tanıtım Turu"), Icons.Rounded.Explore, chip = Color(0xFF30D158)) { onTour() }
+    }
+
+    GroupLabel(tr("Listening", "Dinleme"))
+    Group {
+        listening().forEachIndexed { i, (q, a) ->
+            if (i > 0) RowDivider()
+            Question(q, a)
+        }
     }
 
     GroupLabel(tr("Web Player & Account", "Web Oynatıcı ve Hesap"))

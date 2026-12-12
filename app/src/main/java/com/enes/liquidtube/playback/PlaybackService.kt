@@ -85,7 +85,8 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
         preloadSource = listeningFactory
-        sourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+        // Files on the phone are read directly; everything else goes through the caches.
+        sourceFactory = DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, dataSourceFactory))
         // Same audio output as usual, plus a listener that notices silence.
         val silence = SilenceDetector()
         val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
@@ -125,7 +126,7 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
         startCrossfade(player)
         preloader = NextPreloader(
             player, preloadSource, resolver, serviceScope,
-            isSaved = { downloads.downloads.value[it]?.isDone == true || playCache.isCached(it) },
+            isSaved = { com.enes.liquidtube.data.LocalMusic.isLocal(it) || downloads.downloads.value[it]?.isDone == true || playCache.isCached(it) },
             wholeSong = { network.isUnmetered() && !settings.dataSaver.value },
             evict = playCache::evict,
             onSaved = playCache::refresh,
@@ -135,6 +136,7 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
             auto = { settings.autoSkip.value },
             excluded = { it in settings.noSkipSongs.value },
             onAutoSkip = connection::announceSkip,
+            sponsors = { settings.skipSponsors.value },
         ).also { it.start() }
 
         val openApp = PendingIntent.getActivity(
@@ -498,7 +500,8 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
     }
 
     private fun crossfadeTick(player: ExoPlayer) {
-        val fade = settings.crossfadeSeconds.value * 1000L
+        val episode = player.currentMediaItem?.mediaMetadata?.extras?.getBoolean(PlayerConnection.KEY_EPISODE) == true
+        val fade = if (episode) 0L else settings.crossfadeSeconds.value * 1000L
         val now = android.os.SystemClock.uptimeMillis()
         val curve = { x: Float -> kotlin.math.sin(x.coerceIn(0f, 1f) * (Math.PI / 2)).toFloat() }
 

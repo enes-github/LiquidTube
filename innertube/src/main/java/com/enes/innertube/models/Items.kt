@@ -2,7 +2,7 @@ package com.enes.innertube.models
 
 import kotlinx.serialization.Serializable
 
-enum class CollectionType { ALBUM, PLAYLIST, ARTIST }
+enum class CollectionType { ALBUM, PLAYLIST, ARTIST, PODCAST }
 
 /** An album, playlist or artist: anything that opens a browse page. */
 @Serializable
@@ -12,6 +12,8 @@ data class CollectionItem(
     val subtitle: String? = null,
     val thumbnailUrl: String? = null,
     val type: CollectionType,
+    /** A podcast's channel, for its subscriber count. */
+    val channelId: String? = null,
 )
 
 /** One horizontal shelf of a feed (home, explore, artist page). */
@@ -92,7 +94,21 @@ enum class SearchFilter(val label: String, val params: String?) {
     Playlists("Playlists", "EgeKAQQoADgBagwQDhAKEAMQBBAJEAU%3D"),
     Community("Community Playlists", "EgeKAQQoAEABagwQDhAKEAMQBBAJEAU%3D"),
     Videos("Videos", "EgWKAQIQAWoMEA4QChADEAQQCRAF"),
+    Podcasts("Podcasts", "EgWKAQJQAWoOEBEQEBAEEAMQChAVEAk%3D"),
+    Episodes("Episodes", "EgWKAQJIAWoOEBEQEBAEEAMQChAVEAk%3D"),
 }
+
+/** A podcast show and (a page of) its episodes, newest first. */
+data class PodcastPage(
+    val browseId: String,
+    val title: String,
+    val author: String?,
+    val description: String?,
+    val thumbnailUrl: String?,
+    val episodes: List<SongItem>,
+    val continuation: String?,
+    val channelId: String? = null,
+)
 
 /** One page of filtered results: songs and/or collections in order, plus the next page token. */
 data class SearchPage(val items: List<Any>, val continuation: String?)

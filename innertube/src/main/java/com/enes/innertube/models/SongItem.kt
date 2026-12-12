@@ -20,6 +20,10 @@ data class SongItem(
     val albumId: String? = null,
     /** Position id inside a playlist; needed to remove it from that playlist. */
     val setVideoId: String? = null,
+    /** A podcast episode: [artists] is the show, [album] when it came out, [albumId] the show's page. */
+    val episode: Boolean = false,
+    /** A party pick: who sent it ("" = a guest without an account). Null for everything else. */
+    val addedBy: String? = null,
     /**
      * YouTube Music's own label for this upload (`MUSIC_VIDEO_TYPE_ATV` = the studio audio track,
      * `…_OMV` = the official music video, `…_UGC` = someone's upload). Only known for songs that

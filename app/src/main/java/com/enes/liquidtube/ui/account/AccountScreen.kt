@@ -1,5 +1,7 @@
 package com.enes.liquidtube.ui.account
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.fillMaxHeight
 import com.enes.liquidtube.sync.LiquidAccountPage
 import com.enes.liquidtube.ui.help.HelpPage
 import androidx.compose.material.icons.rounded.HelpOutline
@@ -140,7 +142,7 @@ fun AccountScreen(onBack: () -> Unit, onSignIn: () -> Unit, onOpen: (String) -> 
             NavDivider()
             SettingsNavRow(Icons.Rounded.Download, Color(0xFF30D158), tr("Downloads & Storage", "İndirmeler ve Depolama"), tr("Offline Mix, cache, mobile data", "Çevrimdışı Miks, önbellek, mobil veri")) { onOpen(SettingsRoute.DOWNLOADS) }
             NavDivider()
-            SettingsNavRow(Icons.Rounded.Palette, Color(0xFFFF375F), tr("Appearance", "Görünüm"), tr("Accent color, glass, cover art", "Vurgu rengi, cam, kapak")) { onOpen(SettingsRoute.APPEARANCE) }
+            SettingsNavRow(Icons.Rounded.Palette, Color(0xFFFF375F), tr("Appearance", "Görünüm"), tr("Theme, accent, background", "Tema, vurgu, arka plan")) { onOpen(SettingsRoute.APPEARANCE) }
         }
 
         NavGroup {
@@ -238,9 +240,9 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                     Text(tr("Upgrade Saved Songs", "Kayıtlı Şarkıları Yükselt"), style = AppTheme.type.body, color = c.label)
                     Text(
                         when {
-                            upgrading -> tr("Upgrading to 256kbps… $pending left", "256kbps'e yükseltiliyor… $pending kaldı")
-                            pending > 0 -> tr("$pending saved songs will be upgraded to 256kbps on Wi-Fi. $upgraded already are.", "$pending kayıtlı şarkı Wi-Fi'da 256kbps'e yükseltilecek. $upgraded tanesi zaten yükseltildi.")
-                            else -> tr("All saved songs are 256kbps ($upgraded).", "Tüm kayıtlı şarkılar 256kbps ($upgraded).")
+                            upgrading -> tr("Upgrading to 256kbps… %s left", "256kbps'e yükseltiliyor… %1\$s kaldı").format(pending)
+                            pending > 0 -> tr("%s saved songs will be upgraded to 256kbps on Wi-Fi. %s already are.", "%1\$s kayıtlı şarkı Wi-Fi'da 256kbps'e yükseltilecek. %2\$s tanesi zaten yükseltildi.").format(pending, upgraded)
+                            else -> tr("All saved songs are 256kbps (%s).", "Tüm kayıtlı şarkılar 256kbps (%1\$s).").format(upgraded)
                         },
                         style = AppTheme.type.footnote, color = c.secondaryLabel,
                     )
@@ -280,7 +282,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
             val crossfade by connection.settings.crossfadeSeconds.collectAsStateWithLifecycle()
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(
-                    if (crossfade == 0) tr("Off — gapless", "Kapalı — boşluksuz") else tr("$crossfade seconds", "$crossfade saniye"),
+                    if (crossfade == 0) tr("Off — gapless", "Kapalı — boşluksuz") else tr("%s seconds", "%1\$s saniye").format(crossfade),
                     style = AppTheme.type.body, color = c.label,
                 )
                 Text(
@@ -304,6 +306,12 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                 tr("Skip Automatically", "Otomatik Atla"),
                 tr("Skips long intros, instrumental breaks and silence. Off shows a Skip button instead.", "Uzun girişleri, enstrümantal araları ve sessizliği atlar. Kapalıyken bunun yerine Atla düğmesi gösterilir."),
                 autoSkip, connection.settings::setAutoSkip,
+            )
+            val skipSponsors by connection.settings.skipSponsors.collectAsStateWithLifecycle()
+            SwitchRow(
+                tr("Skip Sponsors in Podcasts", "Podcast Reklamlarını Atla"),
+                tr("Jumps over paid reads that listeners have marked. Timings from SponsorBlock (sponsor.ajay.app); not every episode has them.", "Dinleyicilerin işaretlediği reklam bölümlerini atlar. Zamanlamalar SponsorBlock’tan (sponsor.ajay.app); her bölümde bulunmaz."),
+                skipSponsors, connection.settings::setSkipSponsors,
             )
         }
 
@@ -339,7 +347,13 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                 com.enes.liquidtube.ui.components.FilterChips(
                     options = listOf("familiar", "balanced", "discovery"),
                     selected = style,
-                    label = { it.replaceFirstChar { ch -> ch.uppercase() } },
+                    label = {
+                        when (it) {
+                            "familiar" -> tr("Familiar", "Tanıdık")
+                            "discovery" -> tr("Discovery", "Keşif")
+                            else -> tr("Balanced", "Dengeli")
+                        }
+                    },
                     onSelect = connection.settings::setStationStyle,
                     edge = 0.dp,
                 )
@@ -438,7 +452,7 @@ fun DownloadsSettingsScreen(onBack: () -> Unit) {
                     com.enes.liquidtube.ui.components.FilterChips(
                         options = listOf(25, 50, 100, 200),
                         selected = size,
-                        label = { tr("$it songs", "$it şarkı") },
+                        label = { tr("%s songs", "%1\$s şarkı").format(it) },
                         onSelect = { connection.settings.setSmartSize(it); connection.smart.refresh() },
                         edge = 0.dp,
                     )
@@ -459,7 +473,7 @@ fun DownloadsSettingsScreen(onBack: () -> Unit) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 val mb = used / 1_048_576f
                 val usedText = if (mb >= 1024f) "%.1f GB".format(mb / 1024f) else "%.0f MB".format(mb)
-                Text(tr("$usedText used · $cachedCount ${if (cachedCount == 1) "song" else "songs"} ready offline", "$usedText kullanılıyor · $cachedCount şarkı çevrimdışı hazır"), style = AppTheme.type.body, color = c.label)
+                Text(tr("%s used · %s %s ready offline", "%1\$s kullanılıyor · %2\$s şarkı çevrimdışı hazır").format(usedText, cachedCount, if (cachedCount == 1) tr("song", "şarkı") else tr("songs", "şarkı")), style = AppTheme.type.body, color = c.label)
                 Text(
                     tr("Every song you play is saved as it streams, so it works offline afterwards. The least recently played go first when it’s full.", "Çaldığınız her şarkı çalarken kaydedilir, böylece sonra çevrimdışı da çalar. Dolunca en uzun süredir çalınmayanlar silinir."),
                     style = AppTheme.type.footnote, color = c.secondaryLabel,
@@ -495,29 +509,17 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
         SettingsGroup(tr("APPEARANCE", "GÖRÜNÜM")) {
             val accent by connection.settings.accent.collectAsStateWithLifecycle()
             val wash by connection.settings.background.collectAsStateWithLifecycle()
-            Text(tr("Background", "Arka Plan"), style = AppTheme.type.body, color = c.label, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
-            androidx.compose.foundation.lazy.LazyRow(
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
-            ) {
-                items(listOf<com.enes.liquidtube.ui.theme.Wash?>(null) + com.enes.liquidtube.ui.theme.Backgrounds.list) { choice ->
-                    val name = choice?.id ?: "none"
-                    val dark = c.background.red + c.background.green + c.background.blue < 1.5f
-                    androidx.compose.foundation.layout.Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.clickable { connection.settings.setBackground(name) },
-                    ) {
-                        Box(
-                            Modifier.size(48.dp, 72.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                                .background(choice?.let { com.enes.liquidtube.ui.theme.Backgrounds.base(it, c.background, dark) } ?: c.elevated)
-                                .drawBehind { if (choice != null) with(com.enes.liquidtube.ui.theme.Backgrounds) { paint(choice, c.accent, dark) } }
-                                .border(1.dp, c.secondaryLabel, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) { if (wash == name) Icon(Icons.Rounded.Check, null, tint = c.label, modifier = Modifier.size(20.dp)) }
-                        Text(choice?.name ?: tr("None", "Yok"), style = AppTheme.type.footnote, color = c.secondaryLabel)
-                    }
-                }
+            val themeMode by connection.settings.themeMode.collectAsStateWithLifecycle()
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 12.dp)) {
+                Text(tr("Theme", "Tema"), style = AppTheme.type.body, color = c.label)
+                Spacer(Modifier.height(10.dp))
+                val modes = listOf("system", "light", "dark")
+                SegmentedControl(
+                    listOf(tr("System", "Sistem"), tr("Light", "Açık"), tr("Dark", "Koyu")),
+                    selected = modes.indexOf(themeMode).coerceAtLeast(0),
+                ) { connection.settings.setThemeMode(modes[it]) }
             }
+            androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator.copy(alpha = 0.5f))
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(tr("Accent Color", "Vurgu Rengi"), style = AppTheme.type.body, color = c.label)
                 Spacer(Modifier.height(10.dp))
@@ -557,6 +559,10 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
                     Text(tr("Follows the colours of the cover that’s playing.", "Çalan şarkının kapak renklerini izler."), style = AppTheme.type.footnote, color = c.secondaryLabel)
                 }
             }
+            androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator.copy(alpha = 0.5f))
+            Text(tr("Background", "Arka Plan"), style = AppTheme.type.body, color = c.label, modifier = Modifier.padding(start = 16.dp, top = 16.dp))
+            com.enes.liquidtube.ui.components.BackgroundPicker(connection.settings)
+            androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 16.dp, bottom = 6.dp), thickness = 0.5.dp, color = c.separator.copy(alpha = 0.5f))
             val refractionState by connection.settings.glassRefraction.collectAsStateWithLifecycle()
             SwitchRow(
                 tr("Glass Refraction", "Cam Kırılması"),
@@ -584,6 +590,14 @@ fun GeneralSettingsScreen(onBack: () -> Unit) {
     val connection = LocalPlayerConnection.current ?: return
     val c = AppTheme.colors
     SettingsScaffold(tr("General", "Genel"), onBack) {
+        SettingsGroup(tr("PRIVACY", "GİZLİLİK")) {
+            val countPlays by connection.settings.countPlays.collectAsStateWithLifecycle()
+            SwitchRow(
+                tr("Anonymous Usage Data", "Anonim Kullanım Verisi"),
+                tr("How long and when you use the app, which features, and while signed out which songs. Nothing says who you are.", "Uygulamayı ne kadar ve ne zaman kullandığınız, hangi özellikler ve oturum kapalıyken hangi şarkılar. Kim olduğunuz belli olmaz."),
+                countPlays, connection.settings::setCountPlays,
+            )
+        }
         SettingsGroup(tr("AUTOMATIC", "OTOMATİK")) {
             val autoResume by connection.settings.autoResume.collectAsStateWithLifecycle()
             val context = LocalContext.current
@@ -617,7 +631,7 @@ fun GeneralSettingsScreen(onBack: () -> Unit) {
             val alerts by connection.settings.releaseAlerts.collectAsStateWithLifecycle()
             SwitchRow(
                 tr("New Release Alerts", "Yeni Çıkış Bildirimleri"),
-                tr("A notification when artists you follow put out something new. They also show on the New tab.", "Takip ettiğiniz sanatçılar yeni bir şey çıkardığında bildirim gelir. Yeni sekmesinde de görünür."),
+                tr("A notification when artists you follow put out something new, or a podcast you follow has a new episode.", "Takip ettiğiniz sanatçılar yeni bir şey çıkardığında veya takip ettiğiniz bir podcast yeni bölüm yayınladığında bildirim gelir."),
                 alerts, connection.settings::setReleaseAlerts,
             )
         }
@@ -667,7 +681,7 @@ fun AboutSettingsScreen(onBack: () -> Unit) {
                     style = AppTheme.type.body, color = c.label,
                 )
                 Text(
-                    available?.let { tr("Version ${it.versionName} is available.", "${it.versionName} sürümü hazır.") }
+                    available?.let { tr("Version %s is available.", "%1\$s sürümü hazır.").format(it.versionName) }
                         ?: tr("Updates install straight from GitHub, no store needed.", "Güncellemeler mağaza olmadan doğrudan GitHub’dan yüklenir."),
                     style = AppTheme.type.footnote,
                     color = if (available != null) c.accent else c.secondaryLabel,
@@ -870,7 +884,7 @@ fun ImportScreen(onBack: () -> Unit, onOpenCollection: (String) -> Unit, onSignI
                 if (url.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        if (sourceName != null) tr("$sourceName playlist detected", "$sourceName listesi algılandı")
+                        if (sourceName != null) tr("%s playlist detected", "%1\$s listesi algılandı").format(sourceName)
                         else tr("That doesn’t look like a Spotify or Apple Music playlist link.", "Bu bir Spotify veya Apple Music liste bağlantısına benzemiyor."),
                         style = AppTheme.type.footnote,
                         color = if (sourceName != null) Color(0xFF34C759) else c.secondaryLabel,
@@ -912,7 +926,7 @@ fun ImportScreen(onBack: () -> Unit, onOpenCollection: (String) -> Unit, onSignI
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            if (total > 0) tr("Matching songs… $done of $total", "Şarkılar eşleştiriliyor… $total içinden $done")
+                            if (total > 0) tr("Matching songs… %s of %s", "Şarkılar eşleştiriliyor… %2\$s içinden %1\$s").format(done, total)
                             else tr("Reading the playlist…", "Çalma listesi okunuyor…"),
                             style = AppTheme.type.body, color = c.label,
                         )
@@ -939,14 +953,13 @@ fun ImportScreen(onBack: () -> Unit, onOpenCollection: (String) -> Unit, onSignI
             SettingsGroup(tr("DONE", "TAMAMLANDI")) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
                     Text(
-                        tr("Added ${result.matched} of ${result.total} songs to “${result.name}”.",
-                            "“${result.name}” listesine ${result.total} şarkıdan ${result.matched} tanesi eklendi."),
+                        tr("Added %s of %s songs to “%s”.", "“%3\$s” listesine %2\$s şarkıdan %1\$s tanesi eklendi.").format(result.matched, result.total, result.name),
                         style = AppTheme.type.body, color = c.label,
                     )
                     if (result.missed.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            tr("Couldn’t find ${result.missed.size}:", "${result.missed.size} tanesi bulunamadı:"),
+                            tr("Couldn’t find %s:", "%1\$s tanesi bulunamadı:").format(result.missed.size),
                             style = AppTheme.type.footnote.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
                             color = c.secondaryLabel,
                         )
@@ -954,7 +967,7 @@ fun ImportScreen(onBack: () -> Unit, onOpenCollection: (String) -> Unit, onSignI
                             Text("• $it", style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1)
                         }
                         if (result.missed.size > 12) {
-                            Text(tr("…and ${result.missed.size - 12} more", "…ve ${result.missed.size - 12} tane daha"), style = AppTheme.type.footnote, color = c.secondaryLabel)
+                            Text(tr("…and %s more", "…ve %1\$s tane daha").format(result.missed.size - 12), style = AppTheme.type.footnote, color = c.secondaryLabel)
                         }
                     }
                     if (result.playlistId != null) {
@@ -1061,6 +1074,7 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onCheck
             Text(title, style = AppTheme.type.body, color = c.label)
             Text(subtitle, style = AppTheme.type.footnote, color = c.secondaryLabel)
         }
+        Spacer(Modifier.width(14.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange, colors = SwitchGreen)
     }
 }
@@ -1166,3 +1180,26 @@ private val TRANSLATE_LANG_TR = mapOf(
     "de" to "Almanca", "fr" to "Fransızca", "it" to "İtalyanca", "pt" to "Portekizce",
     "ru" to "Rusça", "ar" to "Arapça", "ja" to "Japonca", "ko" to "Korece",
 )
+
+/** One bar with the chosen part filled, as in LiquidSurf. */
+@Composable
+private fun SegmentedControl(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val c = AppTheme.colors
+    Row(
+        Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp))
+            .background(c.label.copy(alpha = 0.07f)).padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        options.forEachIndexed { i, label ->
+            val chosen = i == selected
+            val fill by androidx.compose.animation.animateColorAsState(if (chosen) c.accent else Color.Transparent, label = "segment")
+            Box(
+                Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(fill)
+                    .selectable(chosen, remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, role = androidx.compose.ui.semantics.Role.RadioButton) { onSelect(i) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, style = AppTheme.type.subhead.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = if (chosen) Color.White else c.label, maxLines = 1)
+            }
+        }
+    }
+}

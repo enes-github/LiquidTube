@@ -1,5 +1,8 @@
 package com.enes.liquidtube.sync
 
+import com.enes.liquidtube.data.Show
+import com.enes.liquidtube.data.PodcastStore
+import com.enes.liquidtube.data.EpisodeState
 import com.enes.innertube.models.SongItem
 import com.enes.liquidtube.data.LibraryStore
 import com.enes.liquidtube.data.SearchHistory
@@ -22,6 +25,7 @@ internal class SyncReconciler(
     private val library: LibraryStore,
     private val settings: SettingsStore,
     private val searches: SearchHistory,
+    private val podcasts: PodcastStore,
 ) {
     /** Local changes → records. */
     fun collect(state: SyncState): SyncState {
@@ -59,7 +63,27 @@ internal class SyncReconciler(
 
         collectSettings(state, first, now)
         collectSearches(state, first, now)
+        collectPodcasts(state, first, now)
         return state.copy(imported = true, seenSearch = searches.entries.value.firstOrNull()?.syncKey.orEmpty())
+    }
+
+    private fun collectPodcasts(state: SyncState, first: Boolean, now: Long) {
+        val shows = podcasts.followed.value
+        shows.forEachIndexed { i, show ->
+            if (state.get("podcast", show.browseId) == null && !(first && state.records.containsKey("podcast\n${show.browseId}"))) {
+                state.put("podcast", show.browseId, buildJsonObject {
+                    put("show", syncJson.encodeToJsonElement(Show.serializer(), show))
+                    put("addedAt", now - i)
+                }, if (first) 1L else now)
+            }
+        }
+        val kept = shows.mapTo(HashSet()) { it.browseId }
+        if (!first) state.live("podcast").filter { it.key !in kept }.forEach { state.put("podcast", it.key, JsonNull, now, deleted = true) }
+        podcasts.episodes.value.forEach { (id, place) ->
+            if (place.at > (state.get("episode", id)?.value?.long("at") ?: 0L)) {
+                state.put("episode", id, syncJson.encodeToJsonElement(EpisodeState.serializer(), place), place.at)
+            }
+        }
     }
 
     /** "bucket → id → n" as "bucket:id → n". */
@@ -93,6 +117,7 @@ internal class SyncReconciler(
             put("accent", JsonPrimitive("#%06x".format(argb and 0xFFFFFF)))
         }
         put("background", JsonPrimitive(settings.background.value))
+        put("theme", JsonPrimitive(settings.themeMode.value))
         put("language", JsonPrimitive(settings.appLanguage.value))
         put("translateLyrics", JsonPrimitive(settings.translateLyrics.value))
         put("translateTo", JsonPrimitive(settings.translateTo.value))
@@ -101,8 +126,9 @@ internal class SyncReconciler(
 
     private fun collectSettings(state: SyncState, first: Boolean, now: Long) {
         for ((name, value) in localSettings()) {
-            // Never having picked a background says nothing about what the account should have.
-            if (name == "background" && value.content == "none" && state.seenSettings[name] == null && state.get("setting", name) == null) continue
+            // Never having picked a background or a theme says nothing about what the account should have.
+            val unpicked = (name == "background" && value.content == "none") || (name == "theme" && value.content == "system")
+            if (unpicked && state.seenSettings[name] == null && state.get("setting", name) == null) continue
             val text = value.toString()
             val changed = state.seenSettings[name].let { it != null && it != text }
             if (changed || (state.get("setting", name) == null && first)) {
@@ -150,6 +176,17 @@ internal class SyncReconciler(
 
         applySettings(state)
 
+        podcasts.setFollowed(
+            state.live("podcast").sortedByDescending { it.value.long("addedAt") }.mapNotNull { record ->
+                runCatching { syncJson.decodeFromJsonElement(Show.serializer(), record.value.jsonObject["show"]!!) }.getOrNull()
+            },
+        )
+        podcasts.put(
+            state.live("episode").mapNotNull { record ->
+                runCatching { record.key to syncJson.decodeFromJsonElement(EpisodeState.serializer(), record.value) }.getOrNull()
+            }.toMap(),
+        )
+
         // Genre tiles live only on this phone: keep them where they were.
         val synced = state.live("search").sortedByDescending { it.value.long("at") }.mapNotNull { searchEntryOf(it.value) }
         val genres = searches.entries.value.filterIsInstance<com.enes.liquidtube.data.SearchEntry.Genre>()
@@ -171,6 +208,7 @@ internal class SyncReconciler(
             if (index >= 0 && index != settings.accent.value && settings.accent.value in AccentPalette.indices) settings.setAccent(index)
         }
         value("background")?.contentOrNull?.let { if (it != settings.background.value) settings.setBackground(it) }
+        value("theme")?.contentOrNull?.let { if (it != settings.themeMode.value && it in listOf("system", "light", "dark")) settings.setThemeMode(it) }
         value("language")?.contentOrNull?.let { if (it != settings.appLanguage.value) settings.setAppLanguage(it) }
         value("translateLyrics")?.booleanOrNull?.let { if (it != settings.translateLyrics.value) settings.setTranslateLyrics(it) }
         value("translateTo")?.contentOrNull?.let { if (it != settings.translateTo.value) settings.setTranslateTo(it) }

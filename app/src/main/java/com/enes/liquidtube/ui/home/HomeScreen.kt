@@ -147,6 +147,9 @@ fun FeedScreen(
                 )
             }
         }
+        if (style == FeedStyle.Home && state.selectedChip == null) {
+            item(key = "continue") { com.enes.liquidtube.sync.ContinueCard() }
+        }
         // Offline, Home is only what can play: the online feed comes back with the connection.
         if (!online) return@ScreenScaffold
         if (style == FeedStyle.New && releases.isNotEmpty()) {
@@ -210,7 +213,7 @@ private fun OfflineCard(downloads: Int) {
         androidx.compose.foundation.layout.Column {
             androidx.compose.material3.Text(tr("You’re offline", "Çevrimdışısınız"), style = AppTheme.type.headline, color = c.label)
             androidx.compose.material3.Text(
-                if (downloads > 0) tr("Your $downloads downloaded songs are ready to play.", "$downloads indirilen şarkınız çalmaya hazır.") else tr("Download songs to listen without a connection.", "İnternet bağlantısı olmadan dinlemek için şarkı indirin."),
+                if (downloads > 0) tr("Your %s downloaded songs are ready to play.", "%1\$s indirilen şarkınız çalmaya hazır.").format(downloads) else tr("Download songs to listen without a connection.", "İnternet bağlantısı olmadan dinlemek için şarkı indirin."),
                 style = AppTheme.type.subhead,
                 color = c.secondaryLabel,
             )

@@ -1,5 +1,7 @@
 package com.enes.liquidtube.ui.components
 
+import kotlinx.coroutines.launch
+import com.enes.liquidtube.sync.addToShared
 import com.enes.liquidtube.ui.theme.tr
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -407,6 +409,8 @@ class MenuFactory(
     private val connection: PlayerConnection,
     private val nav: NavActions,
     private val overlay: OverlayController,
+    /** Signed in to YılanSoft: shared playlists can be added to. */
+    private val shares: () -> Boolean = { false },
 ) {
     fun song(song: SongItem, extra: List<MenuAction> = emptyList(), onNavigate: () -> Unit = {}): MenuSpec {
         val isFavorite = connection.library.favorites.value.any { it.id == song.id }
@@ -423,8 +427,8 @@ class MenuFactory(
             },
         )
         val library = buildList {
-            add(MenuAction(tr("Start Station", "İstasyon Başlat"), Icons.Rounded.Sensors) { connection.playSong(song) })
-            if (loggedIn) add(MenuAction(tr("Add to a Playlist…", "Çalma Listesine Ekle…"), Icons.AutoMirrored.Rounded.PlaylistAdd) { overlay.addToPlaylist(listOf(song)) })
+            if (!song.episode) add(MenuAction(tr("Start Station", "İstasyon Başlat"), Icons.Rounded.Sensors) { connection.playSong(song) })
+            if (loggedIn || shares()) add(MenuAction(tr("Add to a Playlist…", "Çalma Listesine Ekle…"), Icons.AutoMirrored.Rounded.PlaylistAdd) { overlay.addToPlaylist(listOf(song)) })
             if (download == null) {
                 add(MenuAction(tr("Download", "İndir"), Icons.Rounded.ArrowCircleDown) { connection.downloads.download(listOf(song)) })
             } else {
@@ -434,15 +438,16 @@ class MenuFactory(
             }
         }
         val go = buildList {
-            song.albumId?.let { id -> add(MenuAction(tr("Go to Album", "Albüme Git"), Icons.Rounded.Album) { onNavigate(); nav.openCollection(id) }) }
+            song.albumId?.let { id -> add(MenuAction(if (song.episode) tr("Go to Podcast", "Podcast’e Git") else tr("Go to Album", "Albüme Git"), Icons.Rounded.Album) { onNavigate(); nav.openCollection(id) }) }
             song.artistId?.let { id -> add(MenuAction(tr("Go to Artist", "Sanatçıya Git"), Icons.Rounded.Person) { onNavigate(); nav.openCollection(id) }) }
         }
+        val file = com.enes.liquidtube.data.LocalMusic.isLocal(song.id)
         return MenuSpec(
             title = song.title,
             subtitle = song.artists,
             artworkUrl = song.thumbnailUrl,
-            quick = quick,
-            groups = listOf(library, go, extra).filter { it.isNotEmpty() },
+            quick = if (file) quick.take(2) else quick,
+            groups = (if (file) listOf(extra) else listOf(library, go, extra)).filter { it.isNotEmpty() },
         )
     }
 
@@ -453,10 +458,12 @@ class MenuFactory(
             val url = when (item.type) {
                 CollectionType.PLAYLIST -> "https://music.youtube.com/playlist?list=${item.browseId.removePrefix("VL")}"
                 CollectionType.ARTIST -> "https://music.youtube.com/channel/${item.browseId}"
-                CollectionType.ALBUM -> "https://music.youtube.com/browse/${item.browseId}"
+                CollectionType.ALBUM, CollectionType.PODCAST -> "https://music.youtube.com/browse/${item.browseId}"
             }
             connection.share(item.title, url)
         }
+        // A show isn't a list of songs to play or download: open it for its episodes.
+        if (item.type == CollectionType.PODCAST) return MenuSpec(title = item.title, subtitle = item.subtitle, artworkUrl = item.thumbnailUrl, quick = listOf(share), groups = emptyList())
         val quick = buildList {
             add(MenuAction(tr("Play", "Çal"), Icons.Rounded.PlayArrow) { connection.playCollection(item.browseId) })
             add(MenuAction(tr("Shuffle", "Karıştır"), Icons.Rounded.Shuffle) { connection.playCollection(item.browseId, shuffle = true) })
@@ -680,14 +687,14 @@ private fun MenuRow(action: MenuAction, hovered: Boolean, controller: OverlayCon
     Row(
         Modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .heightIn(min = 48.dp)
             .menuTarget(controller, action)
             .background(fill.copy(alpha = fill.alpha * hover))
             .pressMenu(onClick = onClick, menu = null, highlight = true)
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 18.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(action.label, style = AppTheme.type.body, color = tint, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(action.label, style = AppTheme.type.body, color = tint, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.width(10.dp))
         Icon(action.icon, null, tint = tint, modifier = Modifier.size(21.dp))
     }
@@ -714,13 +721,18 @@ private fun QuickButton(action: MenuAction, hovered: Boolean, controller: Overla
             scaleX = s; scaleY = s
         })
         Spacer(Modifier.height(6.dp))
+        var size by remember(action.label) { mutableStateOf(11f) }
         Text(
             action.label,
-            style = AppTheme.type.caption2.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+            style = AppTheme.type.caption2.copy(fontSize = size.sp, lineHeight = (size + 2f).sp, fontWeight = FontWeight.Medium),
             color = tint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            maxLines = 2,
             textAlign = TextAlign.Center,
+            // Long languages: wrap between words, and get smaller rather than cut one in half.
+            onTextLayout = { r ->
+                val split = r.lineCount > 1 && action.label.getOrNull(r.getLineEnd(0) - 1)?.isWhitespace() == false
+                if (size > 8f && (split || r.hasVisualOverflow)) size -= 0.5f
+            },
         )
     }
 }
@@ -777,7 +789,7 @@ private fun PlaylistSheetLayer(controller: OverlayController, connection: Player
                     )
                     Text(tr("Add to Playlist", "Çalma Listesine Ekle"), style = AppTheme.type.headline, color = c.label, modifier = Modifier.align(Alignment.Center))
                 }
-                SheetRow(icon = Icons.Rounded.Add, label = tr("New Playlist…", "Yeni Çalma Listesi…"), accent = true) {
+                if (connection.auth.isLoggedIn.value) SheetRow(icon = Icons.Rounded.Add, label = tr("New Playlist…", "Yeni Çalma Listesi…"), accent = true) {
                     close()
                     controller.prompt(
                         PromptSpec(
@@ -787,6 +799,16 @@ private fun PlaylistSheetLayer(controller: OverlayController, connection: Player
                             onConfirm = { name -> connection.createPlaylist(name, shownSongs) },
                         )
                     )
+                }
+                // Playlists made together live on the YılanSoft account, not on YouTube Music.
+                val sync = com.enes.liquidtube.sync.rememberServerSync()
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                com.enes.liquidtube.sync.rememberSharedPlaylists().take(4).forEach { shared ->
+                    SheetRow(artwork = shared.thumbnail, icon = if (shared.thumbnail == null) Icons.Rounded.Add else null, label = shared.title + " · " + tr("Shared", "Ortak")) {
+                        val adding = shownSongs
+                        scope.launch { runCatching { adding.forEach { sync.addToShared(shared.id, it) } } }
+                        close()
+                    }
                 }
                 when (val list = options) {
                     null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {

@@ -52,6 +52,7 @@ object NewReleases {
     private const val TAG = "LiquidTube"
     private const val CHANNEL = "releases"
     private const val WORK = "new-releases"
+    private const val EPISODES = "episodes"
 
     @Serializable
     data class Release(val item: CollectionItem, val artist: String, val foundAt: Long)
@@ -88,7 +89,58 @@ object NewReleases {
         if (System.currentTimeMillis() - last >= maxAgeMs) check(context)
     }
 
+    /**
+     * New episodes of the podcasts you follow. A show's first look only takes note of what is
+     * there, so following one doesn't set off a pile of alerts. No YouTube sign-in is needed.
+     */
+    private suspend fun checkPodcasts(context: Context) {
+        val entry = EntryPointAccessors.fromApplication(context.applicationContext, ReleaseEntryPoint::class.java)
+        val shows = entry.podcasts().followed.value.take(40)
+        val prefs = prefs(context)
+        val gate = Semaphore(4)
+        val fresh = coroutineScope {
+            shows.map { show ->
+                async {
+                    gate.withPermit {
+                        val page = entry.repository().podcast(show.browseId).getOrNull() ?: return@withPermit null
+                        val newest = page.episodes.take(10).map { it.id }
+                        if (newest.isEmpty()) return@withPermit null
+                        val seen = prefs.getStringSet("episodes:" + show.browseId, null)
+                        prefs.edit().putStringSet("episodes:" + show.browseId, (newest + seen.orEmpty()).take(60).toSet()).apply()
+                        if (seen == null) null else page.episodes.take(3).firstOrNull { it.id !in seen }?.let { show to it }
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+        Log.i(TAG, "New episodes: ${shows.size} podcasts checked, ${fresh.size} new")
+        if (fresh.isNotEmpty() && entry.settings().releaseAlerts.value) notifyEpisodes(context, fresh)
+    }
+
+    private fun notifyEpisodes(context: Context, episodes: List<Pair<Show, com.enes.innertube.models.SongItem>>) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(EPISODES, com.enes.liquidtube.ui.theme.tr("New Episodes", "Yeni Bölümler"), NotificationManager.IMPORTANCE_DEFAULT))
+        episodes.take(5).forEach { (show, episode) ->
+            val open = Intent(context, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_OPEN_COLLECTION, show.browseId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            val pi = PendingIntent.getActivity(context, show.browseId.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val n = NotificationCompat.Builder(context, EPISODES)
+                .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                .setContentTitle(com.enes.liquidtube.ui.theme.tr("New episode", "Yeni bölüm") + " · " + show.title)
+                .setContentText(episode.title)
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .setGroup(EPISODES)
+                .build()
+            runCatching { NotificationManagerCompat.from(context).notify(show.browseId.hashCode(), n) }
+        }
+    }
+
     suspend fun check(context: Context): Int = withContext(Dispatchers.IO) {
+        runCatching { checkPodcasts(context) }.onFailure { Log.w(TAG, "New episodes: ${it.message}") }
         val entry = EntryPointAccessors.fromApplication(context.applicationContext, ReleaseEntryPoint::class.java)
         val repository = entry.repository()
         val settings = entry.settings()
@@ -180,6 +232,7 @@ interface ReleaseEntryPoint {
     fun repository(): MusicRepository
     fun settings(): SettingsStore
     fun auth(): AuthStore
+    fun podcasts(): PodcastStore
 }
 
 class ReleaseWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {

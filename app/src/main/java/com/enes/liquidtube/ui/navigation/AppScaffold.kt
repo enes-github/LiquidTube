@@ -2,6 +2,8 @@
 
 package com.enes.liquidtube.ui.navigation
 
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.compose.BackHandler
@@ -158,6 +160,7 @@ private enum class Tab(val icon: ImageVector) {
     Home(Icons.Rounded.Home),
     New(Icons.Rounded.GridView),
     Radio(Icons.Rounded.Sensors),
+    Podcasts(Icons.Rounded.Podcasts),
     Library(Icons.Rounded.LibraryMusic),
     Search(Icons.Rounded.Search);
 
@@ -165,8 +168,25 @@ private enum class Tab(val icon: ImageVector) {
         Home -> tr("Home", "Ana Sayfa")
         New -> tr("New", "Yeni")
         Radio -> tr("Radio", "Radyo")
+        Podcasts -> tr("Podcasts", "Podcast")
         Library -> tr("Library", "Kitaplık")
         Search -> tr("Search", "Ara")
+    }
+}
+
+/**
+ * Whether every tab name fits on one line in [room]. If any doesn't (a small screen, large text,
+ * a long language) the bar shows icons only: all names or none, never broken or shrunk.
+ */
+@Composable
+private fun labelsFit(room: androidx.compose.ui.unit.Dp, size: Float): Boolean {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val style = AppTheme.type.caption2.copy(fontSize = size.sp, fontWeight = FontWeight.SemiBold)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val names = BAR_TABS.map { it.label() }
+    return remember(room, style, density, names) {
+        val most = with(density) { (room - 2.dp).toPx() }
+        names.all { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width <= most }
     }
 }
 
@@ -288,7 +308,8 @@ fun AppScaffold(connection: PlayerConnection) {
         }
     }
     val overlay = remember { OverlayController() }
-    val menus = remember(navActions, overlay) { MenuFactory(connection, navActions, overlay) }
+    val account = com.enes.liquidtube.sync.rememberServerSync()
+    val menus = remember(navActions, overlay) { MenuFactory(connection, navActions, overlay) { account.status.value.signedIn } }
 
     // Each tab's NavHost gets its own back dispatcher. The system back gesture is forwarded
     // (with its progress) to the visible tab only, so the page follows your finger.
@@ -317,18 +338,17 @@ fun AppScaffold(connection: PlayerConnection) {
             com.enes.liquidtube.ui.components.CrashReportSheet()
             // First-launch walkthrough, over everything else, once per install.
             val onboardingSeen by connection.settings.onboardingSeen.collectAsStateWithLifecycle()
+            // Once, after an update: what's new (after the welcome tour, if that shows too).
+            if (onboardingSeen) {
+                val newsContext = androidx.compose.ui.platform.LocalContext.current
+                androidx.compose.runtime.LaunchedEffect(Unit) { com.enes.liquidtube.ui.help.WhatsNew.check(newsContext) }
+                if (com.enes.liquidtube.ui.help.WhatsNew.show) {
+                    Box(Modifier.fillMaxSize().zIndex(49f)) { com.enes.liquidtube.ui.help.WhatsNewScreen() }
+                }
+            }
             if (!onboardingSeen) {
                 Box(Modifier.fillMaxSize().zIndex(50f)) {
                     com.enes.liquidtube.ui.onboarding.OnboardingFlow(onDone = { connection.settings.setOnboardingSeen() })
-                }
-            }
-            // Once, after the welcome tour: what's new in this version.
-            if (onboardingSeen) {
-                val whatsNewContext = androidx.compose.ui.platform.LocalContext.current
-                androidx.compose.runtime.LaunchedEffect(Unit) { com.enes.liquidtube.ui.help.WhatsNew.check(whatsNewContext) }
-                if (com.enes.liquidtube.ui.help.WhatsNew.show) {
-                    // Above the app, like the welcome tour.
-                    Box(Modifier.fillMaxSize().zIndex(49f)) { com.enes.liquidtube.ui.help.WhatsNewScreen() }
                 }
             }
             // The whole screen is recorded for menus/sheets to blur only while one is open:
@@ -510,8 +530,10 @@ private fun TabNavHost(tab: Tab, controller: NavHostController) {
         startDestination = ROOT,
         modifier = Modifier.fillMaxSize(),
         enterTransition = { slideInHorizontally(tween(400, easing = PushEasing)) { it } },
-        exitTransition = { slideOutHorizontally(tween(400, easing = PushEasing)) { -it / 4 } + fadeOut(tween(400), targetAlpha = 0.5f) },
-        popEnterTransition = { slideInHorizontally(tween(400, easing = PushEasing)) { -it / 4 } + fadeIn(tween(400), initialAlpha = 0.5f) },
+        // No fading of the page underneath: half see-through it looked washed out while a back swipe
+        // held it there, then snapped to full strength on release.
+        exitTransition = { slideOutHorizontally(tween(400, easing = PushEasing)) { -it / 4 } },
+        popEnterTransition = { slideInHorizontally(tween(400, easing = PushEasing)) { -it / 4 } },
         popExitTransition = { slideOutHorizontally(tween(400, easing = PushEasing)) { it } },
     ) {
         composable(ROOT) {
@@ -520,6 +542,7 @@ private fun TabNavHost(tab: Tab, controller: NavHostController) {
                 Tab.Home -> HomeScreen()
                 Tab.New -> BrowseScreen()
                 Tab.Radio -> RadioScreen()
+                Tab.Podcasts -> com.enes.liquidtube.ui.library.PodcastsScreen()
                 Tab.Library -> LibraryScreen(
                     onOpenList = { kind -> controller.navigate(if (kind == "replay") "replay" else "library/songs/$kind") },
                     onOpenLibrary = { kind -> controller.navigate("library/grid/$kind") },
@@ -560,8 +583,12 @@ private fun TabNavHost(tab: Tab, controller: NavHostController) {
         ) {
             Page { com.enes.liquidtube.ui.collection.AddSongsScreen(onBack = { controller.popBackStack() }) }
         }
-        composable("collection/{browseId}") {
-            Page { CollectionScreen(onBack = { controller.popBackStack() }) }
+        composable("collection/{browseId}") { entry ->
+            val id = entry.arguments?.getString("browseId").orEmpty()
+            Page {
+                if (id.startsWith("MPSP")) com.enes.liquidtube.ui.collection.PodcastScreen(id) { controller.popBackStack() }
+                else CollectionScreen(onBack = { controller.popBackStack() })
+            }
         }
         composable("account") {
             Page {
@@ -791,6 +818,8 @@ private fun TabRow(
         val count = BAR_TABS.size
         val itemWidth = maxWidth / count
         val itemPx = with(density) { itemWidth.toPx() }
+        val named = labelsFit(itemWidth, 11f)
+        val maxHeightHere = maxHeight
         val widthPx = itemPx * count
 
         var dragging by remember { mutableStateOf(false) }
@@ -844,16 +873,20 @@ private fun TabRow(
                     }
                 },
         ) {
-            // Glass lens / selection pill.
+            // Glass lens / selection mark: always a true circle, reaching a little into the bar's
+            // padding so a tab's name still sits inside it.
+            val round = minOf(itemWidth, maxHeightHere) + 4.dp
+            val lensPx = with(density) { round.toPx() }
+            val dropPx = with(density) { ((maxHeightHere - round) / 2).toPx() }
             Box(
                 Modifier
-                    .offset { IntOffset((center - itemPx / 2).roundToInt(), 0) }
-                    .width(itemWidth)
-                    .fillMaxHeight()
+                    .offset { IntOffset((center - lensPx / 2).roundToInt(), dropPx.roundToInt()) }
+                    // requiredSize: the circle may be taller than the row it rides on.
+                    .requiredSize(round)
                     .graphicsLayer {
                         alpha = indicatorAlpha
-                        scaleX = 1f + 0.22f * lift
-                        scaleY = 1f + 0.32f * lift
+                        scaleX = 1f + 0.27f * lift
+                        scaleY = 1f + 0.27f * lift
                     }
                     .shadow((10 * lift).dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f))
                     .clip(CircleShape)
@@ -880,12 +913,10 @@ private fun TabRow(
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Icon(tab.icon, tab.label(), tint = tint, modifier = Modifier.size(27.dp))
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            tab.label(),
-                            style = AppTheme.type.caption2.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
-                            color = tint,
-                        )
+                        if (named) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(tab.label(), style = AppTheme.type.caption2.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = tint, maxLines = 1, softWrap = false)
+                        }
                     }
                 }
             }
@@ -1016,6 +1047,8 @@ private fun GlassTabRail(
             val count = BAR_TABS.size
             val itemHeight = maxHeight / count
             val itemPx = with(density) { itemHeight.toPx() }
+            val named = labelsFit(RailWidth - 8.dp, 10f)
+            val railWidthHere = maxWidth
             val heightPx = itemPx * count
 
             var dragY by remember { mutableFloatStateOf(0f) }
@@ -1063,16 +1096,18 @@ private fun GlassTabRail(
                         }
                     },
             ) {
-                // Glass lens / selection pill.
+                // Glass lens / selection pill; a true circle when there are only icons.
+                val round = minOf(railWidthHere, itemHeight)
+                val lensPx = with(density) { round.toPx() }
+                val insetPx = with(density) { ((railWidthHere - round) / 2).toPx() }
                 Box(
                     Modifier
-                        .offset { IntOffset(0, (center - itemPx / 2).roundToInt()) }
-                        .fillMaxWidth()
-                        .height(itemHeight)
+                        .offset { IntOffset(insetPx.roundToInt(), (center - lensPx / 2).roundToInt()) }
+                        .size(round)
                         .graphicsLayer {
                             alpha = indicatorAlpha
-                            scaleX = 1f + 0.32f * lift
-                            scaleY = 1f + 0.22f * lift
+                            scaleX = 1f + 0.27f * lift
+                            scaleY = 1f + 0.27f * lift
                         }
                         .shadow((10 * lift).dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f))
                         .clip(CircleShape)
@@ -1099,13 +1134,10 @@ private fun GlassTabRail(
                             verticalArrangement = Arrangement.Center,
                         ) {
                             Icon(tab.icon, tab.label(), tint = tint, modifier = Modifier.size(25.dp))
-                            Spacer(Modifier.height(1.dp))
-                            Text(
-                                tab.label(),
-                                style = AppTheme.type.caption2.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                                color = tint,
-                                maxLines = 1,
-                            )
+                            if (named) {
+                                Spacer(Modifier.height(1.dp))
+                                Text(tab.label(), style = AppTheme.type.caption2.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold), color = tint, maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                 }
@@ -1121,6 +1153,8 @@ object PendingNav {
     val openSearch = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** The "Show more" history page asked the Search tab to run something. */
     val search = kotlinx.coroutines.flow.MutableStateFlow<PendingSearch?>(null)
+    /** A party or shared playlist link that opened the app: "party" or "share", and its code. */
+    val link = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
 }
 
 /** [remember] = false for genre tiles, which record themselves rather than as a typed search. */

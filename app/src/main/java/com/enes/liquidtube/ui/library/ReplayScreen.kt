@@ -201,7 +201,7 @@ fun ReplayScreen(onBack: () -> Unit) {
             }
         }
         if (topSongs.isNotEmpty()) {
-            item(key = "songs-header") { SectionHeader("Top Songs") }
+            item(key = "songs-header") { SectionHeader(tr("Top Songs", "En Çok Dinlenen Şarkılar")) }
             itemsIndexed(topSongs.take(50), key = { _, p -> "r-${p.first.id}" }) { i, (song, ms) ->
                 SongRow(
                     song,
@@ -231,7 +231,7 @@ private fun Stat(value: String, label: String, modifier: Modifier = Modifier) {
 /** "2026-11" → "November 2026". */
 private fun monthLabel(key: String): String = runCatching {
     val d = SimpleDateFormat("yyyy-MM", Locale.US).parse(key)!!
-    SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(d)
+    SimpleDateFormat("MMMM yyyy", Locale.forLanguageTag(com.enes.liquidtube.ui.theme.AppLanguage.effective)).format(d)
 }.getOrDefault(key)
 
 /** "Ariana Grande & The Weeknd" → "Ariana Grande". */

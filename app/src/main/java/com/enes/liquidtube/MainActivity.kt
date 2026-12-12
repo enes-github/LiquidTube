@@ -32,6 +32,16 @@ class MainActivity : ComponentActivity() {
 
     /** A notification (new release) asked to open an album or single. */
     private fun handleIntent(intent: android.content.Intent?) {
+        if (intent?.action == android.content.Intent.ACTION_VIEW) {
+            // yilansoft.com/liquidtube/webplayer/party/<code>, /share/<id> or /together/<id>
+            val path = intent.data?.pathSegments.orEmpty()
+            if (path.size == 4 && (path[2] == "party" || path[2] == "share" || path[2] == "together")) {
+                com.enes.liquidtube.ui.navigation.PendingNav.link.value = path[2] to path[3]
+                com.enes.liquidtube.data.Usage.feature("link_open")
+                intent.data = null
+                return
+            }
+        }
         if (intent?.action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
             val query = intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty().trim()
             // An empty query ("play some music") resumes what you were listening to.
@@ -93,10 +103,22 @@ class MainActivity : ComponentActivity() {
             val accentIndex by playerConnection.settings.accent.collectAsStateWithLifecycle()
             val refraction by playerConnection.settings.glassRefraction.collectAsStateWithLifecycle()
             val wash by playerConnection.settings.background.collectAsStateWithLifecycle()
+            val themeMode by playerConnection.settings.themeMode.collectAsStateWithLifecycle()
+            val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val dark = when (themeMode) { "light" -> false; "dark" -> true; else -> systemDark }
+            // The status and navigation icons, and the window behind the pages, follow the app's choice.
+            androidx.compose.runtime.SideEffect {
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(if (dark) android.graphics.Color.BLACK else android.graphics.Color.WHITE))
+            }
             val fromArtwork = accentIndex == com.enes.liquidtube.ui.theme.ACCENT_ARTWORK
             val playing by playerConnection.current.collectAsStateWithLifecycle()
             val artAccent = com.enes.liquidtube.ui.theme.rememberArtworkAccent(if (fromArtwork) playing?.thumbnailUrl else null)
             LiquidTubeTheme(
+                darkTheme = dark,
                 accent = if (fromArtwork) artAccent
                     else com.enes.liquidtube.ui.theme.AccentPalette.getOrNull(accentIndex)?.second
                         ?: com.enes.liquidtube.ui.theme.AppleRed,
@@ -126,6 +148,7 @@ class MainActivity : ComponentActivity() {
                 var launching by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(true) }
                 androidx.compose.foundation.layout.Box {
                     AppScaffold(connection = playerConnection)
+                    com.enes.liquidtube.sync.LinkSheet(playerConnection)
                     if (launching) com.enes.liquidtube.ui.launch.LaunchOverlay(onFinished = { launching = false })
                 }
             }

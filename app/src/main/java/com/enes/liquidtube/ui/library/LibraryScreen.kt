@@ -1,5 +1,8 @@
 package com.enes.liquidtube.ui.library
 
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import com.enes.liquidtube.sync.createShared
+import androidx.compose.material.icons.rounded.Group
 import com.enes.liquidtube.ui.components.uniqueKeys
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.Dp
@@ -156,17 +159,23 @@ fun LibraryScreen(onOpenList: (String) -> Unit, onOpenLibrary: (String) -> Unit)
         add(PinCard(tr("Replay", "Replay"), tr("Your month in music", "Aylık müzik özeti"), replayArt, Icons.Rounded.Insights, PinOrange) { onOpenList("replay") })
         if (loggedIn) add(PinCard(tr("Liked Songs", "Beğenilen Şarkılar"), "YouTube Music", emptyList(), Icons.Rounded.Favorite, PinPink) { nav.openCollection("VLLM") })
         add(PinCard(tr("Downloaded", "İndirilenler"), songCount(downloaded.size), downloaded.art(), Icons.Rounded.DownloadDone, PinGreen) { onOpenList("downloads") })
+        add(PinCard(tr("On This Phone", "Bu Telefonda"), tr("Your music files", "Müzik dosyalarınız"), emptyList(), Icons.Rounded.PhoneAndroid, PinBlue) { onOpenList("local") })
         if (smartOn || offlineMix.isNotEmpty()) {
             val planned = (offlineMix + mixPlan).distinctBy { it.id }.size
             add(PinCard(
                 tr("Offline Mix", "Çevrimdışı Miks"),
-                if (planned > offlineMix.size) "${offlineMix.size} / ${songCount(planned)} \u00B7 Auto" else "${songCount(offlineMix.size)} \u00B7 Auto",
+                if (planned > offlineMix.size) "${offlineMix.size} / ${songCount(planned)} \u00B7 " + tr("Auto", "Otomatik") else "${songCount(offlineMix.size)} \u00B7 " + tr("Auto", "Otomatik"),
                 offlineMix.art(), Icons.Rounded.AutoAwesome, PinPurple,
             ) { onOpenList("offline") })
         }
     }
 
     val across = if (isLandscape()) 6 else 2 // landscape: all the pins in one row
+    val sync = com.enes.liquidtube.sync.rememberServerSync()
+    val syncStatus by sync.status.collectAsStateWithLifecycle()
+    val shared = com.enes.liquidtube.sync.rememberSharedPlaylists()
+    val overlay = com.enes.liquidtube.ui.components.LocalOverlay.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     ScreenScaffold(tr("Library", "Kitaplık"), trailing = { AccountButton() }) {
         itemsIndexed(pins.chunked(across), key = { i, _ -> "pins-$i" }) { row, pair ->
             Row(
@@ -175,6 +184,37 @@ fun LibraryScreen(onOpenList: (String) -> Unit, onOpenLibrary: (String) -> Unit)
             ) {
                 pair.forEach { PinnedCard(it, Modifier.weight(1f)) }
                 repeat(across - pair.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+
+        // Friends, and playlists made together. Both need the YılanSoft account.
+        if (syncStatus.signedIn) item(key = "together") {
+            Column(Modifier.appear(2)) {
+                SectionHeader(tr("Together", "Birlikte"))
+                TogetherRow(Icons.Rounded.Group, tr("Friends", "Arkadaşlar"), tr("What your friends play", "Arkadaşlarınız ne dinliyor"), null) {
+                    com.enes.liquidtube.ui.navigation.PendingNav.link.value = "friends" to ""
+                }
+                shared.forEach { list ->
+                    TogetherRow(Icons.Rounded.Group, list.title, (if (list.mine) tr("Yours", "Sizin") else list.by) + " · " + songCount(list.songs), list.thumbnail) {
+                        com.enes.liquidtube.ui.navigation.PendingNav.link.value = "together" to list.id
+                    }
+                }
+                val untitled = tr("Playlist", "Liste")
+                TogetherRow(Icons.Rounded.Add, tr("New Shared Playlist", "Yeni Ortak Liste"), tr("A playlist your friends can add to", "Arkadaşlarınızın da ekleyebileceği bir liste"), null) {
+                    overlay.prompt(
+                        com.enes.liquidtube.ui.components.PromptSpec(
+                            title = tr("New Shared Playlist", "Yeni Ortak Liste"),
+                            placeholder = tr("Playlist Name", "Çalma Listesi Adı"),
+                            confirm = tr("Create", "Oluştur"),
+                            onConfirm = { name ->
+                                scope.launch {
+                                    runCatching { sync.createShared(name.ifBlank { untitled }, emptyList()) }
+                                        .onSuccess { com.enes.liquidtube.ui.navigation.PendingNav.link.value = "together" to it }
+                                }
+                            },
+                        ),
+                    )
+                }
             }
         }
 
@@ -441,9 +481,29 @@ enum class SongSort(private val en: String, private val trText: String) {
     val label get() = tr(en, trText)
 }
 
+@Composable
+private fun TogetherRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, art: String?, onClick: () -> Unit) {
+    val c = AppTheme.colors
+    Row(
+        Modifier.fillMaxWidth().bounceClick(onClick = onClick).padding(horizontal = Gutter, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (art != null) com.enes.liquidtube.ui.components.Artwork(art, Modifier.size(48.dp), corner = 8.dp, small = true)
+        else Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(c.fill), contentAlignment = Alignment.Center) {
+            androidx.compose.material3.Icon(icon, null, tint = c.accent, modifier = Modifier.size(24.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            androidx.compose.material3.Text(title, style = AppTheme.type.body, color = c.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            androidx.compose.material3.Text(subtitle, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
+}
+
 /** Favorites / Downloaded / Recently Played, in the same style as the playlist pages. */
 @Composable
 fun SongListScreen(kind: String, onBack: () -> Unit) {
+    if (kind == "local") return LocalSongsScreen(onBack)
     val connection = LocalPlayerConnection.current ?: return
     val favorites by connection.library.favorites.collectAsStateWithLifecycle()
     val recents by connection.library.recents.collectAsStateWithLifecycle()
@@ -464,7 +524,7 @@ fun SongListScreen(kind: String, onBack: () -> Unit) {
             d?.isDone == true -> null
             d?.state == androidx.media3.exoplayer.offline.Download.STATE_FAILED -> tr("Couldn\u2019t download", "İndirilemedi")
             !online -> tr("Waiting for a connection", "Bağlantı bekleniyor")
-            d?.state == androidx.media3.exoplayer.offline.Download.STATE_DOWNLOADING && d.percent > 0f -> tr("Downloading ${d.percent.toInt()}%", "İndiriliyor %${d.percent.toInt()}")
+            d?.state == androidx.media3.exoplayer.offline.Download.STATE_DOWNLOADING && d.percent > 0f -> tr("Downloading %s%%", "İndiriliyor %%%1\$s").format(d.percent.toInt())
             d?.state == androidx.media3.exoplayer.offline.Download.STATE_DOWNLOADING -> tr("Downloading\u2026", "İndiriliyor…")
             !onCellularToo && kind == "offline" && !connection.network.isUnmetered() -> tr("Waiting for Wi-Fi", "Wi-Fi bekleniyor")
             else -> tr("Waiting to download", "İndirmeyi bekliyor")
@@ -629,7 +689,7 @@ fun SongListScreen(kind: String, onBack: () -> Unit) {
             if (waiting > 0) {
                 item(key = "pending-note") {
                     Text(
-                        tr("${songs.size - waiting} of ${songs.size} ready offline \u00B7 $waiting still downloading", "${songs.size} şarkıdan ${songs.size - waiting} tanesi çevrimdışı hazır \u00B7 $waiting tanesi indiriliyor"),
+                        tr("%s of %s ready offline \u00B7 %s still downloading", "%2\$s şarkıdan %1\$s tanesi çevrimdışı hazır \u00B7 %3\$s tanesi indiriliyor").format(songs.size - waiting, songs.size, waiting),
                         style = AppTheme.type.footnote,
                         color = AppTheme.colors.secondaryLabel,
                         modifier = Modifier.padding(horizontal = Gutter).padding(top = 14.dp),
@@ -724,7 +784,7 @@ fun LibraryGridScreen(onBack: () -> Unit, viewModel: LibraryGridViewModel = hilt
 
     ScreenScaffold(kind.title(), onBack = onBack, backdropUrl = state.items.firstOrNull()?.thumbnailUrl, backdropGlow = true) {
         if (state.items.size > 6) {
-            item(key = "find") { FindField(query, tr("Find in ${kind.title()}", "${kind.title()} içinde ara")) { query = it } }
+            item(key = "find") { FindField(query, tr("Find in %s", "%1\$s içinde ara").format(kind.title())) { query = it } }
         }
         if (state.items.size > 1) {
             item(key = "filters") {
@@ -866,4 +926,4 @@ enum class LibraryFilter {
 
 /** "1 song", "12 songs". */
 @Composable
-private fun songCount(n: Int) = if (n == 1) tr("1 song", "1 şarkı") else tr("$n songs", "$n şarkı")
+private fun songCount(n: Int) = if (n == 1) tr("1 song", "1 şarkı") else tr("%s songs", "%1\$s şarkı").format(n)
