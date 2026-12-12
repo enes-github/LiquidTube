@@ -13,9 +13,9 @@
 
 <p align="center">
   <img src="docs/screenshots/home.jpg" width="200">
+  <img src="docs/screenshots/podcasts.jpg" width="200">
   <img src="docs/screenshots/now-playing.jpg" width="200">
   <img src="docs/screenshots/lyrics.jpg" width="200">
-  <img src="docs/screenshots/artist.jpg" width="200">
 </p>
 
 > A personal project, not affiliated with Apple, Google or YouTube. You sign in with
@@ -40,6 +40,39 @@ cover, and a player that springs open from the mini-player.
   <img src="docs/screenshots/now-playing.jpg" width="220">
   <img src="docs/screenshots/lyrics.jpg" width="220">
   <img src="docs/screenshots/queue.jpg" width="220">
+</p>
+
+### 🎙️ Podcasts
+- A **Podcasts** tab with shows picked from what you play, topic chips (News, True Crime, Science, Comedy… 23 in all),
+  popular shows with their subscriber counts, and **Because you played…**.
+- **Follow** shows. Every episode remembers where you stopped, on this phone and your other devices.
+- **Back 15 s / forward 30 s** buttons, a notification for **new episodes**, and **sponsor reads skipped** when
+  listeners have marked them (SponsorBlock).
+- Search has **Podcasts** and **Episodes** filters, biggest shows first; a search like "true crime" leads with podcasts.
+
+<p align="center">
+  <img src="docs/screenshots/podcasts.jpg" width="220">
+  <img src="docs/screenshots/podcast-show.jpg" width="220">
+  <img src="docs/screenshots/search-podcasts.jpg" width="220">
+</p>
+
+### ▶️ Continue Listening, on every device
+Music and podcasts each keep their own place, on this phone and your other devices. Slide through the cards
+on Home; the newest comes first. Pick up on the **web player** at `yilansoft.com/liquidtube/webplayer`, control
+your phone from it, or move the music across.
+
+### 👥 Together
+**Shared playlists** friends can add to, **friends** (they see nothing until you turn sharing on), **friend mixes**,
+**party mode** and **Listen Along**. Play your own music files from **On This Phone**: nothing about them leaves the phone.
+
+### 🌗 Make it yours
+**System, Light or Dark**, an accent colour and a background for the app; they follow your YılanSoft account
+to your other devices unless an app keeps its own style.
+
+<p align="center">
+  <img src="docs/screenshots/appearance.jpg" width="220">
+  <img src="docs/screenshots/whats-new.jpg" width="220">
+  <img src="docs/screenshots/library.jpg" width="220">
 </p>
 
 ### 🔎 Browse & search
