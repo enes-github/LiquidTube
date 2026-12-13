@@ -1,8 +1,10 @@
 name: Health check
 
-# Every day, test the parts of YouTube Music LiquidTube depends on (search, home, albums,
-# radio, playing a song, lyrics). YouTube changes these without notice; when something
-# breaks, an issue is opened so it's known before users notice.
+# Every day, test everything LiquidTube depends on: the parts of YouTube Music the app calls
+# itself (search, home, albums, radio, playing a song, lyrics), and the online services behind
+# it on yilansoft.com (accounts and sync, web player, radio, On Air, podcasts, lyrics, mail,
+# downloads, app links), including the server's own deep check. When something breaks, an
+# issue is opened so it's known before users notice.
 
 on:
   schedule:
@@ -33,6 +35,11 @@ jobs:
         continue-on-error: true
         run: ./gradlew :innertube:testDebugUnitTest --no-daemon
 
+      - name: Check the online services
+        id: online
+        continue-on-error: true
+        run: python3 .github/scripts/online_health.py liquidtube > online.md
+
       - name: Summarise
         id: summary
         if: always()
@@ -56,10 +63,16 @@ jobs:
           print("\n".join(sorted(rows)) or "| ⚠️ | The checks didn't run (build failed) |")
           open("failed.txt", "w").write(",".join(failed))
           EOF
+          printf '\n### Online services\n\n' >> summary.md
+          cat online.md >> summary.md 2>/dev/null || echo "The online check didn't run." >> summary.md
+          if [ -s online-failed.txt ]; then
+            [ -s failed.txt ] && printf ', ' >> failed.txt
+            cat online-failed.txt >> failed.txt
+          fi
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Open or update the issue
-        if: steps.tests.outcome == 'failure'
+        if: steps.tests.outcome == 'failure' || steps.online.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -75,7 +88,7 @@ jobs:
           exit 1
 
       - name: Close the issue when everything works again
-        if: steps.tests.outcome == 'success'
+        if: steps.tests.outcome == 'success' && steps.online.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

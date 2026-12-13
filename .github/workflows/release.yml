@@ -89,6 +89,28 @@ jobs:
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk "dist/LiquidTube-${{ steps.ver.outputs.version }}.apk"
 
+      # Nothing is published unless the tests pass and the signed APK itself opens without
+      # crashing on an emulator (shrinking can break a release build that debug builds hide).
+      - name: Unit tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Allow the emulator to use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Open the signed APK on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disk-size: 6000M
+          ram-size: 4096M
+          script: bash .github/scripts/release_smoke.sh com.enes.liquidtube "dist/LiquidTube-${{ steps.ver.outputs.version }}.apk"
+
       # Hand-written notes in docs/release-notes/<tag>.md if there are any (they also
       # show in the in-app update sheet), otherwise GitHub's generated list of changes.
       - name: Pick the release notes

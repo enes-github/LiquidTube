@@ -39,5 +39,47 @@ jobs:
 
       # assembleRelease runs R8/shrinking (where releases usually break). The live YouTube
       # tests are flaky and belong to the daily health check, so they're not a build gate.
+      - name: Unit tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
       - name: Build release APK (debug-signed)
         run: ./gradlew :app:assembleRelease --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-apk
+          path: app/build/outputs/apk/release/*.apk
+          retention-days: 3
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: unit-test-results
+          path: app/build/reports/tests
+
+  # The minified release build, opened on an emulator: catches what only shrinking breaks
+  # (LiquidSurf 1.5.1 crashed on launch only in its release build).
+  release-launch:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-apk
+          path: apk
+      - name: Allow the emulator to use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disk-size: 6000M
+          ram-size: 4096M
+          script: bash .github/scripts/release_smoke.sh com.enes.liquidtube "$(ls apk/*.apk | head -1)"
