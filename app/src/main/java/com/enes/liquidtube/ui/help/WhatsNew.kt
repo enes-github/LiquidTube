@@ -68,7 +68,7 @@ import kotlinx.coroutines.delay
  * something to see: change [VERSION], the items and their pictures.
  */
 object WhatsNew {
-    private const val VERSION = "0.7.0"
+    private const val VERSION = "0.7.1"
     var show by mutableStateOf(false)
 
     private fun prefs(context: Context) = context.getSharedPreferences("whats_new", Context.MODE_PRIVATE)
