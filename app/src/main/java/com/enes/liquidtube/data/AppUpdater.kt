@@ -52,7 +52,7 @@ import java.util.concurrent.TimeUnit
  */
 object AppUpdater {
     private const val TAG = "LiquidTube"
-    private const val CHANNEL = "updates"
+    private const val CHANNEL = "updates_v2"
     private const val WORK = "app-update-check"
     private const val NOTIFICATION_ID = 7001
 
@@ -92,11 +92,11 @@ object AppUpdater {
     private fun prefs(context: Context) = context.getSharedPreferences("app_update", Context.MODE_PRIVATE)
 
     fun init(context: Context) {
-        val request = PeriodicWorkRequestBuilder<UpdateWorker>(12, TimeUnit.HOURS)
+        val request = PeriodicWorkRequestBuilder<UpdateWorker>(4, TimeUnit.HOURS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setInitialDelay(2, TimeUnit.HOURS)
+            .setInitialDelay(30, TimeUnit.MINUTES)
             .build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, request)
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
 
     /** Whether automatic update checks are on (Settings → Updates). Default on. */
@@ -254,8 +254,10 @@ object AppUpdater {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         val nm = context.getSystemService(NotificationManager::class.java)
-        // IMPORTANCE_LOW: it appears in the shade, but stays silent (no sound, no heads-up).
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "App Updates", NotificationManager.IMPORTANCE_LOW))
+        val lang = com.enes.liquidtube.ui.theme.AppLanguage.effective.take(2)
+        // Heard like any other message: people did not notice the quiet one.
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, when (lang) { "tr" -> "Uygulama güncellemeleri"; "de" -> "App-Updates"; "es" -> "Actualizaciones"; else -> "App updates" }, NotificationManager.IMPORTANCE_DEFAULT))
+        val notes = ReleaseNotes.forLanguage(info.notes, lang).take(400)
         val open = Intent(context, MainActivity::class.java)
             .putExtra(MainActivity.EXTRA_SHOW_UPDATE, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -265,12 +267,17 @@ object AppUpdater {
         )
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
-            .setContentTitle("Update available")
-            .setContentText("LiquidTube ${info.versionName} is ready to install")
+            .setContentTitle(when (lang) { "tr" -> "Güncelleme var"; "de" -> "Update verfügbar"; "es" -> "Actualización disponible"; else -> "Update available" })
+            .setContentText(when (lang) {
+                "tr" -> "LiquidTube ${info.versionName} yüklemeye hazır"
+                "de" -> "LiquidTube ${info.versionName} ist bereit zur Installation"
+                "es" -> "LiquidTube ${info.versionName} está lista para instalar"
+                else -> "LiquidTube ${info.versionName} is ready to install"
+            })
+            .also { if (notes.isNotBlank()) it.setStyle(NotificationCompat.BigTextStyle().bigText(notes)) }
             .setContentIntent(pi)
             .setAutoCancel(true)
-            .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
         runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, n) }
     }

@@ -22,6 +22,8 @@ class App : Application(), SingletonImageLoader.Factory {
         com.enes.liquidtube.data.NewReleases.init(this)
         com.enes.liquidtube.data.AutoBackup.init(this)
         com.enes.liquidtube.data.AppUpdater.init(this)
+        com.enes.liquidtube.sync.SocialAlerts.init(this)
+        com.enes.liquidtube.data.RadioLive.init(this)
         com.enes.liquidtube.data.Shortcuts.refresh(this)
         com.enes.liquidtube.data.Usage.init(
             this,

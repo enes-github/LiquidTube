@@ -48,6 +48,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Celebration
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
@@ -59,6 +61,8 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Star
@@ -414,7 +418,18 @@ class MenuFactory(
     /** Signed in to YılanSoft: shared playlists can be added to. */
     private val shares: () -> Boolean = { false },
 ) {
+    /** A live station is not a song: save it, or read about it. */
+    private fun liveStationMenu(song: SongItem, onNavigate: () -> Unit): MenuSpec {
+        val saved = com.enes.liquidtube.data.RadioLive.isFavorite(com.enes.liquidtube.data.RadioLive.stationId(song.id))
+        val quick = listOf(
+            MenuAction(if (saved) tr("Remove Station", "İstasyonu Kaldır") else tr("Save Station", "İstasyonu Kaydet"), if (saved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder) { connection.toggleFavorite(song) },
+            MenuAction(tr("Station Info", "İstasyon Bilgisi"), Icons.Rounded.Sensors) { onNavigate(); com.enes.liquidtube.ui.navigation.PendingNav.link.value = "station" to com.enes.liquidtube.data.RadioLive.stationId(song.id) },
+        )
+        return MenuSpec(title = song.title, subtitle = song.artists, artworkUrl = song.thumbnailUrl, quick = quick, groups = emptyList())
+    }
+
     fun song(song: SongItem, extra: List<MenuAction> = emptyList(), onNavigate: () -> Unit = {}): MenuSpec {
+        if (com.enes.liquidtube.data.RadioLive.isLive(song.id)) return liveStationMenu(song, onNavigate)
         val isFavorite = connection.library.favorites.value.any { it.id == song.id }
         val download = connection.downloads.downloads.value[song.id]
         val loggedIn = connection.auth.isLoggedIn.value
@@ -431,6 +446,20 @@ class MenuFactory(
         val library = buildList {
             if (!song.episode) add(MenuAction(tr("Start Station", "İstasyon Başlat"), Icons.Rounded.Sensors) { connection.playSong(song) })
             if (loggedIn || shares()) add(MenuAction(tr("Add to a Playlist…", "Çalma Listesine Ekle…"), Icons.AutoMirrored.Rounded.PlaylistAdd) { overlay.addToPlaylist(listOf(song)) })
+            // In somebody's party: a song can go straight to its queue, from anywhere in the app.
+            com.enes.liquidtube.sync.PartyState.active.value?.let { party ->
+                if (!song.episode && !com.enes.liquidtube.data.LocalMusic.isLocal(song.id)) add(MenuAction(tr("Add to queue in %s", "%s sırasına ekle").format(party.name), Icons.Rounded.Celebration) {
+                    com.enes.liquidtube.sync.PartyState.addAsync(song)
+                })
+            }
+            if (!song.episode && !com.enes.liquidtube.data.LocalMusic.isLocal(song.id)) add(MenuAction(tr("Group Session", "Grup Oturumu"), Icons.Rounded.Group) {
+                com.enes.liquidtube.ui.navigation.PendingNav.partySong.value = song
+                com.enes.liquidtube.ui.navigation.PendingNav.link.value = "grouphost" to ""
+            })
+            if (!song.episode && !com.enes.liquidtube.data.LocalMusic.isLocal(song.id)) add(MenuAction(tr("Party Mode", "Parti Modu"), Icons.Rounded.Celebration) {
+                com.enes.liquidtube.ui.navigation.PendingNav.partySong.value = song
+                com.enes.liquidtube.ui.navigation.PendingNav.link.value = "partyhost" to ""
+            })
             if (download == null) {
                 add(MenuAction(tr("Download", "İndir"), Icons.Rounded.ArrowCircleDown) { connection.downloads.download(listOf(song)) })
             } else {

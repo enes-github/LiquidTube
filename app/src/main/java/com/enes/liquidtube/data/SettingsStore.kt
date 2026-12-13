@@ -267,6 +267,15 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_RELEASES, enabled).apply()
     }
 
+    private val _socialAlerts = MutableStateFlow(prefs.getBoolean(KEY_SOCIAL, true))
+    /** Notify about friend requests and changes to playlists shared with friends. */
+    val socialAlerts: StateFlow<Boolean> = _socialAlerts.asStateFlow()
+
+    fun setSocialAlerts(enabled: Boolean) {
+        _socialAlerts.value = enabled
+        prefs.edit().putBoolean(KEY_SOCIAL, enabled).apply()
+    }
+
     private val _autoUpdate = MutableStateFlow(prefs.getBoolean(AppUpdater.KEY_AUTO_CHECK, true))
     /** Check GitHub for a newer LiquidTube and offer to install it. */
     val autoUpdateCheck: StateFlow<Boolean> = _autoUpdate.asStateFlow()
@@ -315,6 +324,7 @@ class SettingsStore @Inject constructor(
         const val KEY_TRANSLATE_TO = "translate_to"
         const val KEY_LOCK_LYRICS = "lock_lyrics"
         const val KEY_RELEASES = "release_alerts"
+        const val KEY_SOCIAL = "social_alerts"
         const val KEY_EQ = "eq_preset"
         const val KEY_SOUNDCHECK = "sound_check"
         const val KEY_STATION = "station_style"

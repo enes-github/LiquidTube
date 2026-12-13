@@ -618,7 +618,7 @@ private fun AlbumPage(page: BrowsePage, title: TitleState, onLoadMore: () -> Uni
                     modifier = Modifier.animateItem(fadeInSpec = tween(320), placementSpec = spring(dampingRatio = 0.86f, stiffness = 380f, visibilityThreshold = IntOffset.VisibilityThreshold), fadeOutSpec = tween(220)),
                     // Not while editing, so it never fights the reorder/remove controls.
                     enabled = !editing,
-                    onEnqueue = { connection.addToQueue(song) },
+                    onEnqueue = { com.enes.liquidtube.ui.components.addForSwipe(connection, song) },
                 ) {
                 SongRow(
                     song,
@@ -741,7 +741,7 @@ internal fun PlaylistPill(icon: androidx.compose.ui.graphics.vector.ImageVector,
         Modifier
             .height(38.dp)
             .bounceClick(pressedScale = 0.94f, onClick = onClick)
-            .glassChip(tint = if (active) c.accent.copy(alpha = 0.9f) else cardTint(c.isDark), corner = 19.dp, rim = if (c.isDark) 0.3f else 0.8f)
+            .glassChip(tint = if (active) c.accent.copy(alpha = 0.92f) else if (c.isDark) Color(0xFF2A2A2E).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.88f), corner = 19.dp, rim = if (c.isDark) 0.3f else 0.8f)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

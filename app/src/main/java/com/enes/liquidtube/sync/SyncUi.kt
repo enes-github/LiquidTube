@@ -662,7 +662,8 @@ private fun PartyAndDevices(sync: ServerSync) {
     GroupLabel(tr("Party Mode", "Parti Modu"))
     Group {
         ActionRow(tr("Invite Friends to Add Songs", "Arkadaşları Şarkı Eklemeye Çağır"), Icons.Rounded.Celebration, chip = c.accent) {
-            scope.launch { sync.startParty()?.let { shareText(context, it) } }
+            com.enes.liquidtube.ui.navigation.PendingNav.partySong.value = null
+            com.enes.liquidtube.ui.navigation.PendingNav.link.value = "partyhost" to ""
         }
     }
     Note(tr("Sends a link. Songs your friends pick join the queue on this phone while LiquidTube is open or playing.",

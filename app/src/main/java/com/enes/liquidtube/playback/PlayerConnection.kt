@@ -35,7 +35,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /** One entry of the up-next list: its index in the player's queue plus the song. */
-data class QueueEntry(val index: Int, val song: SongItem)
+data class QueueEntry(val index: Int, val song: SongItem, val auto: Boolean = false)
 
 /**
  * Owns the MediaController bound to [PlaybackService] and exposes player state as
@@ -61,6 +61,146 @@ class PlayerConnection @Inject constructor(
     private var connecting = false
     private val pending = ArrayDeque<(MediaController) -> Unit>()
     private var radioJob: Job? = null
+
+    // ------------------------------------------------- group session (this phone follows a host)
+
+    /** This phone plays what a group session's host plays; the host decides, so most controls wait. */
+    @Volatile var groupFollowing = false
+    /** True while the follower itself moves the player, so its own moves are not mistaken for the listener's. */
+    @Volatile private var groupApplying = false
+    /** Called when the listener starts music of their own: they leave the session (and can come back). */
+    var onGroupLeave: (() -> Unit)? = null
+    /** Called with a song when a follower adds one: it goes to the host's queue, not this phone's. */
+    var onGroupAdd: ((SongItem) -> Unit)? = null
+
+    /** True (with a word about why) when this phone follows a group session or a station and the move is not its own to make. */
+    private fun memberBlocked(pause: Boolean = false): Boolean {
+        if (groupApplying) return false
+        if (groupFollowing) { toast(tr("The host controls the group session", "Grup oturumunu ev sahibi yönetir")); return true }
+        if (onAirFollowing && !pause) { toast(tr("This is live radio: you can't skip or seek", "Bu canlı radyo: atlayamaz veya sarama yapamazsınız")); return true }
+        return false
+    }
+    private fun leaveGroupForOwnMusic() {
+        if (groupFollowing && !groupApplying) onGroupLeave?.invoke()
+        if (onAirFollowing && !groupApplying) stopOnAir()
+    }
+
+    // ------------------------------------------------- live radio, and On Air stations
+
+    /** The On Air station this phone is tuned to, if any. */
+    private val _onAir = MutableStateFlow<String?>(null)
+    val onAir: StateFlow<String?> = _onAir.asStateFlow()
+    @Volatile var onAirFollowing = false
+    private var onAirJob: kotlinx.coroutines.Job? = null
+    private val onAirKick = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    /** A real radio station: one song-shaped item with no length and no queue after it. */
+    /** The stations around the one playing (the list it was picked from), so Next and Previous change channel. */
+    private var liveList: List<com.enes.liquidtube.data.LiveStation> = emptyList()
+
+    fun playLive(station: com.enes.liquidtube.data.LiveStation, among: List<com.enes.liquidtube.data.LiveStation> = emptyList()) {
+        if (among.size > 1) liveList = among else if (liveList.none { it.id == station.id }) liveList = emptyList()
+        play(listOf(com.enes.liquidtube.data.RadioLive.song(station)), radio = false)
+    }
+
+    /** Next or previous channel while a live station plays; false when something else is playing. */
+    private fun liveStep(by: Int): Boolean {
+        val id = current.value?.id ?: return false
+        if (!com.enes.liquidtube.data.RadioLive.isLive(id)) return false
+        val sid = com.enes.liquidtube.data.RadioLive.stationId(id)
+        fun go(list: List<com.enes.liquidtube.data.LiveStation>) {
+            val at = list.indexOfFirst { it.id == sid }
+            if (list.size < 2) return
+            val next = list[Math.floorMod((if (at < 0) 0 else at) + by, list.size)]
+            liveList = list
+            play(listOf(com.enes.liquidtube.data.RadioLive.song(next)), radio = false)
+        }
+        if (liveList.size > 1) go(liveList)
+        else scope.launch { runCatching { com.enes.liquidtube.data.RadioApi.live(near = true, limit = 50).second }.getOrNull()?.let(::go) }   // started from elsewhere: the popular stations nearby
+        return true
+    }
+
+    /** Stops a radio station (live or On Air) and takes it off: nothing endless is left in the queue. */
+    fun stopRadio() = withController { c ->
+        val id = current.value?.id
+        if (onAir.value != null || (id != null && com.enes.liquidtube.data.RadioLive.isLive(id))) { stopOnAir(); c.stop(); c.clearMediaItems() }
+    }
+
+    fun stopOnAir() {
+        onAirJob?.cancel(); onAirJob = null
+        onAirFollowing = false
+        _onAir.value = null
+    }
+
+    /**
+     * Tunes in: plays what the station plays right now, from where it is, and stays with it. When a song ends the
+     * next one is already queued; every few seconds the phone checks it has not drifted, and goes back if it has.
+     */
+    fun tuneInOnAir(id: String) {
+        if (_onAir.value == id && onAirFollowing) return
+        leaveGroupForOwnMusic()
+        stopOnAir()
+        _onAir.value = id
+        onAirJob = scope.launch {
+            var first = true
+            while (isActive) {
+                val askedAt = System.currentTimeMillis()
+                val state = com.enes.liquidtube.data.RadioApi.onAir(id)
+                var wait = 15_000L
+                val song = state?.song
+                if (state != null && song != null) {
+                    val trip = System.currentTimeMillis() - askedAt
+                    val offset = state.offsetMs + trip / 2
+                    val now = _current.value
+                    if (first || (_isPlaying.value && (now?.id != song.id || kotlin.math.abs(_positionMs.value - offset) > 4_000))) {
+                        applyGroup(listOf(song) + state.upcoming, 0, true, offset)
+                        onAirFollowing = true
+                        first = false
+                    } else if (now?.id == song.id) appendUpcoming(state.upcoming)
+                    wait = (state.endsInMs - trip / 2 + 600).coerceIn(2_000L, 20_000L)
+                } else if (first) {
+                    toast(tr("That station isn't on right now", "Bu istasyon şu an yayında değil"))
+                    stopOnAir()
+                    return@launch
+                }
+                kotlinx.coroutines.withTimeoutOrNull(wait) { onAirKick.receive(); kotlinx.coroutines.delay(700) }
+            }
+        }
+    }
+
+    private fun appendUpcoming(songs: List<SongItem>) = withController { c ->
+        val have = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }.toSet()
+        val more = songs.filter { it.id !in have }
+        if (more.isNotEmpty() && c.mediaItemCount - c.currentMediaItemIndex - 1 < 4) {
+            groupApplying = true
+            try { c.addMediaItems(more.map { it.toMediaItem() }) } finally { groupApplying = false }
+        }
+    }
+
+    /** Puts this phone where the host is: the same songs, the same song, the same moment, playing or paused. */
+    fun applyGroup(songs: List<SongItem>, index: Int, playing: Boolean, positionMs: Long) = withController { c ->
+        if (songs.isEmpty()) return@withController
+        groupApplying = true
+        try {
+            val ids = songs.map { it.id }
+            val same = c.mediaItemCount == ids.size && ids.indices.all { c.getMediaItemAt(it).mediaId == ids[it] }
+            val at = index.coerceIn(songs.indices)
+            if (!same) {
+                _current.value = songs[at]
+                c.shuffleModeEnabled = false
+                c.setMediaItems(songs.map { it.toMediaItem() }, at, positionMs)
+                c.prepare()
+            } else if (c.currentMediaItemIndex != at) c.seekTo(at, positionMs)
+            else if (kotlin.math.abs(c.currentPosition - positionMs) > 2_000) c.seekTo(positionMs)
+            if (playing && !c.playWhenReady) c.play() else if (!playing && c.playWhenReady) c.pause()
+        } finally { groupApplying = false }
+    }
+
+    /** The host is away: wait. */
+    fun pauseForGroup() = withController { c -> groupApplying = true; c.pause(); groupApplying = false }
+
+    /** Set while this phone hosts a party: the host's own additions stay on top of the guests'. */
+    @Volatile var partyHosting = false
 
     /** Songs autoplay put in the queue, as opposed to ones somebody chose. */
     private val autoIds = mutableSetOf<String>()
@@ -171,7 +311,7 @@ class PlayerConnection @Inject constructor(
         if (picks.isEmpty()) return 0
         offlineFill += picks.map { it.id }
         autoIds += picks.map { it.id }
-        c.addMediaItems(picks.map { it.toMediaItem() })
+        c.addMediaItems(picks.map { it.toAutoMediaItem() })
         return picks.size
     }
 
@@ -542,6 +682,7 @@ class PlayerConnection @Inject constructor(
         radio: Boolean = false,
     ) {
         if (songs.isEmpty()) return
+        leaveGroupForOwnMusic()
         // Offline: only downloaded songs can play; keep the tapped one as the start.
         if (!network.online.value) {
             val tapped = songs.getOrNull(startIndex)
@@ -580,7 +721,7 @@ class PlayerConnection @Inject constructor(
                 withController { c ->
                     if (c.currentMediaItem?.mediaId == seed.id && c.mediaItemCount == 1) {
                         autoIds += more.map { it.id }
-                        c.addMediaItems(more.map { it.toMediaItem() })
+                        c.addMediaItems(more.map { it.toAutoMediaItem() })
                     }
                 }
             }
@@ -589,6 +730,7 @@ class PlayerConnection @Inject constructor(
 
     /** App-icon shortcut: shuffle everything you've favorited. */
     fun shuffleFavorites() {
+        leaveGroupForOwnMusic()
         val favs = library.favorites.value
         if (favs.isEmpty()) { toast(tr("No favorites yet", "Henüz favori yok")); return }
         shufflePlay(favs)
@@ -596,6 +738,7 @@ class PlayerConnection @Inject constructor(
 
     /** App-icon shortcut: play the Offline Mix (falls back to favorites if it's empty). */
     fun playOfflineMix() {
+        leaveGroupForOwnMusic()
         val mix = smart.mix.value.ifEmpty { library.favorites.value }
         if (mix.isEmpty()) { toast(tr("Nothing to play yet", "Henüz çalacak bir şey yok")); return }
         shufflePlay(mix)
@@ -714,13 +857,25 @@ class PlayerConnection @Inject constructor(
     }
 
     fun playNext(song: SongItem) = withController { c ->
+        if (onAirFollowing && !groupApplying) { toast(tr("Live radio can't be queued", "Canlı radyo sıraya eklenemez")); return@withController }
+        if (groupFollowing && !groupApplying) { onGroupAdd?.invoke(song); return@withController }
         if (c.mediaItemCount == 0) playSong(song)
         else c.addMediaItem(c.currentMediaItemIndex + 1, song.toMediaItem())
         toast(tr("Playing next", "Sıradaki olarak çalacak"))
     }
 
     fun addToQueue(song: SongItem) = withController { c ->
-        if (c.mediaItemCount == 0) playSong(song) else c.addMediaItem(song.toMediaItem())
+        if (onAirFollowing && !groupApplying) { toast(tr("Live radio can't be queued", "Canlı radyo sıraya eklenemez")); return@withController }
+        if (groupFollowing && !groupApplying) { onGroupAdd?.invoke(song); return@withController }
+        // Behind what was picked before, ahead of anything autoplay added.
+        if (c.mediaItemCount == 0) playSong(song)
+        else {
+            val items = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
+            val auto = items.map { it.isAuto() }
+            val at = if (partyHosting) QueueOrder.partyIndex(items.map { it.toSong().addedBy }, auto, c.currentMediaItemIndex, null)
+                else QueueOrder.insertAfterChosen(auto, c.currentMediaItemIndex)
+            c.addMediaItem(at, song.toMediaItem())
+        }
         toast(tr("Added to queue", "Sıraya eklendi"))
     }
 
@@ -756,6 +911,7 @@ class PlayerConnection @Inject constructor(
 
     /** Search a seed query and start a radio from the top result (Radio stations). */
     fun playFromQuery(query: String) {
+        leaveGroupForOwnMusic()
         scope.launch {
             val first = repository.searchSongs(query).getOrNull()?.firstOrNull()
             if (first != null) playSong(first)
@@ -764,11 +920,14 @@ class PlayerConnection @Inject constructor(
     }
 
     fun playAt(index: Int) = withController { c ->
+        if (memberBlocked()) return@withController
         c.seekToDefaultPosition(index)
         c.play()
     }
 
     fun togglePlayPause() = withController { c ->
+        if (memberBlocked(pause = true)) return@withController
+        if (onAirFollowing) onAirKick.trySend(Unit)
         when {
             c.playbackState == Player.STATE_ENDED -> {
                 c.seekToDefaultPosition()
@@ -783,17 +942,19 @@ class PlayerConnection @Inject constructor(
         }
     }
 
-    fun skipNext() = withController { c -> _advanceForward.value = true; if (c.hasNextMediaItem()) c.seekToNextMediaItem() }
+    fun skipNext() = withController { c -> if (memberBlocked()) return@withController; if (liveStep(1)) return@withController; _advanceForward.value = true; if (c.hasNextMediaItem()) c.seekToNextMediaItem() }
 
-    fun skipPrevious() = withController { c -> _advanceForward.value = false; c.seekToPrevious() }
+    fun skipPrevious() = withController { c -> if (memberBlocked()) return@withController; if (liveStep(-1)) return@withController; _advanceForward.value = false; c.seekToPrevious() }
 
     fun seekTo(ms: Long) {
+        if (memberBlocked()) return
         _positionMs.value = ms
         withController { it.seekTo(ms) }
     }
 
     /** Shuffle the rest of the queue (smart shuffle), or put it back in its original order. */
     fun toggleShuffle() = withController { c ->
+        if (memberBlocked()) return@withController
         if (!_shuffle.value) com.enes.liquidtube.data.Usage.feature("shuffle")
         if (c.shuffleModeEnabled) {
             c.shuffleModeEnabled = false
@@ -824,12 +985,14 @@ class PlayerConnection @Inject constructor(
     }
 
     fun toggleAutoplay() {
+        if (memberBlocked()) return
         settings.setAutoplay(!settings.autoplay.value)
         if (settings.autoplay.value) maybeExtendQueue()
     }
 
     /** Move a queue item (player indices). */
     fun moveQueueItem(from: Int, to: Int) = withController { c ->
+        if (memberBlocked()) return@withController
         if (from in 0 until c.mediaItemCount && to in 0 until c.mediaItemCount && from != to) c.moveMediaItem(from, to)
     }
 
@@ -839,10 +1002,12 @@ class PlayerConnection @Inject constructor(
     }
 
     fun removeQueueItem(index: Int) = withController { c ->
+        if (memberBlocked()) return@withController
         if (index in 0 until c.mediaItemCount && index != c.currentMediaItemIndex) c.removeMediaItem(index)
     }
 
     fun clearUpNext() = withController { c ->
+        if (memberBlocked()) return@withController
         val count = c.mediaItemCount
         val cur = c.currentMediaItemIndex
         if (cur + 1 < count) c.removeMediaItems(cur + 1, count)
@@ -851,8 +1016,8 @@ class PlayerConnection @Inject constructor(
     /** A party guest's pick plays next, after the picks already waiting. */
     fun addForParty(song: SongItem) = withController { c ->
         if (c.mediaItemCount == 0) playSong(song) else {
-            var at = c.currentMediaItemIndex + 1
-            while (at < c.mediaItemCount && c.getMediaItemAt(at).toSong().addedBy != null) at++
+            val items = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
+            val at = QueueOrder.partyIndex(items.map { it.toSong().addedBy }, items.map { it.isAuto() }, c.currentMediaItemIndex, song.addedBy ?: "")
             autoIds -= song.id
             c.addMediaItem(at, song.toMediaItem())
         }
@@ -866,7 +1031,7 @@ class PlayerConnection @Inject constructor(
     private fun maybeExtendQueue() {
         val c = controller ?: return
         if (radioFor != c.currentMediaItem?.mediaId) radioJob?.cancel()
-        if (!settings.autoplay.value || radioJob?.isActive == true) return
+        if (groupFollowing || onAirFollowing || !settings.autoplay.value || radioJob?.isActive == true) return
         if (c.repeatMode != Player.REPEAT_MODE_OFF) return
         if (c.mediaItemCount - c.currentMediaItemIndex > 2) return
         // Offline: keep going with downloads instead of a radio we can't fetch.
@@ -894,7 +1059,7 @@ class PlayerConnection @Inject constructor(
             val more = shapeStation(radio.filterNot { it.id in existing }, seedSong, existingKeys)
                 .filterNot { it.id in existing }.take(25)
             autoIds += more.map { it.id }
-            if (more.isNotEmpty()) withController { it.addMediaItems(more.map { s -> s.toMediaItem() }) }
+            if (more.isNotEmpty()) withController { it.addMediaItems(more.map { s -> s.toAutoMediaItem() }) }
         }
     }
 
@@ -992,6 +1157,7 @@ class PlayerConnection @Inject constructor(
     }
 
     fun cycleRepeat() = withController { c ->
+        if (memberBlocked()) return@withController
         c.repeatMode = when (c.repeatMode) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
@@ -1206,6 +1372,11 @@ class PlayerConnection @Inject constructor(
 
     /** Local favorite; when signed in, also likes/unlikes it on YouTube Music. */
     fun toggleFavorite(song: SongItem) {
+        if (com.enes.liquidtube.data.RadioLive.isLive(song.id)) {
+            val station = com.enes.liquidtube.data.RadioLive.stationOf(song) ?: return
+            com.enes.liquidtube.data.RadioLive.toggleFavorite(station)
+            return toast(if (com.enes.liquidtube.data.RadioLive.isFavorite(station.id)) tr("Station saved", "İstasyon kaydedildi") else tr("Station removed", "İstasyon kaldırıldı"))
+        }
         if (com.enes.liquidtube.data.LocalMusic.isLocal(song.id)) return toast(tr("Files on this phone can’t be favorited", "Telefondaki dosyalar favorilere eklenemez"))
         com.enes.liquidtube.data.Usage.feature("favorite")
         val nowFavorite = library.favorites.value.none { it.id == song.id }
@@ -1241,7 +1412,7 @@ class PlayerConnection @Inject constructor(
             while (next.size < 200) {
                 i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, p.shuffleModeEnabled)
                 if (i == C.INDEX_UNSET) break
-                next += QueueEntry(i, p.getMediaItemAt(i).toSong())
+                next += QueueEntry(i, p.getMediaItemAt(i).toSong(), p.getMediaItemAt(i).isAuto())
             }
         }
         _upNext.value = next
@@ -1446,6 +1617,7 @@ class PlayerConnection @Inject constructor(
         const val KEY_SHUFFLE = "shuffle"
         const val KEY_REPEAT = "repeat"
         const val KEY_DURATION = "duration"
+        const val KEY_AUTO = "auto"
         const val KEY_ALBUM = "album"
         const val KEY_ARTIST_ID = "artistId"
         const val KEY_ALBUM_ID = "albumId"
@@ -1457,6 +1629,7 @@ class PlayerConnection @Inject constructor(
             return MediaItem.Builder()
                 .setMediaId(id)
                 .setUri(PlaybackService.placeholderUri(id))
+                .also { if (com.enes.liquidtube.data.RadioLive.isLive(id) && com.enes.liquidtube.data.RadioLive.isHls(id)) it.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) }
                 .setCustomCacheKey(id)
                 .setMediaMetadata(
                     MediaMetadata.Builder()
@@ -1476,6 +1649,15 @@ class PlayerConnection @Inject constructor(
                 )
                 .build()
         }
+
+        /** A queue entry the automatic queue added (radio, similar songs), as opposed to one somebody picked. */
+        fun SongItem.toAutoMediaItem(): MediaItem {
+            val item = toMediaItem()
+            val extras = Bundle(item.mediaMetadata.extras ?: Bundle()).apply { putBoolean(KEY_AUTO, true) }
+            return item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
+        }
+
+        fun MediaItem.isAuto(): Boolean = mediaMetadata.extras?.getBoolean(KEY_AUTO) == true
 
         fun MediaItem.toSong(): SongItem {
             val m = mediaMetadata

@@ -98,6 +98,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -268,9 +269,9 @@ fun AppScaffold(connection: PlayerConnection) {
     val endInset = sideInsets.calculateEndPadding(LayoutDirection.Ltr)
     val railSpace = startInset + RailMargin + RailWidth + 4.dp
     val bottomInset = if (landscape) {
-        navInset + (if (hasSong) LandMiniHeight + 10.dp else 0.dp) + 16.dp
+        navInset + (if (hasSong) LandMiniHeight + 10.dp else 0.dp) + 28.dp
     } else {
-        navInset + 8.dp + BarHeight + (if (hasSong) MiniHeight + ChromeGap else 0.dp) + 20.dp
+        navInset + 8.dp + BarHeight + (if (hasSong) MiniHeight + ChromeGap else 0.dp) + 40.dp
     }
 
     val navActions = remember(controllers) {
@@ -303,6 +304,12 @@ fun AppScaffold(connection: PlayerConnection) {
             if (link != null && link.first == "together") {
                 nowPlayingOpen = false
                 controllers[pagerState.currentPage].navigate("liquid-playlist/${android.net.Uri.encode(link.second)}")
+                PendingNav.link.value = null
+            }
+            // A radio station or a list of them is a page too, so the bottom pills stay under it.
+            if (link != null && (link.first == "station" || link.first == "stations")) {
+                nowPlayingOpen = false
+                controllers[pagerState.currentPage].navigate((if (link.first == "station") "radio-station/" else "radio-stations/") + android.net.Uri.encode(link.second))
                 PendingNav.link.value = null
             }
         }
@@ -593,6 +600,16 @@ private fun TabNavHost(tab: Tab, controller: NavHostController) {
         ) {
             Page { com.enes.liquidtube.ui.collection.AddSongsScreen(onBack = { controller.popBackStack() }) }
         }
+        composable("radio-station/{id}") { entry ->
+            val id = entry.arguments?.getString("id").orEmpty()
+            val connection = com.enes.liquidtube.playback.LocalPlayerConnection.current
+            if (connection != null) Page { com.enes.liquidtube.ui.radio.StationPage(id, connection) { controller.popBackStack() } }
+        }
+        composable("radio-stations/{kind}") { entry ->
+            val kind = entry.arguments?.getString("kind").orEmpty()
+            val connection = com.enes.liquidtube.playback.LocalPlayerConnection.current
+            if (connection != null) Page { com.enes.liquidtube.ui.radio.StationList(kind, connection) { controller.popBackStack() } }
+        }
         composable("liquid-playlist/{id}") { entry ->
             val id = entry.arguments?.getString("id").orEmpty()
             Page { com.enes.liquidtube.ui.collection.LiquidPlaylistScreen(id) { controller.popBackStack() } }
@@ -681,7 +698,7 @@ private fun Page(content: @Composable () -> Unit) {
 
 /** The theme's background with the account's wash on it. Still opaque. */
 @Composable
-private fun Modifier.pageBackground(): Modifier {
+internal fun Modifier.pageBackground(): Modifier {
     val c = AppTheme.colors
     val id = com.enes.liquidtube.ui.theme.LocalWash.current
     val wash = com.enes.liquidtube.ui.theme.Backgrounds.list.firstOrNull { it.id == id }
@@ -689,7 +706,9 @@ private fun Modifier.pageBackground(): Modifier {
     val dark = c.background.red + c.background.green + c.background.blue < 1.5f
     if (wash == null) return background(c.background)
     return background(com.enes.liquidtube.ui.theme.Backgrounds.base(wash, c.background, dark))
-        .drawBehind { with(com.enes.liquidtube.ui.theme.Backgrounds) { paint(wash, c.accent, dark) } }
+        // Cut off at the page's own edges: the glows are circles bigger than the screen, and a page sliding away
+        // (a back swipe) is drawn on top of the one under it, so its glow would wash over the whole screen until it left.
+        .drawBehind { clipRect { with(com.enes.liquidtube.ui.theme.Backgrounds) { paint(wash, c.accent, dark) } } }
 }
 
 // ----------------------------------------------------------------- chrome
@@ -1171,6 +1190,12 @@ object PendingNav {
     val link = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
     /** A playlist that was just made shared: its page opens with the invite sheet (link and friends) up. */
     val invite = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    /** The song Party Mode was opened from (it plays next when the party starts). */
+    val partySong = kotlinx.coroutines.flow.MutableStateFlow<com.enes.innertube.models.SongItem?>(null)
+    /** A screen inside the link dialog that can step back on its own first (Friends' Add Friend page); true when it did. */
+    var innerBack: (() -> Boolean)? = null
+    /** Which tab of the guest screen to open on (2 = Add songs), once. */
+    val partyTab = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
 }
 
 /** [remember] = false for genre tiles, which record themselves rather than as a typed search. */

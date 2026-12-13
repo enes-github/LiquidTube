@@ -1,5 +1,9 @@
 package com.enes.liquidtube.ui.collection
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.border
+import com.enes.liquidtube.sync.accentCapsule
+import com.enes.liquidtube.sync.frosted
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -486,11 +490,9 @@ private fun CoverDialog(songs: List<SongItem>, hasCover: Boolean, onPick: (Strin
         if (uri != null) scope.launch { photoCover(context, uri)?.let(onPick) ?: run { problem = tr("That picture couldn't be used.", "Bu resim kullanılamadı.") } }
     }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.background).padding(vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(tr("Change Cover", "Kapağı Değiştir"), style = AppTheme.type.title2, color = c.label, modifier = Modifier.padding(horizontal = 20.dp))
+        com.enes.liquidtube.sync.GlassPanel(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
+          Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(tr("Change Cover", "Kapağı Değiştir"), style = AppTheme.type.title2.copy(fontWeight = FontWeight.ExtraBold), color = c.label, modifier = Modifier.padding(horizontal = 20.dp))
             Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PlaylistPill(Icons.Rounded.PhotoCamera, tr("Choose a Photo", "Fotoğraf Seç"), accent = true) {
                     picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -499,7 +501,7 @@ private fun CoverDialog(songs: List<SongItem>, hasCover: Boolean, onPick: (Strin
             }
             problem?.let { Text(it, style = AppTheme.type.footnote, color = c.secondaryLabel, modifier = Modifier.padding(horizontal = 20.dp)) }
             if (songs.isNotEmpty()) {
-                Text(tr("Or use a song's cover", "Veya bir şarkının kapağını kullanın"), style = AppTheme.type.subhead, color = c.secondaryLabel, modifier = Modifier.padding(horizontal = 20.dp))
+                Text(tr("Or use a song's cover", "Veya bir şarkının kapağını kullanın"), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.secondaryLabel, modifier = Modifier.padding(horizontal = 20.dp))
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(songs.mapNotNull { it.thumbnailUrl }.distinct().take(40)) { url ->
                         Artwork(url, Modifier.size(84.dp).bounceClick { onPick(com.enes.innertube.hiResThumbnail(url, 544)) }, corner = 10.dp)
@@ -507,8 +509,9 @@ private fun CoverDialog(songs: List<SongItem>, hasCover: Boolean, onPick: (Strin
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.End) {
-                Text(tr("Cancel", "İptal"), style = AppTheme.type.headline, color = c.accent, modifier = Modifier.bounceClick(onClick = close).padding(8.dp))
+                Text(tr("Cancel", "İptal"), style = AppTheme.type.headline.copy(fontWeight = FontWeight.Bold), color = c.accent, modifier = Modifier.bounceClick(onClick = close).padding(8.dp))
             }
+          }
         }
     }
 }
@@ -527,49 +530,56 @@ private fun InviteDialog(id: String, title: String, inIt: List<String>, close: (
     LaunchedEffect(bump) { friends = runCatching { sync.friends().friends.map { it.name } }.getOrDefault(friends ?: emptyList()) }
     val there = inIt.map { it.lowercase() }.toSet() + added.map { it.lowercase() }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.background).padding(vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(tr("Invite to “%s”", "“%s” için davet").format(title), style = AppTheme.type.title2, color = c.label, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 20.dp))
+        com.enes.liquidtube.sync.GlassPanel(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr("Invite to “%s”", "“%s” için davet").format(title), style = AppTheme.type.title2.copy(fontWeight = FontWeight.ExtraBold), color = c.label, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 20.dp))
+            // The link, as a glass card with the red capsule.
             Row(
-                Modifier.fillMaxWidth().bounceClick {
-                    context.startActivity(android.content.Intent.createChooser(
-                        android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, shareLink(id)), title))
-                }.padding(horizontal = 20.dp, vertical = 10.dp),
+                Modifier.padding(horizontal = 16.dp).fillMaxWidth().frosted().padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(42.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Public, null, tint = c.accent, modifier = Modifier.size(22.dp)) }
+                Box(Modifier.size(42.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Public, null, tint = c.accent, modifier = Modifier.size(22.dp)) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(tr("Share a Link", "Bağlantı Paylaş"), style = AppTheme.type.headline, color = c.label)
+                    Text(tr("Share a Link", "Bağlantı Paylaş"), style = AppTheme.type.headline.copy(fontWeight = FontWeight.Bold), color = c.label)
                     Text(tr("Anyone with it can open and add songs", "Bağlantıya sahip herkes açıp şarkı ekleyebilir"), style = AppTheme.type.footnote, color = c.secondaryLabel)
                 }
+                Text(
+                    tr("Share", "Paylaş"), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Bold), color = Color.White,
+                    modifier = Modifier.bounceClick {
+                        context.startActivity(android.content.Intent.createChooser(
+                            android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, shareLink(id)), title))
+                    }.accentCapsule().padding(horizontal = 18.dp, vertical = 9.dp),
+                )
             }
-            Text(tr("Or add a friend", "Veya bir arkadaş ekleyin"), style = AppTheme.type.subhead, color = c.secondaryLabel, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            Text(tr("Or add a friend", "Veya bir arkadaş ekleyin"), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.secondaryLabel, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
             val list = friends
             when {
-                list == null -> Text(tr("Loading…", "Yükleniyor…"), style = AppTheme.type.subhead, color = c.secondaryLabel, modifier = Modifier.padding(horizontal = 20.dp))
-                list.isEmpty() -> Text(tr("No friends yet. Add some from the Friends button in Library.", "Henüz arkadaş yok. Kitaplık'taki Arkadaşlar düğmesinden ekleyin."), style = AppTheme.type.subhead, color = c.secondaryLabel, modifier = Modifier.padding(horizontal = 20.dp))
-                else -> list.forEach { who ->
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(who, 38.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text(who, style = AppTheme.type.headline, color = c.label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (who.lowercase() in there) Text(tr("In playlist", "Listede"), style = AppTheme.type.subhead, color = c.secondaryLabel)
-                        else Text(
-                            tr("Add", "Ekle"), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Color.White,
-                            modifier = Modifier.bounceClick {
-                                scope.launch { runCatching { sync.invite(id, who) }.onSuccess { added = added + who; problem = null }.onFailure { problem = failed(it) } }
-                            }.clip(CircleShape).background(c.accent).padding(horizontal = 18.dp, vertical = 8.dp),
-                        )
+                list == null -> Text(tr("Loading…", "Yükleniyor…"), style = AppTheme.type.subhead, color = c.secondaryLabel, modifier = Modifier.padding(horizontal = 24.dp))
+                list.isEmpty() -> Text(tr("No friends yet. Add some from the Friends button in Library.", "Henüz arkadaş yok. Kitaplık'taki Arkadaşlar düğmesinden ekleyin."), style = AppTheme.type.subhead, color = c.secondaryLabel, modifier = Modifier.padding(horizontal = 24.dp))
+                else -> Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().frosted().padding(vertical = 4.dp)) {
+                    list.forEachIndexed { i, who ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Avatar(who, 40.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text(who, style = AppTheme.type.headline.copy(fontWeight = FontWeight.Bold), color = c.label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (who.lowercase() in there) Text(tr("In playlist", "Listede"), style = AppTheme.type.subhead, color = c.secondaryLabel)
+                            else Text(
+                                tr("Add", "Ekle"), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Bold), color = Color.White,
+                                modifier = Modifier.bounceClick {
+                                    scope.launch { runCatching { sync.invite(id, who) }.onSuccess { added = added + who; problem = null }.onFailure { problem = failed(it) } }
+                                }.accentCapsule().padding(horizontal = 18.dp, vertical = 8.dp),
+                            )
+                        }
+                        if (i != list.lastIndex) androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 14.dp), thickness = 0.5.dp, color = Color.White.copy(alpha = 0.12f))
                     }
                 }
             }
-            problem?.let { Text(it, style = AppTheme.type.footnote, color = c.secondaryLabel, modifier = Modifier.padding(horizontal = 20.dp)) }
+            problem?.let { Text(it, style = AppTheme.type.footnote, color = c.secondaryLabel, modifier = Modifier.padding(horizontal = 24.dp)) }
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.End) {
-                Text(tr("Done", "Bitti"), style = AppTheme.type.headline, color = c.accent, modifier = Modifier.bounceClick(onClick = close).padding(8.dp))
+                Text(tr("Done", "Bitti"), style = AppTheme.type.headline.copy(fontWeight = FontWeight.Bold), color = c.accent, modifier = Modifier.bounceClick(onClick = close).padding(8.dp))
             }
+          }
         }
     }
 }

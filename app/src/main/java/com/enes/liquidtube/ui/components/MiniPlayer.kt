@@ -2,6 +2,7 @@ package com.enes.liquidtube.ui.components
 
 import androidx.compose.material.icons.rounded.Forward30
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import com.enes.liquidtube.ui.theme.tr
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -60,6 +62,9 @@ fun MiniPlayer(
     val isBuffering by connection.isBuffering.collectAsStateWithLifecycle()
     val c = AppTheme.colors
     val remote = com.enes.liquidtube.sync.controlledDevice()
+    val groupSync = com.enes.liquidtube.sync.rememberServerSync()
+    val group by groupSync.group.collectAsStateWithLifecycle()
+    val onAirId by connection.onAir.collectAsStateWithLifecycle()
     if (remote?.state != null) {
         // Another device is playing: the same capsule controls it, and says so.
         var devices by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -88,6 +93,8 @@ fun MiniPlayer(
         modifier
             .shadow(24.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.35f))
             .liquidGlass(backdrop, chromeGlass(c.isDark))
+            // In a group session the capsule says so, like when another device is being controlled.
+            .then(if ((group != null && group?.status != "left") || onAirId != null) Modifier.border(1.8.dp, c.accent.copy(alpha = 0.85f), CircleShape) else Modifier)
             .pressMenu(onClick = onExpand, menu = { menus?.song(current) })
             .pointerInput(Unit) {
                 detectVerticalDragGestures { _, dragAmount -> if (dragAmount < -10f) onExpand() }
@@ -146,10 +153,20 @@ fun MiniPlayer(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!compact) {
-                    Text(
-                        current.artists,
+                    val g = group
+                    if (g != null && g.status == "left") {
+                        // Stepped out by playing your own music: one tap to go back.
+                        Text(
+                            tr("Back to %s ›", "%s oturumuna dön ›").format(g.name),
+                            style = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = c.accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { groupSync.returnToGroup() },
+                        )
+                    } else Text(
+                        if (g != null) tr("Group session · %s", "Grup oturumu · %s").format(g.name)
+                        else if (onAirId != null) tr("On Air · ", "Canlı · ") + (com.enes.liquidtube.data.RadioApi.infoOf(onAirId!!)?.name ?: onAirId!!)
+                        else current.artists,
                         style = AppTheme.type.footnote,
-                        color = c.secondaryLabel,
+                        color = if (g != null || onAirId != null) c.accent else c.secondaryLabel,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -169,6 +186,12 @@ fun MiniPlayer(
             if (!compact) {
                 if (connection.current.collectAsStateWithLifecycle().value?.episode == true) {
                     MiniButton(Icons.Rounded.Forward30, tr("Forward 30 seconds", "30 saniye ileri"), size = 30.dp) { connection.skipBy(30_000) }
+                } else if (group != null && group?.status != "left") {
+                    // Members can't skip, so this spot becomes the quick way to put a song in the host's queue.
+                    MiniButton(Icons.AutoMirrored.Rounded.PlaylistAdd, tr("Add songs to the queue", "Sıraya şarkı ekle"), size = 32.dp) {
+                        com.enes.liquidtube.ui.navigation.PendingNav.partyTab.value = 2
+                        com.enes.liquidtube.ui.navigation.PendingNav.link.value = "party" to (group?.code ?: "")
+                    }
                 } else {
                     MiniButton(Icons.Rounded.FastForward, tr("Next", "Sonraki"), size = 32.dp) { connection.skipNext() }
                 }

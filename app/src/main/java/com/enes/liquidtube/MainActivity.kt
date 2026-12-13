@@ -63,6 +63,17 @@ class MainActivity : ComponentActivity() {
             com.enes.liquidtube.ui.navigation.PendingNav.collection.value = it
             intent.removeExtra(EXTRA_OPEN_COLLECTION)
         }
+        if (intent?.getBooleanExtra(EXTRA_OPEN_PARTY, false) == true) {
+            // Opened from "wants to join your party": the host's screen, where the answer is.
+            com.enes.liquidtube.ui.navigation.PendingNav.partySong.value = null
+            com.enes.liquidtube.ui.navigation.PendingNav.link.value = "partyhost" to ""
+            intent.removeExtra(EXTRA_OPEN_PARTY)
+        }
+        if (intent?.getBooleanExtra(EXTRA_OPEN_FRIENDS, false) == true) {
+            // Opened from a friend notification.
+            com.enes.liquidtube.ui.navigation.PendingNav.link.value = "friends" to ""
+            intent.removeExtra(EXTRA_OPEN_FRIENDS)
+        }
         if (intent?.getBooleanExtra(EXTRA_SHOW_UPDATE, false) == true) {
             // Opened from the "Update available" notification: let the sheet show again.
             com.enes.liquidtube.data.AppUpdater.requestPrompt()
@@ -73,6 +84,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_COLLECTION = "open_collection"
         const val EXTRA_SHOW_UPDATE = "show_update"
+        const val EXTRA_OPEN_FRIENDS = "open_friends"
+        const val EXTRA_OPEN_PARTY = "open_party"
     }
 
     override fun onStart() {
@@ -142,6 +155,10 @@ class MainActivity : ComponentActivity() {
                 // Look for a newer LiquidTube on each launch; the update sheet appears if there is one.
                 LaunchedEffect(Unit) {
                     com.enes.liquidtube.data.AppUpdater.check(this@MainActivity, notify = false)
+                }
+                // What happened between friends while the app was closed shows up as notifications now, not an hour from now.
+                LaunchedEffect(Unit) {
+                    runCatching { com.enes.liquidtube.sync.SocialAlerts.check(applicationContext) }
                 }
 
                 // The launch screen covers the app until it has connected and loaded Home.

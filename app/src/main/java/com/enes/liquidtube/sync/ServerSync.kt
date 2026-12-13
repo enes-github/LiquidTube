@@ -27,6 +27,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.intOrNull
+import com.enes.liquidtube.ui.theme.tr
 import kotlinx.coroutines.flow.merge as mergeFlows
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -661,6 +664,7 @@ class ServerSync @Inject constructor(
 
     /** Signed in, the host sees your username; signed out, "Guest". */
     suspend fun partyAdd(code: String, song: SongItem) {
+        if (com.enes.liquidtube.data.LocalMusic.isLocal(song.id)) return
         com.enes.liquidtube.data.Usage.feature("party_add")
         ServerApi.call("/party/$code", token, buildJsonObject { put("song", song.json()) }.toString())
     }
@@ -674,6 +678,227 @@ class ServerSync @Inject constructor(
             (reply["songs"] as? JsonArray).orEmpty().mapNotNull { it.song() },
         )
     }
+
+    // ------------------------------------------------------------ the party you are in as a guest
+
+    private fun savePartyChoice(p: ActiveParty?) {
+        prefs.edit().apply { if (p == null) { remove("party_code"); remove("party_name") } else { putString("party_code", p.code); putString("party_name", p.name) } }.apply()
+    }
+    /** You are in this party now: menus offer "Add to queue in …". */
+    fun joinedParty(code: String, name: String) = PartyState.join(ActiveParty(code, name))
+    /** You left, or it ended. */
+    fun leftParty() = PartyState.leave()
+    suspend fun leaveParty(code: String) { runCatching { api("/party/$code/leave", buildJsonObject { }) }; leftParty() }
+
+    init {
+        PartyState.init(
+            context,
+            prefs.getString("party_code", null)?.let { ActiveParty(it, prefs.getString("party_name", "").orEmpty()) },
+            ::savePartyChoice,
+        ) { code, song -> runCatching { partyAdd(code, song); 200 }.getOrElse { (it as? ServerApi.HttpError)?.code ?: 0 } }
+    }
+
+    // ------------------------------------------------------------ hosting a party
+
+    /** The code of the party this phone hosts, or null. While it is set, the queue is shown to the guests. */
+    var hostingParty: String? = null
+        private set
+    private var partyQueueJob: Job? = null
+
+    /** Starts a party with [songs] as its playlist and asks [invite] (friends) to join. Returns its code. */
+    suspend fun beginParty(songs: List<SongItem>, invite: List<String>, group: Boolean = false): String? = runCatching {
+        com.enes.liquidtube.data.Usage.feature("party_start")
+        val body = buildJsonObject {
+            put("device", state.device); put("name", deviceName); put("approve", true)
+            put("songs", syncJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(SongItem.serializer()), songs.filterNot { com.enes.liquidtube.data.LocalMusic.isLocal(it.id) }.take(200)))
+            put("invite", JsonArray(invite.map { JsonPrimitive(it) }))
+            if (group) put("mode", "group")
+        }
+        val code = api("/party", body)["code"]!!.jsonPrimitive.content
+        watchParty(code, group)
+        code
+    }.getOrNull()
+
+    /** Called when a party of this phone is known to be running (started now, or found again on the server). */
+    fun watchParty(code: String, group: Boolean = false) {
+        hostingParty = code
+        if (group) reportGroup() else groupReportJob?.cancel()
+        player.get().partyHosting = true
+        partyQueueJob?.cancel()
+        // The guests see the queue: say so whenever it changes.
+        partyQueueJob = scope.launch { player.get().upNext.collect { lastReport = ""; report() } }
+    }
+
+    suspend fun endParty() {
+        runCatching { api("/party/close", buildJsonObject { }) }
+        partyQueueJob?.cancel(); groupReportJob?.cancel(); hostingParty = null; player.get().partyHosting = false
+    }
+
+    fun partyLink(code: String) = "$web/party/$code"
+
+    // ------------------------------------------------------------ group session: the host's side
+
+    private var groupReportJob: Job? = null
+
+    /**
+     * The host's player, told to the server: the song and the queue after it, whether it plays, and where. Said again
+     * whenever any of that changes, when the position jumps (a seek), and every few seconds so the host counts as here.
+     */
+    private fun reportGroup() {
+        groupReportJob?.cancel()
+        groupReportJob = scope.launch {
+            var lastSignature = ""; var lastPos = -1L; var lastAt = 0L; var lastSent = 0L
+            while (isActive) {
+                val p = player.get()
+                val song = p.current.value?.takeUnless { com.enes.liquidtube.data.LocalMusic.isLocal(it.id) }
+                val songs = (listOfNotNull(song) + p.upNext.value.take(59).map { it.song }).filterNot { com.enes.liquidtube.data.LocalMusic.isLocal(it.id) }
+                val playing = p.isPlaying.value
+                val pos = p.positionMs.value
+                val now = System.currentTimeMillis()
+                val signature = songs.joinToString(",") { it.id } + "|" + playing
+                // The position should have moved by the time that passed; if not, it was a seek.
+                val jumped = lastPos >= 0 && playing && kotlin.math.abs((pos - lastPos) - (now - lastAt)) > 1_500
+                if (songs.isNotEmpty() && (signature != lastSignature || jumped || now - lastSent > 8_000)) {
+                    runCatching {
+                        api("/party/state", buildJsonObject {
+                            put("songs", syncJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(SongItem.serializer()), songs))
+                            put("index", 0); put("playing", playing); put("positionMs", pos)
+                        })
+                    }
+                    lastSignature = signature; lastSent = now
+                }
+                lastPos = pos; lastAt = now
+                delay(700)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ group session: following a host
+
+    /** The group session this phone follows. [status]: following, away (the host's phone is quiet) or left (you started your own music). */
+    data class GroupView(val code: String, val name: String, val host: String, val status: String)
+    private val _group = MutableStateFlow<GroupView?>(null)
+    val group: StateFlow<GroupView?> = _group.asStateFlow()
+    private var followJob: Job? = null
+
+    private fun saveGroup(g: GroupView?) {
+        prefs.edit().apply { if (g == null) { remove("group_code"); remove("group_name"); remove("group_host"); remove("group_status") } else { putString("group_code", g.code); putString("group_name", g.name); putString("group_host", g.host); putString("group_status", g.status) } }.apply()
+    }
+    private fun setGroup(g: GroupView?) { _group.value = g; saveGroup(g) }
+
+    /** Starts following [code]: from now this phone plays what the host plays. */
+    fun joinGroup(code: String, name: String, host: String) {
+        if (_group.value?.code == code && _group.value?.status != "left") return
+        setGroup(GroupView(code, name, host, "following"))
+        PartyState.join(ActiveParty(code, name))   // the swipe and the menu add to its queue again
+        startFollowing()
+    }
+
+    /** You started music of your own: you step out, and can step back in from the strip. */
+    fun leaveGroupForOwnMusic() {
+        val g = _group.value ?: return
+        if (g.status == "left") return
+        followJob?.cancel(); player.get().groupFollowing = false
+        setGroup(g.copy(status = "left"))
+        PartyState.leave()   // out of it: the swipe adds to your own queue again
+        PartyState.toast(tr("You left the group session", "Grup oturumundan ayrıldınız"))
+    }
+
+    /** Back to the host: this phone catches up to where the host is. */
+    fun returnToGroup() {
+        val g = _group.value ?: return
+        setGroup(g.copy(status = "following"))
+        startFollowing()
+    }
+
+    /** Leave for good. */
+    suspend fun endGroupFollowing(tell: Boolean = true) {
+        val g = _group.value ?: return
+        followJob?.cancel(); player.get().groupFollowing = false
+        setGroup(null)
+        PartyState.leave()
+        if (tell) { runCatching { api("/party/${g.code}/leave", buildJsonObject { }) }; PartyState.toast(tr("You left the group session", "Grup oturumundan ayrıldınız")) }
+    }
+
+    /** What a follower does with a song someone adds: it goes to the host's queue. */
+    suspend fun addToGroup(song: SongItem) {
+        val g = _group.value ?: return
+        val code = runCatching { partyAdd(g.code, song); 200 }.getOrElse { (it as? ServerApi.HttpError)?.code ?: 0 }
+        PartyState.toast(when (code) {
+            200 -> tr("Added to the queue in %s", "%s sırasına eklendi").format(g.name)
+            404 -> tr("The group session has ended", "Grup oturumu sona erdi")
+            409 -> tr("The host's player is offline", "Ev sahibinin oynatıcısı çevrimdışı")
+            403 -> tr("The host has to say yes first", "Önce ev sahibi onaylamalı")
+            else -> tr("Couldn't add. Try again.", "Eklenemedi. Tekrar deneyin.")
+        })
+    }
+
+    private fun startFollowing() {
+        val p = player.get()
+        p.groupFollowing = true
+        p.onGroupLeave = { leaveGroupForOwnMusic() }
+        p.onGroupAdd = { song -> scope.launch { addToGroup(song) } }
+        followJob?.cancel()
+        followJob = scope.launch {
+            while (isActive) {
+                val g = _group.value ?: break
+                if (g.status == "left") break
+                val before = _together.value
+                val askedAt = System.currentTimeMillis()
+                val reply = runCatching { api("/party/${g.code}/sync") }.getOrNull()
+                if (reply != null) {
+                    if (reply["ended"]?.jsonPrimitive?.booleanOrNull == true) {
+                        followJob = null; p.groupFollowing = false; setGroup(null); PartyState.leave()
+                        PartyState.toast(tr("The group session ended", "Grup oturumu sona erdi"))
+                        break
+                    }
+                    val away = reply["away"]?.jsonPrimitive?.booleanOrNull == true
+                    if (away != (g.status == "away")) setGroup(g.copy(status = if (away) "away" else "following"))
+                    val state = reply["state"] as? JsonObject
+                    if (away) p.pauseForGroup()
+                    else if (state != null) {
+                        val songs = (state["songs"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.song() }
+                        val playing = state["playing"]?.jsonPrimitive?.booleanOrNull == true
+                        val at = state["at"]?.jsonPrimitive?.longOrNull ?: 0L
+                        val pos = state["positionMs"]?.jsonPrimitive?.longOrNull ?: 0L
+                        // The server's clock, as this phone sees it (the answer took about half the round trip to arrive).
+                        val serverNow = (reply["now"]?.jsonPrimitive?.longOrNull ?: askedAt) + (System.currentTimeMillis() - askedAt) / 2
+                        val target = if (playing) pos + (serverNow - at).coerceAtLeast(0) else pos
+                        p.applyGroup(songs, (state["index"]?.jsonPrimitive?.intOrNull ?: 0), playing, target)
+                    }
+                }
+                // A nudge from the server ends the wait early.
+                kotlinx.coroutines.withTimeoutOrNull(2_000) { _together.first { it != before } }
+            }
+        }
+    }
+
+    init {
+        // A group session that was on when the app closed carries on.
+        prefs.getString("group_code", null)?.let { code ->
+            val view = GroupView(code, prefs.getString("group_name", "").orEmpty(), prefs.getString("group_host", "").orEmpty(), prefs.getString("group_status", "following").orEmpty())
+            _group.value = view
+            if (view.status != "left") scope.launch { delay(1_500); startFollowing() }
+        }
+    }
+    suspend fun partyRename(name: String) { api("/party/rename", buildJsonObject { put("name", name) }) }
+    /** The party's playlist guests can read: add a song, or remove one by its id. */
+    suspend fun partyPlaylist(add: SongItem? = null, remove: String? = null) {
+        if (add != null && com.enes.liquidtube.data.LocalMusic.isLocal(add.id)) return
+        api("/party/playlist", buildJsonObject { if (add != null) put("add", add.json()); if (remove != null) put("remove", remove) })
+    }
+    /** What the people in the party like, for picking songs: each with the names of who likes it. */
+    suspend fun partySuggest(code: String): List<Pair<SongItem, List<String>>> =
+        (api("/party/$code/suggest")["songs"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { e ->
+            val song = (e["song"] as? JsonObject)?.song() ?: return@mapNotNull null
+            song to (e["likedBy"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull }
+        }
+    suspend fun partyInfo(code: String): JsonObject = api("/party/$code")
+    suspend fun partyMine(): JsonObject? = (api("/party/mine")["party"] as? JsonObject)?.also { watchParty(it["code"]!!.jsonPrimitive.content) }
+    suspend fun partyInvite(code: String, username: String) { api("/party/$code/invite", buildJsonObject { put("username", username) }) }
+    suspend fun partyAnswer(code: String, username: String, accept: Boolean) { api("/party/$code/answer", buildJsonObject { put("username", username); put("accept", accept) }) }
+    /** An invited friend walks in; anybody else waits for the host. Returns what you are now: member, requested… */
+    suspend fun partyAsk(code: String): String = api("/party/$code/ask", buildJsonObject { })["state"]?.jsonPrimitive?.contentOrNull.orEmpty()
 
     suspend fun startParty(): String? = runCatching {
         com.enes.liquidtube.data.Usage.feature("party_start")
@@ -729,7 +954,9 @@ class ServerSync @Inject constructor(
         val p = player.get()
         val song = p.current.value?.takeUnless { com.enes.liquidtube.data.LocalMusic.isLocal(it.id) }
         val playing = p.isPlaying.value
-        val signature = "${song?.id}|$playing|${p.durationMs.value / 1000}"
+        val hosting = hostingParty != null
+        val queueNow = if (hosting) p.upNext.value.take(30) else emptyList()
+        val signature = "${song?.id}|$playing|${p.durationMs.value / 1000}|" + queueNow.joinToString(",") { it.song.id + (it.song.addedBy ?: "") }
         if (signature == lastReport && System.currentTimeMillis() - lastReportAt < 10_000) return
         lastReport = signature
         lastReportAt = System.currentTimeMillis()
@@ -740,6 +967,9 @@ class ServerSync @Inject constructor(
             put("device", state.device)
             if (song == null) put("state", JsonNull)
             else put("state", syncJson.encodeToJsonElement(RemoteState(song, playing, p.positionMs.value, p.durationMs.value, volume)))
+            if (hosting && song != null) put("queue", JsonArray(queueNow.map { e ->
+                buildJsonObject { put("id", e.song.id); put("title", e.song.title); put("artists", e.song.artists); put("thumbnailUrl", e.song.thumbnailUrl); put("by", e.song.addedBy); put("auto", e.auto) }
+            }))
         }.toString()
         scope.launch { runCatching { ServerApi.call("/live/state", key, body) } }
     }

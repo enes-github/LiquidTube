@@ -103,7 +103,7 @@ fun ScreenScaffold(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = LocalBottomInset.current),
             ) {
-                if (onBack != null) item(key = "nav-space") { Spacer(Modifier.statusBarsPadding().height(NavBarHeight - 8.dp)) }
+                if (onBack != null) item(key = "nav-space") { Spacer(Modifier.statusBarsPadding().height(NavBarHeight + 6.dp)) }
                 item(key = "large-title") { LargeTitle(title, withStatusBar = onBack == null, trailing = trailing) }
                 content()
             }

@@ -170,7 +170,7 @@ fun LargeTitle(
         modifier
             .fillMaxWidth()
             .then(if (withStatusBar) Modifier.statusBarsPadding() else Modifier)
-            .padding(start = Gutter, end = Gutter, top = 16.dp, bottom = 6.dp),
+            .padding(start = Gutter, end = Gutter, top = 24.dp, bottom = 8.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         Text(

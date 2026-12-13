@@ -1,6 +1,15 @@
 package com.enes.liquidtube.ui.radio
 
 import androidx.compose.foundation.background
+import kotlinx.coroutines.delay
+import com.enes.liquidtube.ui.navigation.PendingNav
+import com.enes.liquidtube.data.RadioLive
+import com.enes.liquidtube.data.RadioApi
+import com.enes.liquidtube.data.OnAirState
+import com.enes.liquidtube.data.LiveStation
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -111,6 +120,22 @@ fun RadioScreen() {
     val personal = recents.distinctBy { it.artists.substringBefore(",").substringBefore(" & ").trim() }.take(10)
     val featured = featuredStations()
     val genres = genreStations()
+    val decades = decadeStations()
+    val moods = moodStations()
+    val charts = chartStations()
+    val liveKinds = liveGenres()
+
+    // Stations on a shared clock, and real stations from all over: both come from the server.
+    var onAir by remember { mutableStateOf(emptyList<OnAirState>()) }
+    LaunchedEffect(Unit) { while (true) { RadioApi.onAirAll().takeIf { it.isNotEmpty() }?.let { onAir = it }; delay(30_000) } }
+    var near by remember { mutableStateOf(emptyList<LiveStation>()) }
+    LaunchedEffect(Unit) { near = runCatching { RadioApi.live(limit = 20).second }.getOrDefault(emptyList()) }
+    val saved by RadioLive.favorites.collectAsStateWithLifecycle()
+    val tuned by connection.onAir.collectAsStateWithLifecycle()
+    val favorites by connection.library.favorites.collectAsStateWithLifecycle()
+    val openList = { kind: String -> PendingNav.link.value = "stations" to kind }
+    // The one made for where you are opens the page, else the biggest hits.
+    val hero = onAir.firstOrNull { it.region } ?: onAir.firstOrNull { it.id == "hits" } ?: onAir.firstOrNull()
 
     // A real, currently-popular artist portrait per genre tile. Fetched in parallel, cached in the
     // connection so revisiting Radio is instant; tiles without a match stay on their plain gradient.
@@ -122,6 +147,25 @@ fun RadioScreen() {
     }
 
     ScreenScaffold(tr("Radio", "Radyo")) {
+        if (hero != null) {
+            item(key = "onair-hero") {
+                Box(Modifier.fillMaxWidth().padding(horizontal = Gutter).padding(top = 8.dp).appear(0)) {
+                    OnAirHero(hero, tuned == hero.id) { connection.tuneInOnAir(hero.id) }
+                }
+            }
+            item(key = "onair-row") {
+                Column(Modifier.appear(1)) {
+                    SectionHeader(tr("On Air", "Canlı Yayın"))
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val cardWidth = (phoneWidth(maxWidth) - Gutter - 12.dp * 2) / 2.3f
+                        LazyRow(contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(onAir, key = { it.id }) { st -> OnAirCard(st, tuned == st.id, Modifier.width(cardWidth)) { connection.tuneInOnAir(st.id) } }
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "featured-header") { Box(Modifier.appear(1)) { SectionHeader(tr("Stations", "İstasyonlar")) } }
         item(key = "featured") {
             BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp).appear(0)) {
                 val cardWidth = phoneWidth(maxWidth) - Gutter * 2 - 20.dp
@@ -135,6 +179,34 @@ fun RadioScreen() {
                         }
                     }
                 }
+            }
+        }
+
+        if (saved.isNotEmpty()) {
+            item(key = "saved") {
+                Column(Modifier.appear(2)) {
+                    SectionHeader(tr("Your Stations", "İstasyonlarınız"), onClick = { openList("fav") })
+                    StationRow(saved, connection)
+                }
+            }
+        }
+        item(key = "live") {
+            Column(Modifier.appear(2)) {
+                SectionHeader(tr("Live Radio", "Canlı Radyo"), onClick = { openList("search") })
+                if (near.isNotEmpty()) StationRow(near, connection)
+                LazyRow(contentPadding = PaddingValues(horizontal = Gutter, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(liveKinds, key = { it.second }) { (label, tag) -> GenrePill(label) { openList(tag) } }
+                }
+            }
+        }
+        if (favorites.isNotEmpty() || recents.isNotEmpty()) {
+            val made = buildList {
+                if (favorites.isNotEmpty()) add(Station(tr("Favorites Mix", "Favoriler Karması"), "", "", listOf(Color(0xFFFA2D48), Color(0xFFFF6477)), Icons.Rounded.LocalFireDepartment))
+                if (recents.isNotEmpty()) add(Station(tr("Recents Mix", "Son Dinlenenler"), "", "", listOf(Color(0xFF3B5BDB), Color(0xFF5FD4F4)), Icons.Rounded.Headphones))
+            }
+            item(key = "made-header") { Box(Modifier.appear(3)) { SectionHeader(tr("Made for You", "Sizin İçin")) } }
+            tileRows("made", made, gridAcross) { station ->
+                if (station.name == made.first().name && favorites.isNotEmpty()) connection.shuffleFavorites() else connection.shufflePlay(recents)
             }
         }
 
@@ -157,6 +229,12 @@ fun RadioScreen() {
             }
         }
 
+        item(key = "decades-header") { Box(Modifier.appear(3)) { SectionHeader(tr("Decades", "On Yıllar")) } }
+        tileRows("decades", decades, gridAcross) { connection.playFromQuery(it.query) }
+        item(key = "moods-header") { Box(Modifier.appear(3)) { SectionHeader(tr("Moods", "Ruh Halleri")) } }
+        tileRows("moods", moods, gridAcross) { connection.playFromQuery(it.query) }
+        item(key = "charts-header") { Box(Modifier.appear(3)) { SectionHeader(tr("Charts", "Listeler")) } }
+        tileRows("charts", charts, gridAcross) { connection.playFromQuery(it.query) }
         item(key = "genres-header") { Box(Modifier.appear(2)) { SectionHeader(tr("Genre Stations", "Tür Radyoları")) } }
         genres.chunked(gridAcross).forEachIndexed { row, pair ->
             item(key = "genres-$row") {
@@ -272,3 +350,55 @@ private fun PersonalStationCard(song: SongItem, modifier: Modifier, onClick: () 
     }
 }
 
+@Composable
+private fun decadeStations() = listOf(
+    Station(tr("The 70s", "70'ler"), "", "70s greatest hits", listOf(Color(0xFF8D6E63), Color(0xFFFFB74D)), Icons.Rounded.Album),
+    Station(tr("The 80s", "80'ler"), "", "80s hits", listOf(Color(0xFFFF2D92), Color(0xFF7F00FF)), Icons.Rounded.Album),
+    Station(tr("The 90s", "90'lar"), "", "90s hits", listOf(Color(0xFF00B4DB), Color(0xFF7F00FF)), Icons.Rounded.Album),
+    Station(tr("The 2000s", "2000'ler"), "", "2000s hits", listOf(Color(0xFFF7971E), Color(0xFFFF2D92)), Icons.Rounded.Album),
+    Station(tr("The 2010s", "2010'lar"), "", "2010s hits", listOf(Color(0xFF1D976C), Color(0xFF00B4DB)), Icons.Rounded.Album),
+    Station(tr("Today", "Bugün"), "", "new hits this week", listOf(Color(0xFFFA2D48), Color(0xFFF7971E)), Icons.Rounded.LocalFireDepartment),
+)
+
+@Composable
+private fun moodStations() = listOf(
+    Station(tr("Energize", "Enerji"), "", "energize workout hits", listOf(Color(0xFFED213A), Color(0xFFF7971E)), Icons.Rounded.Bolt),
+    Station(tr("Relax", "Rahatla"), "", "relax calm music", listOf(Color(0xFF3B5BDB), Color(0xFF5FD4F4)), Icons.Rounded.Headphones),
+    Station(tr("Focus", "Odaklan"), "", "focus study instrumental", listOf(Color(0xFF1D976C), Color(0xFF93F9B9)), Icons.Rounded.Sensors),
+    Station(tr("Feel Good", "Keyifli"), "", "feel good hits", listOf(Color(0xFFF7971E), Color(0xFFFFD200)), Icons.Rounded.MusicNote),
+    Station(tr("Sad Songs", "Hüzünlü"), "", "sad songs", listOf(Color(0xFF485563), Color(0xFF29323C)), Icons.Rounded.Piano),
+    Station(tr("Late Night", "Gece"), "", "late night chill", listOf(Color(0xFF232526), Color(0xFF6A5ACD)), Icons.Rounded.Headphones),
+)
+
+@Composable
+private fun chartStations() = listOf(
+    Station(tr("Top 50", "En İyi 50"), "", "global top 50", listOf(Color(0xFFFA2D48), Color(0xFFFF6477)), Icons.Rounded.LocalFireDepartment),
+    Station(tr("New Music", "Yeni Müzik"), "", "new music this week", listOf(Color(0xFF00B4DB), Color(0xFF0083B0)), Icons.Rounded.MusicNote),
+    Station(tr("Viral Hits", "Viral Hitler"), "", "viral hits tiktok", listOf(Color(0xFF8E2DE2), Color(0xFFFA2D48)), Icons.Rounded.Bolt),
+    Station(tr("Türkiye Top", "Türkiye Liste"), "", "türkiye top 50", listOf(Color(0xFFD31027), Color(0xFFEA384D)), Icons.Rounded.Celebration),
+)
+
+/** A row of live stations. */
+@Composable
+private fun StationRow(stations: List<LiveStation>, connection: com.enes.liquidtube.playback.PlayerConnection) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cardWidth = (phoneWidth(maxWidth) - Gutter - 12.dp * 2) / 3.1f
+        LazyRow(contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(stations, key = { it.id }) { s -> LiveStationCard(s, Modifier.width(cardWidth)) { connection.playLive(s, stations) } }
+        }
+    }
+}
+
+/** Tiles two (or four, sideways) to a row, the way the genre stations are laid out. */
+private fun LazyListScope.tileRows(prefix: String, list: List<Station>, across: Int, onClick: (Station) -> Unit) {
+    list.chunked(across).forEachIndexed { row, group ->
+        item(key = "$prefix-$row") {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp).appear(3 + row), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                group.forEach { station ->
+                    com.enes.liquidtube.ui.components.DuotoneTile(station.name, station.colors, station.icon, null, Modifier.weight(1f)) { onClick(station) }
+                }
+                repeat(across - group.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}

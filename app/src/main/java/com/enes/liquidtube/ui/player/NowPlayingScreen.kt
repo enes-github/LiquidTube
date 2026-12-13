@@ -1,5 +1,6 @@
 package com.enes.liquidtube.ui.player
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material.icons.rounded.Replay
 import com.enes.liquidtube.ui.theme.tr
 import androidx.compose.material.icons.rounded.Translate
@@ -60,6 +61,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import com.enes.liquidtube.ui.navigation.PendingNav
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -338,6 +341,8 @@ fun NowPlayingScreen(
                     },
                 ),
         ) {
+            // In a group session this says so, who controls it, and how to leave or come back.
+            com.enes.liquidtube.sync.GroupStrip(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 4.dp).zIndex(20f))
             if (landscape) {
                 // Landscape: cover + title on the left, controls on the right. Opening lyrics or
                 // the queue gives them the whole left side: the cover shrinks and flies up to a
@@ -1303,6 +1308,16 @@ private fun CircleButton(icon: ImageVector, description: String, modifier: Modif
 
 @Composable
 private fun Scrubber(positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit, badge: String? = null) {
+    // A live radio station has no position and no end: no times, a bar that keeps sweeping left to right.
+    val liveConnection = com.enes.liquidtube.playback.LocalPlayerConnection.current
+    val liveSong by (liveConnection?.current ?: remember { kotlinx.coroutines.flow.MutableStateFlow<com.enes.innertube.models.SongItem?>(null) }).collectAsStateWithLifecycle()
+    if (liveSong?.id?.let(com.enes.liquidtube.data.RadioLive::isLive) == true) {
+        Spacer(Modifier.height(14.dp))
+        LiveBar()
+        Spacer(Modifier.height(4.dp))
+        Text(tr("LIVE", "CANLI"), style = AppTheme.type.footnote.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp), color = Dim, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        return
+    }
     var preview by remember { mutableStateOf<Long?>(null) }
     val duration = durationMs.coerceAtLeast(1L)
     val shown = (preview ?: positionMs).coerceIn(0L, duration)
@@ -1347,6 +1362,26 @@ private fun Scrubber(positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit,
         Text(
             if (durationMs > 0) "-" + formatMs(durationMs - shown) else "--:--",
             style = timeStyle, color = Dim, modifier = Modifier.align(Alignment.CenterEnd),
+        )
+    }
+}
+
+/** The bar of a live stream: the same pill track, with a lit stretch that keeps running from the left to the right. */
+@Composable
+private fun LiveBar() {
+    val tint = LocalTint.current
+    val sweep = androidx.compose.animation.core.rememberInfiniteTransition(label = "live")
+    val x by sweep.animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1700, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "liveSweep",
+    )
+    Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.fillMaxWidth().height(7.dp).clip(CircleShape).background(tint.copy(alpha = 0.28f)).drawBehind {
+                val w = size.width * 0.3f
+                drawRoundRect(tint, topLeft = androidx.compose.ui.geometry.Offset((size.width + w) * x - w, 0f), size = androidx.compose.ui.geometry.Size(w, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
+            },
         )
     }
 }
@@ -1457,6 +1492,7 @@ private fun Transport(
         // In a podcast the side buttons move within the episode.
         val connection = com.enes.liquidtube.playback.LocalPlayerConnection.current
         val episode = connection?.current?.collectAsStateWithLifecycle()?.value?.episode == true
+        val group by com.enes.liquidtube.sync.rememberServerSync().group.collectAsStateWithLifecycle()
         androidx.compose.runtime.key(episode) {
             if (episode) TransportButton(Icons.Rounded.Replay, tr("Back 15 seconds", "15 saniye geri"), side, { connection?.skipBy(-15_000) }, badge = "15")
             else TransportButton(Icons.Rounded.FastRewind, tr("Previous", "Önceki"), side, onPrevious)
@@ -1469,7 +1505,13 @@ private fun Transport(
         )
         androidx.compose.runtime.key(episode) {
             if (episode) TransportButton(Icons.Rounded.Replay, tr("Forward 30 seconds", "30 saniye ileri"), side, { connection?.skipBy(30_000) }, badge = "30", mirrored = true)
-            else TransportButton(Icons.Rounded.FastForward, tr("Next", "Sonraki"), side, onNext)
+            else if (group != null && group?.status != "left") {
+                // Members can't skip: the spot becomes the quick way to add a song to the host's queue.
+                TransportButton(Icons.AutoMirrored.Rounded.PlaylistAdd, tr("Add songs to the queue", "Sıraya şarkı ekle"), side, {
+                    PendingNav.partyTab.value = 2
+                    PendingNav.link.value = "party" to (group?.code ?: "")
+                })
+            } else TransportButton(Icons.Rounded.FastForward, tr("Next", "Sonraki"), side, onNext)
         }
     }
 }
@@ -1577,6 +1619,17 @@ private fun ToggleIcon(
 
 // ------------------------------------------------------------------- queue
 
+/** Now Playing's own queue, for the party host's screen: the same rows, drag to reorder, swipe away. */
+@Composable
+internal fun PartyQueuePanel(connection: PlayerConnection, accent: Color, header: (@Composable () -> Unit)? = null, defaultBy: String? = null) {
+    val upNext by connection.upNext.collectAsStateWithLifecycle()
+    val shuffle by connection.shuffle.collectAsStateWithLifecycle()
+    val repeatMode by connection.repeatMode.collectAsStateWithLifecycle()
+    CompositionLocalProvider(LocalTint provides Color.White) {
+        QueuePanel(upNext = upNext, connection = connection, shuffle = shuffle, repeatMode = repeatMode, accent = accent, header = header, defaultBy = defaultBy)
+    }
+}
+
 @Composable
 private fun QueuePanel(
     upNext: List<QueueEntry>,
@@ -1584,6 +1637,10 @@ private fun QueuePanel(
     shuffle: Boolean,
     repeatMode: Int,
     accent: Color,
+    /** A page's own top (a party's cover and Play row): the queue then scrolls under it as one page. */
+    header: (@Composable () -> Unit)? = null,
+    /** Who to say added a song nobody was named for (the host's own picks in a party). */
+    defaultBy: String? = null,
 ) {
     val autoplay by connection.settings.autoplay.collectAsStateWithLifecycle()
     val history by connection.history.collectAsStateWithLifecycle()
@@ -1669,7 +1726,7 @@ private fun QueuePanel(
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    val togglesRow: @Composable () -> Unit = {
         // iOS 26: three glass capsules.
         Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             QueueToggle(Icons.Rounded.Shuffle, tr("Shuffle", "Karıştır"), shuffle, accent, Modifier.weight(1f)) { connection.toggleShuffle() }
@@ -1679,6 +1736,8 @@ private fun QueuePanel(
             ) { connection.cycleRepeat() }
             QueueToggle(Icons.Rounded.AllInclusive, tr("Autoplay", "Otomatik Oynat"), autoplay, accent, Modifier.weight(1f)) { connection.toggleAutoplay() }
         }
+    }
+    val titleRow: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
                 Text(tr("Playing Next", "Sıradaki"), style = AppTheme.type.headline, color = Color.White)
@@ -1701,8 +1760,16 @@ private fun QueuePanel(
             }
         }
         Spacer(Modifier.height(8.dp))
+    }
+    Column(Modifier.fillMaxSize()) {
+        if (header == null) { togglesRow(); titleRow() }
         Box(Modifier.weight(1f)) {
-            LazyColumn(Modifier.fillMaxSize().fadingEdges(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(Modifier.fillMaxSize().then(if (header == null) Modifier.fadingEdges() else Modifier), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
+                if (header != null) {
+                    item(key = "party-header") { header() }
+                    item(key = "party-toggles") { togglesRow() }
+                    item(key = "party-title") { titleRow() }
+                }
                 // History: what already played in this queue, tap to go back to it.
                 if (history.isNotEmpty()) {
                     item(key = "history-toggle") {
@@ -1777,6 +1844,7 @@ private fun QueuePanel(
                             onClick = { connection.playAt(entry.index) },
                             rowHeight = rowHeight,
                             big = tablet,
+                            defaultBy = if (entry.auto) null else defaultBy,
                             handle = Modifier.pointerInput(entry.index, upNext.size) {
                                 detectDragGestures(
                                     onDragStart = {
@@ -1822,6 +1890,7 @@ private fun QueuePanel(
             upNext.getOrNull(activeFrom)?.let { dragged ->
                 QueueRow(
                     song = dragged.song,
+                    defaultBy = if (dragged.auto) null else defaultBy,
                     modifier = Modifier
                         .graphicsLayer {
                             translationY = dragStartTop - scrolledSince + dragOffset
@@ -1987,6 +2056,7 @@ private fun QueueRow(
     showHandle: Boolean = true,
     rowHeight: Dp = QueueRowHeight,
     big: Boolean = false,
+    defaultBy: String? = null,
 ) {
     val menus = com.enes.liquidtube.ui.components.LocalMenus.current
     // The song (tap to play, hold for its menu) and the grabber (drag to reorder) are
@@ -2008,7 +2078,7 @@ private fun QueueRow(
             Spacer(Modifier.width(if (big) 16.dp else 12.dp))
             Column(Modifier.weight(1f)) {
                 Text(song.title, style = (if (big) AppTheme.type.body else AppTheme.type.subhead).copy(fontWeight = FontWeight.Medium), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val by = song.addedBy?.let { tr("Added by", "Ekleyen") + " " + it.ifBlank { tr("Guest", "Misafir") } }
+                val by = (song.addedBy ?: defaultBy)?.let { tr("Added by", "Ekleyen") + " " + it.ifBlank { tr("Guest", "Misafir") } }
                 Text(listOfNotNull(by, song.artists).joinToString(" · "), style = if (big) AppTheme.type.subhead else AppTheme.type.footnote, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

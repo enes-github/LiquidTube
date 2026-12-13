@@ -1,5 +1,8 @@
 package com.enes.liquidtube.ui.library
 
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.Icons
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -59,20 +62,22 @@ internal fun LocalSongsScreen(onBack: () -> Unit) {
     @Composable
     fun note(text: String) = Text(text, style = AppTheme.type.subhead, color = c.secondaryLabel, modifier = Modifier.padding(horizontal = Gutter, vertical = 12.dp))
 
-    ScreenScaffold(tr("On This Phone", "Bu Telefonda"), onBack = onBack) {
+    ScreenScaffold(tr("On This Phone", "Bu Telefonda"), onBack = onBack, backdropUrl = all.firstOrNull { it.thumbnailUrl != null }?.thumbnailUrl, backdropGlow = true) {
+        item(key = "cover") { ListCover(all.art(), Icons.Rounded.PhoneAndroid, PinBlue, tr("Your music files", "Müzik dosyalarınız")) }
         if (!allowed) {
             item { note(tr("Play the music files stored on this phone. LiquidTube only reads them, and nothing about them leaves the phone.", "Bu telefondaki müzik dosyalarını çalın. LiquidTube onları yalnızca okur; hiçbir bilgisi telefondan çıkmaz.")) }
             item { Row(Modifier.padding(horizontal = Gutter)) { button(tr("Allow Access to Music", "Müziğe Erişime İzin Ver"), true) { ask.launch(LocalMusic.permission) } } }
         } else if (songs != null && all.isEmpty()) {
             item { note(tr("No music files found on this phone.", "Bu telefonda müzik dosyası bulunamadı.")) }
         } else if (all.isNotEmpty()) {
-            item(key = "find") { FindField(query, tr("Find in Songs", "Şarkılarda Bul")) { query = it } }
-            item(key = "play") {
-                Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    button(tr("Play", "Çal"), true) { if (shown.isNotEmpty()) connection.play(shown, 0) }
-                    button(tr("Shuffle", "Karıştır"), false) { if (shown.isNotEmpty()) connection.shufflePlay(shown) }
-                }
+            item(key = "actions") {
+                com.enes.liquidtube.ui.collection.PlayActionRow(
+                    onPlay = { if (shown.isNotEmpty()) connection.play(shown, 0) },
+                    left = com.enes.liquidtube.ui.collection.SideAction(Icons.Rounded.Shuffle, tr("Shuffle", "Karıştır")) { if (shown.isNotEmpty()) connection.shufflePlay(shown) },
+                    right = null,
+                )
             }
+            item(key = "find") { FindField(query, tr("Find in Songs", "Şarkılarda Bul")) { query = it } }
             items(shown.size, key = { shown[it].id }) { i ->
                 SongRow(shown[i], onClick = { connection.play(shown, i) }, showDuration = true)
             }

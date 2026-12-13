@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
@@ -67,7 +68,7 @@ import kotlinx.coroutines.delay
  * something to see: change [VERSION], the items and their pictures.
  */
 object WhatsNew {
-    private const val VERSION = "0.6.1"
+    private const val VERSION = "0.7.0"
     var show by mutableStateOf(false)
 
     private fun prefs(context: Context) = context.getSharedPreferences("whats_new", Context.MODE_PRIVATE)
@@ -144,56 +145,28 @@ fun WhatsNewScreen() {
                 Spacer(Modifier.height(28.dp))
                 Text(tr("What’s New", "Yenilikler"), style = AppTheme.type.largeTitle, color = c.label, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 Section(
-                    0, Icons.Rounded.Podcasts, tr("Podcasts", "Podcast"),
-                    tr("A tab of their own, with shows picked for you and topic chips. Follow shows, carry on where you stopped, and skip back 15 or forward 30 seconds.", "Kendi sekmesinde, size göre öneriler ve konu etiketleriyle. Programları takip edin, kaldığınız yerden devam edin, 15 saniye geri veya 30 saniye ileri atlayın."),
+                    0, Icons.Rounded.Radio, tr("Radio, for real", "Gerçek radyo"),
+                    tr("On Air stations play on a shared clock: everyone tuned in hears the same song at the same moment, and there are more for where you live. Live radio from all over the world is here too, to search, browse by genre and save, and Next and Previous change channel.", "Canlı Yayın istasyonları ortak bir saatle çalar: dinleyen herkes aynı anda aynı şarkıyı duyar, yaşadığınız yere göre daha fazlası da var. Dünyanın dört bir yanından canlı radyo da burada: arayın, türe göre gezin, kaydedin; İleri ve Geri kanal değiştirir."),
                 )
-                DriftingPictures(listOf(R.drawable.news_pod_1, R.drawable.news_pod_2, R.drawable.news_pod_3))
-                Spacer(Modifier.height(14.dp))
-                Picture(R.drawable.news_player)
-                Section(
-                    1, Icons.Rounded.Search, tr("Find shows fast", "Programları hızlı bulun"),
-                    tr("Search has Podcasts and Episodes filters, and the biggest shows come first. Try a topic, like true crime.", "Aramada Podcast ve Bölüm filtreleri var; en büyük programlar önce gelir. Suç hikâyeleri gibi bir konu deneyin."),
-                )
-                Section(
-                    1, Icons.Rounded.FastForward, tr("Sponsors skipped", "Reklamlar atlanır"),
-                    tr("Paid reads in podcasts are jumped over when listeners have marked them. Switch it off in Settings → Playback.", "Dinleyiciler işaretlediyse podcast reklamları atlanır. Ayarlar → Oynatma’dan kapatabilirsiniz."),
-                )
-                Section(
-                    1, Icons.Rounded.History, tr("Continue Listening", "Dinlemeye Devam Et"),
-                    tr("Music and podcasts keep their own place, on this phone and your other devices. Swipe the row on Home; the newest comes first.", "Müzik ve podcast’ler kendi yerlerini hatırlar; bu telefonda ve diğer cihazlarınızda. Ana Sayfa’daki satırı kaydırın; en yeni başta."),
-                    R.drawable.news_continue,
-                )
-                Section(
-                    2, Icons.Rounded.NotificationsActive, tr("New episode alerts", "Yeni bölüm bildirimleri"),
-                    tr("A notification when a podcast you follow has a new episode. Turn it off in Settings → General.", "Takip ettiğiniz bir podcast yeni bölüm yayınladığında bildirim gelir. Ayarlar → Genel’den kapatabilirsiniz."),
-                )
-                Section(
-                    3, Icons.Rounded.Group, tr("Together", "Birlikte"),
-                    tr("Collaborate on any playlist (a button under Play), a friends button beside your account, friend mixes, and Listen Along from a party link. Friends see nothing until you turn sharing on.", "Her listede İşbirliği Yap (Çal’ın altında bir düğme), hesabınızın yanında arkadaşlar düğmesi, arkadaş karışımları ve parti bağlantısından Birlikte Dinle. Paylaşımı açmadan arkadaşlar hiçbir şey görmez."),
-                    R.drawable.news_friends,
-                )
-                Section(
-                    4, Icons.Rounded.PhoneAndroid, tr("On This Phone", "Bu Telefonda"),
-                    tr("Play your own music files, from Library. Nothing about them leaves the phone.", "Kendi müzik dosyalarınızı Kitaplık’tan çalın. Hiçbir bilgisi telefondan çıkmaz."),
-                    R.drawable.news_files,
-                )
-                Section(
-                    5, Icons.Rounded.Contrast, tr("Light or dark", "Açık veya koyu"),
-                    tr("Choose System, Light or Dark in Settings → Appearance. It follows your YılanSoft account.", "Ayarlar → Görünüm’den Sistem, Açık veya Koyu seçin. YılanSoft hesabınızı izler."),
-                )
-                Section(
-                    5, Icons.Rounded.Widgets, tr("A better widget", "Daha iyi araç takımı"),
-                    tr("Cover and title on top, controls below, now with shuffle and repeat.", "Üstte kapak ve ad, altta denetimler; artık karıştır ve tekrarla da var."),
-                )
-                Section(
-                    6, Icons.Rounded.AccountBox, tr("Your account", "Hesabınız"),
-                    tr("One YılanSoft account for the web player and your devices: theme, colour and background follow you, and passwords are changed by an emailed link from Manage Account.", "Web oynatıcı ve cihazlarınız için tek YılanSoft hesabı: tema, renk ve arka plan sizinle gelir; parola Hesabı Yönet’ten e-postayla gelen bağlantıyla değiştirilir."),
-                )
-                DriftingPictures(listOf(R.drawable.news_acct_1, R.drawable.news_acct_2, R.drawable.news_acct_3))
+                DriftingPictures(listOf(R.drawable.news_radio_1, R.drawable.news_radio_2, R.drawable.news_radio_3))
                 Spacer(Modifier.height(14.dp))
                 Section(
-                    7, Icons.Rounded.Build, tr("Fixed", "Düzeltildi"),
-                    tr("Cut-off menu words, squeezed lyric titles, album titles under buttons, and autoplay stopping early.", "Kesilen menü yazıları, sıkışan söz başlıkları, tuşların altında kalan albüm adları ve erken duran otomatik oynatma."),
+                    1, Icons.Rounded.Group, tr("Group Sessions and Parties", "Grup Oturumları ve Partiler"),
+                    tr("In a Group Session every phone plays the same music in sync, and the host controls it. In a Party the host plays and friends add songs, even while the host is away. Both are built like a playlist, with who added what and the autoplay songs shown. Add friends, the link and the QR code from the Invite tab.", "Grup Oturumunda her telefon aynı müziği eşzamanlı çalar, kontrol ev sahibindedir. Partide ev sahibi çalar, arkadaşlar şarkı ekler; ev sahibi uzaktayken bile. İkisi de bir liste gibidir; kimin neyi eklediği ve otomatik oynatma şarkıları görünür. Arkadaşları, bağlantıyı ve QR kodu Davet sekmesinden ekleyin."),
+                )
+                DriftingPictures(listOf(R.drawable.news_group_1, R.drawable.news_group_2, R.drawable.news_group_3))
+                Spacer(Modifier.height(14.dp))
+                Section(
+                    2, Icons.Rounded.NotificationsActive, tr("Notifications", "Bildirimler"),
+                    tr("Friend requests, answers, invitations, join requests, songs added to a shared playlist, and new versions with what changed, in your language. A dot on the friends button tells you when a request is waiting.", "Arkadaşlık istekleri, yanıtlar, davetler, katılma istekleri, ortak listeye eklenen şarkılar ve yeni sürümler (değişenlerle birlikte) kendi dilinizde. Bekleyen istek olduğunda arkadaş düğmesinde bir nokta görünür."),
+                )
+                Section(
+                    3, Icons.Rounded.History, tr("Queue order", "Sıra düzeni"),
+                    tr("Add to Queue and Play Next always come before autoplay songs, in the order you added them. In a party or group session, swiping a song to the right adds it to that session's queue, and the host swipes a queue song to the left to remove it.", "Sıraya Ekle ve Sıradaki Olarak Çal her zaman otomatik oynatma şarkılarından önce gelir, eklediğiniz sırayla. Bir parti veya grup oturumundayken şarkıyı sağa kaydırmak onu oturumun sırasına ekler; ev sahibi sıradaki bir şarkıyı sola kaydırarak kaldırır."),
+                )
+                Section(
+                    4, Icons.Rounded.Build, tr("Fixed", "Düzeltildi"),
+                    tr("The background no longer darkens at the end of a back swipe, and On This Phone has its cover and Play row like the other lists.", "Geri kaydırmanın sonunda arka plan artık kararmıyor; Bu Telefonda sayfasında diğer listeler gibi kapak ve Çal satırı var."),
                 )
                 Spacer(Modifier.height(24.dp))
             }

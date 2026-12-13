@@ -20,6 +20,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -68,10 +69,13 @@ fun UpdateSheet() {
                 style = AppTheme.type.subhead, color = c.secondaryLabel,
             )
 
-            if (info.notes.isNotBlank()) {
+            val notes = remember(info.notes, com.enes.liquidtube.ui.theme.AppLanguage.effective) {
+                com.enes.liquidtube.data.ReleaseNotes.forLanguage(info.notes, com.enes.liquidtube.ui.theme.AppLanguage.effective)
+            }
+            if (notes.isNotBlank()) {
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    info.notes,
+                    notes,
                     style = AppTheme.type.subhead, color = c.secondaryLabel,
                     modifier = Modifier
                         .fillMaxWidth()

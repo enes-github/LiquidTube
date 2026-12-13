@@ -634,6 +634,12 @@ fun GeneralSettingsScreen(onBack: () -> Unit) {
                 tr("A notification when artists you follow put out something new, or a podcast you follow has a new episode.", "Takip ettiğiniz sanatçılar yeni bir şey çıkardığında veya takip ettiğiniz bir podcast yeni bölüm yayınladığında bildirim gelir."),
                 alerts, connection.settings::setReleaseAlerts,
             )
+            val social by connection.settings.socialAlerts.collectAsStateWithLifecycle()
+            SwitchRow(
+                tr("Friend & Playlist Alerts", "Arkadaş ve Liste Bildirimleri"),
+                tr("A notification for friend requests, and when a friend joins or adds songs to a playlist you share.", "Arkadaşlık istekleri ve bir arkadaşınız ortak listenize katıldığında ya da şarkı eklediğinde bildirim."),
+                social, connection.settings::setSocialAlerts,
+            )
         }
 
         SettingsGroup(tr("LANGUAGE", "DİL")) {

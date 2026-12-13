@@ -86,7 +86,7 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
 
         preloadSource = listeningFactory
         // Files on the phone are read directly; everything else goes through the caches.
-        sourceFactory = DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, dataSourceFactory))
+        sourceFactory = DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, LiveAwareDataSource.Factory(dataSourceFactory)))
         // Same audio output as usual, plus a listener that notices silence.
         val silence = SilenceDetector()
         val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {

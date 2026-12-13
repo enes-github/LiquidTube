@@ -16,7 +16,9 @@ import kotlinx.coroutines.withContext
 object LocalMusic {
     private const val PREFIX = "local:"
 
-    fun isLocal(id: String) = id.startsWith(PREFIX)
+    /** Not a YouTube song: a file on this phone, or a live radio station. Neither goes anywhere but this phone's player. */
+    fun isLocal(id: String) = id.startsWith(PREFIX) || RadioLive.isLive(id)
+    fun isFile(id: String) = id.startsWith(PREFIX)
 
     fun uri(id: String) = "content://media/external/audio/media/" + id.removePrefix(PREFIX)
 

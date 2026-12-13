@@ -132,5 +132,16 @@ fun SwipeToEnqueue(
 @Composable
 fun SwipeToQueue(song: SongItem, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val connection = LocalPlayerConnection.current
-    SwipeToEnqueue(enabled = connection != null, onEnqueue = { connection?.addToQueue(song) }, modifier = modifier, content = content)
+    SwipeToEnqueue(enabled = connection != null, onEnqueue = { addForSwipe(connection, song) }, modifier = modifier, content = content)
+}
+
+/**
+ * What the swipe adds to. In a party or a group session it is that session's queue (a guest's song goes to the host's player,
+ * and a host's own queue is the session's queue); otherwise it is this phone's queue.
+ */
+fun addForSwipe(connection: com.enes.liquidtube.playback.PlayerConnection?, song: SongItem) {
+    when (com.enes.liquidtube.sync.PartyState.swipeTarget(song, com.enes.liquidtube.data.LocalMusic.isLocal(song.id))) {
+        com.enes.liquidtube.sync.SwipeTarget.Session -> com.enes.liquidtube.sync.PartyState.addAsync(song)
+        com.enes.liquidtube.sync.SwipeTarget.OwnQueue -> connection?.addToQueue(song)
+    }
 }

@@ -1,5 +1,9 @@
 package com.enes.liquidtube.sync
 
+import androidx.compose.material.icons.rounded.PlayArrow
+import com.enes.liquidtube.ui.components.Artwork
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.shadow
 import com.enes.liquidtube.ui.collection.AddCircle
@@ -73,6 +77,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.rounded.Celebration
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.enes.innertube.InnerTube
@@ -102,7 +108,9 @@ import kotlinx.serialization.json.put
 data class SharedSummary(val id: String, val title: String, val by: String, val mine: Boolean, val songs: Int, val thumbnail: String?, val covers: List<String> = emptyList(), val members: List<String> = emptyList(), val private: Boolean = false, val cover: String? = null)
 @kotlinx.serialization.Serializable
 data class SharedPlaylist(val title: String, val by: String, val mine: Boolean, val member: Boolean, val members: List<String>, val songs: List<Pair<SongItem, String>>, val private: Boolean = false, val cover: String? = null)
-data class Friend(val name: String, val shares: Boolean, val now: SongItem?, val last: SongItem?)
+/** A friend's open party, as seen by you: [state] is member, invited, requested or none. */
+data class FriendParty(val code: String, val name: String, val state: String, val listeners: Int, val group: Boolean = false)
+data class Friend(val name: String, val shares: Boolean, val now: SongItem?, val last: SongItem?, val party: FriendParty? = null)
 data class Friends(val share: Boolean, val friends: List<Friend>, val incoming: List<String>, val outgoing: List<String>)
 
 private fun JsonObject.text(key: String) = this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -144,7 +152,10 @@ suspend fun ServerSync.friends(): Friends {
     fun JsonObject.songAt(key: String) = (this[key] as? JsonObject)?.let { (it["song"] as? JsonObject ?: it).song() }
     return Friends(
         r.flag("share"),
-        r.objects("friends").map { Friend(it.text("username"), it.flag("shares"), it.songAt("now"), it.songAt("last")) },
+        r.objects("friends").map { f ->
+            val party = (f["party"] as? JsonObject)?.let { FriendParty(it.text("code"), it.text("name"), it.text("state"), it["listeners"]?.jsonPrimitive?.intOrNull ?: 1, it.text("mode") == "group") }
+            Friend(f.text("username"), f.flag("shares"), f.songAt("now"), f.songAt("last"), party)
+        },
         r.strings("incoming"), r.strings("outgoing"),
     )
 }
@@ -232,7 +243,7 @@ private fun Field(value: String, hint: String, onChange: (String) -> Unit, onDon
         value = value, onValueChange = onChange, singleLine = true,
         textStyle = AppTheme.type.body.copy(color = c.label), cursorBrush = SolidColor(c.accent),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { onDone() }),
-        modifier = modifier.clip(RoundedCornerShape(12.dp)).background(c.fill).padding(14.dp),
+        modifier = modifier.frosted(CircleShape).padding(horizontal = 18.dp, vertical = 14.dp),
         decorationBox = { inner ->
             if (value.isEmpty()) Text(hint, style = AppTheme.type.body, color = c.secondaryLabel, maxLines = 1)
             inner()
@@ -319,7 +330,7 @@ internal fun ColumnScope.SharedPlaylistPage(id: String, connection: PlayerConnec
                     Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 54.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         PlaylistCover(
                             songs.mapNotNull { it.thumbnailUrl }.distinct().take(4),
-                            Modifier.size(210.dp).shadow(30.dp, RoundedCornerShape(14.dp), ambientColor = Color.Black.copy(0.35f), spotColor = Color.Black.copy(0.5f)),
+                            Modifier.size(210.dp),
                         )
                         Spacer(Modifier.height(20.dp))
                         Text(shown.title, style = AppTheme.type.title1.copy(fontSize = 26.sp, lineHeight = 31.sp), color = c.label, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 28.dp))
@@ -428,7 +439,7 @@ internal fun ColumnScope.SharedPlaylistPage(id: String, connection: PlayerConnec
                                     style = AppTheme.type.footnote, color = c.secondaryLabel,
                                 )
                             }
-                            Box(Modifier.size(40.dp).clip(CircleShape).clickable { scope.launch { suggestions = null; suggestions = runCatching { connection.suggestForPlaylist(shown.title, songs) }.getOrDefault(emptyList()).shuffled() } }, contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(40.dp).clip(CircleShape).bounceClick { scope.launch { suggestions = null; suggestions = runCatching { connection.suggestForPlaylist(shown.title, songs) }.getOrDefault(emptyList()).shuffled() } }, contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.Refresh, tr("More Suggestions", "Daha Fazla Öneri"), tint = c.accent, modifier = Modifier.size(22.dp))
                             }
                         }
@@ -445,7 +456,7 @@ internal fun ColumnScope.SharedPlaylistPage(id: String, connection: PlayerConnec
             }
         }
         Box(
-            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp).size(40.dp).clip(CircleShape).background(c.fill).clickable { close() },
+            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp).size(40.dp).clip(CircleShape).background(c.fill).bounceClick { close() },
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Rounded.Close, tr("Close", "Kapat"), tint = c.label, modifier = Modifier.size(20.dp)) }
     }
@@ -453,14 +464,24 @@ internal fun ColumnScope.SharedPlaylistPage(id: String, connection: PlayerConnec
 
 @Composable
 private fun Heading(text: String) =
-    Text(text, style = AppTheme.type.title3, color = AppTheme.colors.label, modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 6.dp))
+    Text(text, style = AppTheme.type.title3.copy(fontWeight = FontWeight.ExtraBold, fontSize = 21.sp), color = AppTheme.colors.label, modifier = Modifier.padding(start = 24.dp, top = 24.dp, bottom = 10.dp))
+
+/** Approve and deny as two round buttons, so a name and a line under it have room beside them. */
+@Composable
+internal fun AnswerButtons(onDeny: () -> Unit, onApprove: () -> Unit) {
+    GlassRound(Icons.Rounded.Close, tr("Deny", "Reddet"), size = 38.dp, onClick = onDeny)
+    Spacer(Modifier.width(8.dp))
+    Box(Modifier.size(38.dp).bounceClick(onClick = onApprove).accentCapsule(), contentAlignment = Alignment.Center) {
+        Icon(Icons.Rounded.Check, tr("Approve", "Onayla"), tint = Color.White, modifier = Modifier.size(20.dp))
+    }
+}
 
 @Composable
 private fun Person(who: String, actions: @Composable () -> Unit) =
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-        Avatar(who, 42.dp)
-        Spacer(Modifier.width(12.dp))
-        Text(who, style = AppTheme.type.headline, color = AppTheme.colors.label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(Modifier.padding(horizontal = 20.dp, vertical = 5.dp).fillMaxWidth().frosted().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(who, 48.dp)
+        Spacer(Modifier.width(13.dp))
+        Text(who, style = AppTheme.type.headline.copy(fontWeight = FontWeight.Bold), color = AppTheme.colors.label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         actions()
     }
 
@@ -468,16 +489,13 @@ private fun Person(who: String, actions: @Composable () -> Unit) =
 @Composable
 private fun FriendsBar(title: String, onBack: (() -> Unit)?, onAdd: (() -> Unit)?, close: () -> Unit) {
     val c = AppTheme.colors
-    Row(Modifier.fillMaxWidth().padding(start = if (onBack != null) 8.dp else 20.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) Icon(Icons.Rounded.ChevronLeft, tr("Back", "Geri"), tint = c.label, modifier = Modifier.bounceClick(onClick = onBack).padding(6.dp).size(28.dp))
-        Text(title, style = AppTheme.type.title2, color = c.label, maxLines = 1, modifier = Modifier.weight(1f))
-        if (onAdd != null) {
-            Box(Modifier.size(40.dp).bounceClick(onClick = onAdd).clip(CircleShape).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.PersonAdd, tr("Add Friend", "Arkadaş Ekle"), tint = c.accent, modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.width(8.dp))
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        GlassRound(Icons.Rounded.ChevronLeft, tr("Back", "Geri"), onClick = onBack ?: close)
+        Spacer(Modifier.width(14.dp))
+        Text(title, style = AppTheme.type.largeTitle, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        androidx.compose.animation.AnimatedVisibility(visible = onAdd != null, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150))) {
+            GlassRound(Icons.Rounded.PersonAdd, tr("Add Friend", "Arkadaş Ekle"), tint = c.accent, onClick = { onAdd?.invoke() })
         }
-        Icon(Icons.Rounded.Close, tr("Close", "Kapat"), tint = c.secondaryLabel, modifier = Modifier.bounceClick(onClick = close).padding(8.dp).size(24.dp))
     }
 }
 
@@ -491,10 +509,13 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
     var data by remember { mutableStateOf<Friends?>(null) }
     var name by remember { mutableStateOf("") }
     var note by remember { mutableStateOf<String?>(null) }
+    // Your own party, even when nobody has come or been invited yet.
+    var myParty by remember { mutableStateOf<JsonObject?>(null) }
     LaunchedEffect(status.signedIn, bump) {
         // Looked at again every little while: what friends play moves on.
         while (status.signedIn) {
             runCatching { sync.friends() }.onSuccess { data = it }.onFailure { note = failed(it) }
+            myParty = runCatching { sync.partyMine() }.getOrNull()
             delay(15_000)
         }
     }
@@ -513,152 +534,263 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
     }
     var adding by remember { mutableStateOf(false) }
     var requests by remember { mutableStateOf(false) }
+    // While a radio station plays, a party or group session cannot start: the cards say so before you tap.
+    val onAirNow by connection.onAir.collectAsStateWithLifecycle()
+    val playingNow by connection.current.collectAsStateWithLifecycle()
+    val radioNow = onAirNow != null || playingNow?.id?.let(com.enes.liquidtube.data.RadioLive::isLive) == true
+    val radioNote = tr("Stop the radio first: they play songs, not a station", "Önce radyoyu durdurun: şarkı çalarlar, istasyon değil")
+    // The system back gesture steps out of Add Friend or the requests first, then closes.
+    androidx.compose.runtime.SideEffect {
+        com.enes.liquidtube.ui.navigation.PendingNav.innerBack = if (adding || requests) ({ adding = false; requests = false; name = ""; true }) else null
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { com.enes.liquidtube.ui.navigation.PendingNav.innerBack = null } }
     FriendsBar(
         title = when { adding -> tr("Add Friend", "Arkadaş Ekle"); requests -> tr("Friend Requests", "Arkadaşlık İstekleri"); else -> tr("Friends", "Arkadaşlar") },
         onBack = if (adding || requests) ({ adding = false; requests = false; name = "" }) else null,
         onAdd = if (!adding && !requests && status.signedIn) ({ adding = true; note = null }) else null,
         close = close,
     )
-    if (!status.signedIn) {
-        Status(tr("Sign in to YılanSoft in Settings to add friends.", "Arkadaş eklemek için Ayarlar'dan YılanSoft hesabına giriş yapın."))
-        return
-    }
-    if (adding) {
-        // Its own page: type a name, pick from names that look alike, and read how it works.
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Field(name, tr("Their username", "Kullanıcı adı"), { name = it }, ask, Modifier.weight(1f))
-        Spacer(Modifier.width(10.dp))
-        Action(tr("Add Friend", "Arkadaş Ekle")) { ask() }
-    }
-    // Names that look like what is being typed, so a slip in the spelling still finds them.
-    if (similar.isNotEmpty()) {
-        Text(tr("Did you mean", "Bunu mu demek istediniz"), style = AppTheme.type.footnote, color = c.secondaryLabel, modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp))
-        similar.forEach { who ->
-            Person(who) { Action(tr("Add", "Ekle"), strong = false) { act(tr("Request sent", "İstek gönderildi")) { sync.friendAction("ask", who); name = "" } } }
-        }
-    }
-        Text(tr("How to add a friend", "Arkadaş nasıl eklenir"), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.accent, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
-    run {
-        Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.fill).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(tr("1. Ask your friend for their YılanSoft username. It is the name on their account page, not their YouTube name.", "1. Arkadaşınızdan YılanSoft kullanıcı adını isteyin. Hesap sayfasındaki addır, YouTube adı değil."), style = AppTheme.type.footnote, color = c.label)
-            Text(tr("2. Type it above and tap Add Friend. If the spelling is a little off, the names that look like it show up to pick from.", "2. Yukarıya yazıp Arkadaş Ekle'ye dokunun. Yazım biraz yanlışsa benzer adlar seçmeniz için çıkar."), style = AppTheme.type.footnote, color = c.label)
-            Text(tr("3. They accept in their own Friends page. You become friends once they do.", "3. Onlar kendi Arkadaşlar sayfasında kabul eder. Kabul ettiklerinde arkadaş olursunuz."), style = AppTheme.type.footnote, color = c.label)
-            Text(tr("Only people you accept as friends see what you play, and you can turn that off with “Show friends what I play”. Playlists are shared from the playlist's Collaborate button.", "Ne dinlediğinizi yalnızca arkadaş olarak kabul ettiğiniz kişiler görür; “Dinlediklerimi arkadaşlarıma göster” ile kapatabilirsiniz. Listeler, listenin İşbirliği Yap düğmesinden paylaşılır."), style = AppTheme.type.footnote, color = c.secondaryLabel)
-        }
-    }
-        note?.let { Status(it) }
-        return
-    }
-    if (requests) {
-        // Every request: accept or decline each one, and cancel the ones you sent.
-        val now = data
-        LazyColumn(Modifier.fillMaxSize()) {
-            if (now == null || (now.incoming.isEmpty() && now.outgoing.isEmpty())) item { Status(tr("No requests right now.", "Şu an istek yok.")) }
-            if (now != null && now.incoming.isNotEmpty()) {
-                item { Heading(tr("Received", "Gelen")) }
-                items(now.incoming, key = { "r-in-$it" }) { who ->
-                    Person(who) {
-                        Action(tr("Approve", "Onayla")) { act { sync.friendAction("accept", who) } }
-                        Spacer(Modifier.width(8.dp))
-                        Action(tr("Deny", "Reddet"), strong = false) { act { sync.friendAction("remove", who) } }
+    // Add Friend and the requests are pages to the right of the friends: they slide in, and slide back out.
+    androidx.compose.animation.AnimatedContent(
+        targetState = if (adding) 1 else if (requests) 2 else 0,
+        transitionSpec = slideByOrder { p: Int -> p },
+        modifier = Modifier.fillMaxSize(),
+        label = "friendsPages",
+    ) { page ->
+      Column(Modifier.fillMaxSize()) {
+            if (!status.signedIn) {
+                Status(tr("Sign in to YılanSoft in Settings to add friends.", "Arkadaş eklemek için Ayarlar'dan YılanSoft hesabına giriş yapın."))
+                return@AnimatedContent
+            }
+            if (page == 1) {
+                // Its own page: type a name, pick from names that look alike, and read how it works.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Field(name, tr("Their username", "Kullanıcı adı"), { name = it }, ask, Modifier.weight(1f))
+                Spacer(Modifier.width(10.dp))
+                Action(tr("Add Friend", "Arkadaş Ekle")) { ask() }
+            }
+            // Names that look like what is being typed, so a slip in the spelling still finds them.
+            if (similar.isNotEmpty()) {
+                Text(tr("Did you mean", "Bunu mu demek istediniz"), style = AppTheme.type.footnote, color = c.secondaryLabel, modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp))
+                similar.forEach { who ->
+                    Person(who) { Action(tr("Add", "Ekle"), strong = false) { act(tr("Request sent", "İstek gönderildi")) { sync.friendAction("ask", who); name = "" } } }
+                }
+            }
+                Text(tr("How to add a friend", "Arkadaş nasıl eklenir"), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.accent, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+            run {
+                Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().frosted().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr("1. Ask your friend for their YılanSoft username. It is the name on their account page, not their YouTube name.", "1. Arkadaşınızdan YılanSoft kullanıcı adını isteyin. Hesap sayfasındaki addır, YouTube adı değil."), style = AppTheme.type.footnote, color = c.label)
+                    Text(tr("2. Type it above and tap Add Friend. If the spelling is a little off, the names that look like it show up to pick from.", "2. Yukarıya yazıp Arkadaş Ekle'ye dokunun. Yazım biraz yanlışsa benzer adlar seçmeniz için çıkar."), style = AppTheme.type.footnote, color = c.label)
+                    Text(tr("3. They accept in their own Friends page. You become friends once they do.", "3. Onlar kendi Arkadaşlar sayfasında kabul eder. Kabul ettiklerinde arkadaş olursunuz."), style = AppTheme.type.footnote, color = c.label)
+                    Text(tr("Only people you accept as friends see what you play, and you can turn that off with “Show friends what I play”. Playlists are shared from the playlist's Collaborate button.", "Ne dinlediğinizi yalnızca arkadaş olarak kabul ettiğiniz kişiler görür; “Dinlediklerimi arkadaşlarıma göster” ile kapatabilirsiniz. Listeler, listenin İşbirliği Yap düğmesinden paylaşılır."), style = AppTheme.type.footnote, color = c.secondaryLabel)
+                }
+            }
+                note?.let { Status(it) }
+                return@AnimatedContent
+            }
+            if (page == 2) {
+                // Every request: accept or decline each one, and cancel the ones you sent.
+                val now = data
+                LazyColumn(Modifier.fillMaxSize()) {
+                    if (now == null || (now.incoming.isEmpty() && now.outgoing.isEmpty())) item { Status(tr("No requests right now.", "Şu an istek yok.")) }
+                    if (now != null && now.incoming.isNotEmpty()) {
+                        item { Heading(tr("Received", "Gelen")) }
+                        items(now.incoming, key = { "r-in-$it" }) { who ->
+                            Person(who) { AnswerButtons({ act { sync.friendAction("remove", who) } }, { act { sync.friendAction("accept", who) } }) }
+                        }
                     }
-                }
-            }
-            if (now != null && now.outgoing.isNotEmpty()) {
-                item { Heading(tr("Sent", "Gönderilen")) }
-                items(now.outgoing, key = { "r-out-$it" }) { who ->
-                    Person(who) { Action(tr("Cancel", "İptal"), strong = false) { act { sync.friendAction("remove", who) } } }
-                }
-            }
-            note?.let { item { Status(it) } }
-        }
-        return
-    }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp).clip(RoundedCornerShape(16.dp)).background(c.fill).padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(tr("Show friends what I play", "Dinlediklerimi arkadaşlarıma göster"), style = AppTheme.type.body, color = c.label)
-            Text(
-                tr("Off: they see nothing. On: your current or last song, and mixes with them.", "Kapalı: hiçbir şey görmezler. Açık: çalan veya son şarkınız ve ortak karışımlar."),
-                style = AppTheme.type.footnote, color = c.secondaryLabel,
-            )
-        }
-        Spacer(Modifier.width(14.dp))
-        Switch(
-            checked = data?.share == true, enabled = data != null,
-            colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
-            onCheckedChange = { on -> data = data?.copy(share = on); act { sync.showFriends(on) } },
-        )
-    }
-    note?.let { Status(it) }
-    val shown = data ?: return
-    LazyColumn(Modifier.fillMaxSize()) {
-        if (shown.incoming.isNotEmpty() || shown.outgoing.isNotEmpty()) {
-            item(key = "requests-row") {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 8.dp).clickable { requests = true }.padding(horizontal = 20.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(38.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.PersonAdd, null, tint = c.accent, modifier = Modifier.size(20.dp))
+                    if (now != null && now.outgoing.isNotEmpty()) {
+                        item { Heading(tr("Sent", "Gönderilen")) }
+                        items(now.outgoing, key = { "r-out-$it" }) { who ->
+                            Person(who) { Action(tr("Cancel", "İptal"), strong = false) { act { sync.friendAction("remove", who) } } }
+                        }
                     }
-                    Spacer(Modifier.width(12.dp))
-                    Text(tr("Friend Requests", "Arkadaşlık İstekleri"), style = AppTheme.type.headline, color = c.label, modifier = Modifier.weight(1f))
-                    if (shown.incoming.isNotEmpty()) {
-                        Text(shown.incoming.size.toString(), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Bold), color = Color.White,
-                            modifier = Modifier.clip(CircleShape).background(c.accent).padding(horizontal = 9.dp, vertical = 2.dp))
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    Icon(Icons.Rounded.ChevronRight, null, tint = c.tertiaryLabel, modifier = Modifier.size(22.dp))
+                    note?.let { item { Status(it) } }
                 }
+                return@AnimatedContent
             }
-            items(shown.incoming.take(2), key = { "in-$it" }) { who ->
-                Person(who) {
-                    Action(tr("Approve", "Onayla")) { act { sync.friendAction("accept", who) } }
-                    Spacer(Modifier.width(8.dp))
-                    Action(tr("Deny", "Reddet"), strong = false) { act { sync.friendAction("remove", who) } }
+            Row(
+                Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth().frosted().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(tr("Show friends what I play", "Dinlediklerimi arkadaşlarıma göster"), style = AppTheme.type.body, color = c.label)
+                    Text(
+                        tr("Off: they see nothing. On: your current or last song, and mixes with them.", "Kapalı: hiçbir şey görmezler. Açık: çalan veya son şarkınız ve ortak karışımlar."),
+                        style = AppTheme.type.footnote, color = c.secondaryLabel,
+                    )
                 }
-            }
-            if (shown.incoming.size > 2 || shown.outgoing.isNotEmpty()) item(key = "requests-all") {
-                Text(
-                    if (shown.incoming.size > 2) tr("See All (%d)", "Tümünü Gör (%d)").format(shown.incoming.size) else tr("See Sent Requests", "Gönderilenleri Gör"),
-                    style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.accent,
-                    modifier = Modifier.clickable { requests = true }.padding(horizontal = 20.dp, vertical = 12.dp),
+                Spacer(Modifier.width(14.dp))
+                Switch(
+                    checked = data?.share == true, enabled = data != null,
+                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
+                    onCheckedChange = { on -> data = data?.copy(share = on); act { sync.showFriends(on) } },
                 )
             }
-        }
-        if (shown.friends.isEmpty()) item { Status(tr("No friends yet. Tap the + at the top to add someone by their YılanSoft username.", "Henüz arkadaş yok. Üstteki + ile YılanSoft kullanıcı adıyla birini ekleyin.")) }
-        items(shown.friends, key = { it.name }) { friend ->
-            val song = friend.now ?: friend.last
-            Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp)) {
-                Person(friend.name) {
-                    Action(tr("Mix", "Karışım"), strong = false) {
-                        scope.launch {
-                            runCatching { sync.friendMix(friend.name) }.onSuccess { mix ->
-                                if (mix.isEmpty()) note = tr("Nothing to mix yet", "Henüz karıştırılacak bir şey yok") else { connection.play(mix); close() }
-                            }.onFailure {
-                                note = if ((it as? ServerApi.HttpError)?.code == 409) {
-                                    tr("Both of you need “Show friends what I play” on.", "İkinizin de “Dinlediklerimi arkadaşlarıma göster” açık olmalı.")
-                                } else failed(it)
+            note?.let { Status(it) }
+            val shown = data ?: return@AnimatedContent
+            SocialArt(shown.friends.firstNotNullOfOrNull { (it.now ?: it.last)?.thumbnailUrl })
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 72.dp)) {
+                item(key = "together-head") { Heading(tr("Listen together", "Birlikte dinle")) }
+                item(key = "my-party") {
+                    val mine = myParty
+                    val isGroup = mine?.get("mode")?.jsonPrimitive?.contentOrNull == "group"
+                    val members = (mine?.get("members") as? JsonArray).orEmpty().size
+                    val asking = (mine?.get("requests") as? JsonArray).orEmpty().size
+                    val open = { kind: String -> com.enes.liquidtube.ui.navigation.PendingNav.partySong.value = null; com.enes.liquidtube.ui.navigation.PendingNav.link.value = kind to "" }
+                    if (mine != null) {
+                        HostCard(
+                            if (isGroup) Icons.Rounded.Group else Icons.Rounded.Celebration,
+                            mine["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: if (isGroup) tr("Your group session", "Grup oturumunuz") else tr("Your party", "Partiniz"),
+                            (if (isGroup) tr("Your group session", "Grup oturumunuz") else tr("Your party", "Partiniz")) + " · " + (members + 1) + " " + tr("listening", "dinliyor"),
+                            tr("Manage", "Yönet"), true, asking,
+                        ) { open(if (isGroup) "grouphost" else "partyhost") }
+                    } else {
+                        HostCard(Icons.Rounded.Celebration, tr("Start a party", "Parti başlat"), if (radioNow) radioNote else tr("You play, friends add songs", "Siz çalarsınız, arkadaşlar şarkı ekler"), tr("Start", "Başlat"), false, 0) { open("partyhost") }
+                        HostCard(Icons.Rounded.Group, tr("Start a group session", "Grup oturumu başlat"), if (radioNow) radioNote else tr("Everyone's phone plays the same music, in sync", "Herkesin telefonu aynı müziği eşzamanlı çalar"), tr("Start", "Başlat"), false, 0) { open("grouphost") }
+                    }
+                }
+                if (shown.incoming.isNotEmpty() || shown.outgoing.isNotEmpty()) {
+                    item(key = "requests-row") {
+                        Row(
+                            Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().frosted().bounceClick { requests = true }.padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(38.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.PersonAdd, null, tint = c.accent, modifier = Modifier.size(20.dp))
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Text(tr("Friend Requests", "Arkadaşlık İstekleri"), style = AppTheme.type.headline, color = c.label, modifier = Modifier.weight(1f))
+                            if (shown.incoming.isNotEmpty()) {
+                                Text(shown.incoming.size.toString(), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Bold), color = Color.White,
+                                    modifier = Modifier.clip(CircleShape).background(c.accent).padding(horizontal = 9.dp, vertical = 2.dp))
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Icon(Icons.Rounded.ChevronRight, null, tint = c.tertiaryLabel, modifier = Modifier.size(22.dp))
+                        }
+                    }
+                    items(shown.incoming.take(2), key = { "in-$it" }) { who ->
+                        Person(who) { AnswerButtons({ act { sync.friendAction("remove", who) } }, { act { sync.friendAction("accept", who) } }) }
+                    }
+                    if (shown.incoming.size > 2 || shown.outgoing.isNotEmpty()) item(key = "requests-all") {
+                        Text(
+                            if (shown.incoming.size > 2) tr("See All (%d)", "Tümünü Gör (%d)").format(shown.incoming.size) else tr("See Sent Requests", "Gönderilenleri Gör"),
+                            style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.accent,
+                            modifier = Modifier.bounceClick { requests = true }.padding(horizontal = 20.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+                item(key = "friends-head") { Heading(tr("Friends", "Arkadaşlar")) }
+                if (shown.friends.isEmpty()) item(key = "no-friends") {
+                    Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().frosted().padding(horizontal = 22.dp, vertical = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.size(78.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF7B61FF), Color(0xFF3EC6FF)))), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Group, null, tint = Color.White, modifier = Modifier.size(38.dp))
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Text(tr("No friends yet", "Henüz arkadaş yok"), style = AppTheme.type.title3.copy(fontWeight = FontWeight.Bold), color = c.label)
+                        Text(tr("Add a friend by their YılanSoft username to see what they play, mix your music and listen together.", "YılanSoft kullanıcı adıyla bir arkadaş ekleyin; dinlediklerini görün, müziklerinizi karıştırın ve birlikte dinleyin."),
+                            style = AppTheme.type.subhead, color = c.secondaryLabel, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
+                        BigAction(tr("Add a friend", "Arkadaş ekle")) { adding = true; note = null }
+                    }
+                }
+                items(shown.friends, key = { it.name }) { friend ->
+                    val song = friend.now ?: friend.last
+                    val listening = friend.now != null
+                    Column(Modifier.animateItem().padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().frosted().padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // A ring round the face while they are listening.
+                            Box(Modifier.size(56.dp).then(if (listening) Modifier.border(2.5.dp, c.accent, CircleShape) else Modifier).padding(3.dp), contentAlignment = Alignment.Center) { Avatar(friend.name, 48.dp) }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(friend.name, style = AppTheme.type.headline, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (song != null) Text(
+                                    if (listening) tr("Listening now", "Şimdi dinliyor") else tr("Last played", "Son çalınan"),
+                                    style = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = if (listening) c.accent else c.secondaryLabel,
+                                )
+                            }
+                            Action(tr("Mix", "Karışım"), strong = false) {
+                                scope.launch {
+                                    runCatching { sync.friendMix(friend.name) }.onSuccess { mix ->
+                                        if (mix.isEmpty()) note = tr("Nothing to mix yet", "Henüz karıştırılacak bir şey yok") else { connection.play(mix); close() }
+                                    }.onFailure {
+                                        note = if ((it as? ServerApi.HttpError)?.code == 409) {
+                                            tr("Both of you need “Show friends what I play” on.", "İkinizin de “Dinlediklerimi arkadaşlarıma göster” açık olmalı.")
+                                        } else failed(it)
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.width(2.dp))
+                            Icon(
+                                Icons.Rounded.Close, tr("Remove Friend", "Arkadaşlıktan Çıkar"), tint = c.tertiaryLabel,
+                                modifier = Modifier.bounceClick { act { sync.friendAction("remove", friend.name) } }.padding(8.dp).size(20.dp),
+                            )
+                        }
+                        // What they play: its cover, so you see it before you read it.
+                        if (song != null) Row(
+                            Modifier.padding(top = 12.dp).fillMaxWidth().bounceClick { connection.play(listOf(song), 0); close() }.clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = if (c.isDark) 0.07f else 0.0f)).padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Artwork(song.thumbnailUrl, Modifier.size(58.dp), corner = 12.dp, small = true)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(song.title, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(song.artists, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Box(Modifier.size(40.dp).accentCapsule(), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.PlayArrow, tr("Play", "Çal"), tint = Color.White, modifier = Modifier.size(24.dp)) }
+                        }
+                        // Their party or group session, in the same card.
+                        friend.party?.let { party ->
+                            Row(
+                                Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.accent.copy(alpha = 0.14f)).border(1.dp, c.accent.copy(alpha = 0.32f), RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.size(38.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+                                    Icon(if (party.group) Icons.Rounded.Group else Icons.Rounded.Celebration, null, tint = c.accent, modifier = Modifier.size(20.dp))
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(party.name.ifBlank { friend.name }, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Bold), color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text((if (party.group) tr("Group session", "Grup oturumu") else tr("Party", "Parti")) + " · " + party.listeners + " " + tr("listening", "dinliyor"), style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                when (party.state) {
+                                    "member", "invited" -> Action(tr("Join", "Katıl")) {
+                                        scope.launch { runCatching { sync.partyAsk(party.code) }; com.enes.liquidtube.ui.navigation.PendingNav.link.value = "party" to party.code }
+                                    }
+                                    "requested" -> Text(tr("Waiting for an answer", "Yanıt bekleniyor"), style = AppTheme.type.footnote, color = c.secondaryLabel)
+                                    else -> Action(tr("Ask to join", "Katılma isteği"), strong = false) { act { sync.partyAsk(party.code) } }
+                                }
                             }
                         }
                     }
-                    Spacer(Modifier.width(4.dp))
-                    Icon(
-                        Icons.Rounded.Close, tr("Remove Friend", "Arkadaşlıktan Çıkar"), tint = c.tertiaryLabel,
-                        modifier = Modifier.bounceClick { act { sync.friendAction("remove", friend.name) } }.padding(8.dp).size(20.dp),
-                    )
                 }
-                if (song != null) {
-                    val what = if (friend.now != null) tr("Listening now", "Şimdi dinliyor") else tr("Last played", "Son çalınan")
-                    Line(song.copy(artists = "$what · ${song.artists}"), onClick = { connection.play(listOf(song), 0); close() })
-                } else {
-                    Status(if (friend.shares) tr("Nothing yet", "Henüz bir şey yok") else tr("Not sharing", "Paylaşmıyor"))
-                }
+                item { Spacer(Modifier.height(60.dp)) }
             }
+      }
+    }
+}
+
+/** A party or group session of yours (running, with its join requests) or a way to start one. */
+@Composable
+private fun HostCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, button: String, strong: Boolean, asking: Int, onClick: () -> Unit) {
+    val c = AppTheme.colors
+    Row(
+        Modifier.padding(horizontal = 20.dp, vertical = 5.dp).fillMaxWidth().frosted().bounceClick(onClick = onClick).padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(42.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.accent, modifier = Modifier.size(22.dp))
         }
-        item { Spacer(Modifier.height(60.dp)) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = AppTheme.type.headline, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (asking > 0) {
+            Text(asking.toString(), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Bold), color = Color.White,
+                modifier = Modifier.clip(CircleShape).background(c.accent).padding(horizontal = 9.dp, vertical = 2.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Action(button, strong = strong, onClick = onClick)
     }
 }

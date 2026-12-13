@@ -27,8 +27,8 @@ android {
         applicationId = "com.enes.liquidtube"
         minSdk = 31          // Android 12 — required for RenderEffect blur.
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.6.1"
+        versionCode = 17
+        versionName = "0.7.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -92,8 +92,10 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.palette)
     implementation(libs.androidx.work)
+    implementation(libs.zxing.core)
 
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.hls)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.cast)

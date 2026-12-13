@@ -84,6 +84,10 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.offset
+import com.enes.liquidtube.sync.friends
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Color
@@ -176,6 +180,16 @@ fun LibraryScreen(onOpenList: (String) -> Unit, onOpenLibrary: (String) -> Unit)
     val shared = com.enes.liquidtube.sync.rememberSharedPlaylists()
     val overlay = com.enes.liquidtube.ui.components.LocalOverlay.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // Friends playing something right now: shown only while there are some, with no heading left over when there are none.
+    var activeFriends by remember { mutableStateOf(emptyList<com.enes.liquidtube.sync.Friend>()) }
+    val together by sync.together.collectAsStateWithLifecycle()
+    LaunchedEffect(syncStatus.signedIn, together) {
+        if (!syncStatus.signedIn) { activeFriends = emptyList(); return@LaunchedEffect }
+        while (true) {
+            activeFriends = runCatching { sync.friends().friends.filter { it.now != null } }.getOrDefault(activeFriends)
+            kotlinx.coroutines.delay(45_000)
+        }
+    }
     ScreenScaffold(tr("Library", "Kitaplık"), trailing = { FriendsButton(); Spacer(Modifier.width(8.dp)); AccountButton() }) {
         itemsIndexed(pins.chunked(across), key = { i, _ -> "pins-$i" }) { row, pair ->
             Row(
@@ -184,6 +198,34 @@ fun LibraryScreen(onOpenList: (String) -> Unit, onOpenLibrary: (String) -> Unit)
             ) {
                 pair.forEach { PinnedCard(it, Modifier.weight(1f)) }
                 repeat(across - pair.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+
+        if (activeFriends.isNotEmpty()) item(key = "friends-now") {
+            Column(Modifier.appear(1)) {
+                SectionHeader(tr("Friends Listening Now", "Şu An Dinleyen Arkadaşlar"), onClick = { com.enes.liquidtube.ui.navigation.PendingNav.link.value = "friends" to "" })
+                androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(activeFriends, key = { it.name }) { friend ->
+                        val song = friend.now ?: return@items
+                        Row(
+                            Modifier.width(250.dp).bounceClick { connection.play(listOf(song), 0) }.clip(RoundedCornerShape(18.dp)).background(c.fill).padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Artwork(song.thumbnailUrl, Modifier.size(56.dp), corner = 10.dp, small = true)
+                            Spacer(Modifier.width(11.dp))
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    com.enes.liquidtube.ui.components.Avatar(friend.name, 18.dp)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(friend.name, style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = c.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Text(song.title, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(song.artists, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
             }
         }
 
@@ -324,17 +366,35 @@ fun LibraryScreen(onOpenList: (String) -> Unit, onOpenLibrary: (String) -> Unit)
 @Composable
 private fun FriendsButton() {
     val c = AppTheme.colors
+    val sync = com.enes.liquidtube.sync.rememberServerSync()
+    val status by sync.status.collectAsStateWithLifecycle()
+    val bump by sync.together.collectAsStateWithLifecycle()
+    // Friend requests waiting for an answer: an accent dot, nothing written.
+    var waiting by remember { mutableStateOf(0) }
+    LaunchedEffect(status.signedIn, bump) {
+        if (!status.signedIn) { waiting = 0; return@LaunchedEffect }
+        while (true) {
+            waiting = runCatching { sync.friends().incoming.size }.getOrDefault(waiting)
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
     Box(
         Modifier
             .size(40.dp)
             .bounceClick(pressedScale = 0.85f) { com.enes.liquidtube.ui.navigation.PendingNav.link.value = "friends" to "" }
             .glassChip(tint = c.fill, rim = if (c.isDark) 0.4f else 0.9f),
         contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Rounded.Group, tr("Friends", "Arkadaşlar"), tint = c.secondaryLabel, modifier = Modifier.size(22.dp)) }
+    ) {
+        Icon(Icons.Rounded.Group, tr("Friends", "Arkadaşlar"), tint = c.secondaryLabel, modifier = Modifier.size(22.dp))
+        if (waiting > 0) Box(
+            Modifier.align(Alignment.TopEnd).offset(x = (-3).dp, y = 3.dp).size(11.dp)
+                .background(c.background, CircleShape).padding(2.dp).background(c.accent, CircleShape),
+        )
+    }
 }
 
 private val PinRed = listOf(Color(0xFFFF5E62), Color(0xFFD7263D))
-private val PinBlue = listOf(Color(0xFF4FACFE), Color(0xFF2B5BD7))
+internal val PinBlue = listOf(Color(0xFF4FACFE), Color(0xFF2B5BD7))
 private val PinPink = listOf(Color(0xFFFF6CAB), Color(0xFFB33AA8))
 private val PinGreen = listOf(Color(0xFF43E97B), Color(0xFF1E9E63))
 private val PinPurple = listOf(Color(0xFFB27CFF), Color(0xFF5B3CC4))
@@ -352,7 +412,7 @@ private fun smartGradient(id: String) = when (id) {
 }
 
 /** Up to four distinct covers for a collage. */
-private fun List<SongItem>.art() = mapNotNull { it.thumbnailUrl }.distinct().take(4)
+internal fun List<SongItem>.art() = mapNotNull { it.thumbnailUrl }.distinct().take(4)
 
 /** A 2×2 collage of the list's covers (one cover if fewer, or the list's icon if none). */
 @Composable
@@ -378,7 +438,7 @@ private fun androidx.compose.foundation.layout.BoxScope.CollageArt(art: List<Str
 
 /** The big cover at the top of Favorites / Downloaded / Offline Mix / Recently Played. */
 @Composable
-private fun ListCover(art: List<String>, icon: ImageVector, gradient: List<Color>, subtitle: String) {
+internal fun ListCover(art: List<String>, icon: ImageVector, gradient: List<Color>, subtitle: String) {
     val c = AppTheme.colors
     Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         val shape = RoundedCornerShape(18.dp)
