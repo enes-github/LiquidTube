@@ -73,6 +73,21 @@ class SearchHistory @Inject constructor(@ApplicationContext context: Context) {
     }
 
     /**
+     * Something already in the history was used again (tapped there, or a genre tile tapped again). It keeps its place;
+     * only an entry used again and again rises to the top: on its [RISE_AFTER]th use. New entries go on top at once.
+     * (A local count only: the synced records are unchanged, so the web reads the history as before.)
+     */
+    fun reuse(entry: SearchEntry) {
+        if (entry is SearchEntry.Collection && entry.item.type == com.enes.innertube.models.CollectionType.PODCAST) return
+        if (_entries.value.none { it.key == entry.key }) return add(entry)
+        val uses = prefs.getInt(USES + entry.key, 0) + 1
+        if (shouldRise(uses)) {
+            prefs.edit().remove(USES + entry.key).apply()
+            add(entry)
+        } else prefs.edit().putInt(USES + entry.key, uses).apply()
+    }
+
+    /**
      * You opened [item] from the results of [query]: remember the page itself, and drop the plain
      * text search that led there (searching "drake" and tapping Drake keeps just Drake).
      */
@@ -102,6 +117,10 @@ class SearchHistory @Inject constructor(@ApplicationContext context: Context) {
 
     companion object {
         private const val KEY = "history2"
+        private const val USES = "uses:"
         const val MAX = 60
+        /** Uses (after the first) that bring an entry back to the top. */
+        const val RISE_AFTER = 2
+        fun shouldRise(uses: Int) = uses >= RISE_AFTER
     }
 }

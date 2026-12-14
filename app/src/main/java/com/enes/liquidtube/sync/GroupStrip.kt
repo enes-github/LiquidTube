@@ -41,22 +41,34 @@ import kotlinx.coroutines.launch
 internal fun GroupStrip(modifier: Modifier = Modifier) {
     val sync = rememberServerSync()
     val view by sync.group.collectAsStateWithLifecycle()
-    // Kept a moment after the session is gone, so it can leave instead of vanishing.
+    val scope = rememberCoroutineScope()
+    GroupStripContent(
+        view, modifier,
+        onReturn = { sync.returnToGroup() },
+        onLeave = { scope.launch { sync.endGroupFollowing(tell = true) } },
+    )
+}
+
+/** The strip itself, for [view]: it slides in when a session starts and out when it ends. */
+@Composable
+internal fun GroupStripContent(view: ServerSync.GroupView?, modifier: Modifier = Modifier, onReturn: () -> Unit, onLeave: () -> Unit) {
+    // Kept a moment after the session is gone, so it can leave instead of vanishing (updated after composition).
     var last by remember { mutableStateOf(view) }
-    if (view != null) last = view
     val shown = remember { androidx.compose.animation.core.MutableTransitionState(false) }
-    shown.targetState = view != null
-    val g = last ?: return
+    androidx.compose.runtime.LaunchedEffect(view) {
+        if (view != null) last = view
+        shown.targetState = view != null
+    }
+    val g = view ?: last ?: return
     if (!shown.currentState && !shown.targetState) return
     val c = AppTheme.colors
-    val scope = rememberCoroutineScope()
     androidx.compose.animation.AnimatedVisibility(
         visibleState = shown,
-        // Comes down a little and fades in; goes back up the same way. No bounce, no zoom.
-        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) +
-            androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(SocialMillis, easing = SocialEasing)) { -it / 2 },
-        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)) +
-            androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(240, easing = SocialEasing)) { -it / 2 },
+        // Comes down a little and fades in; goes back up the same way, with the same timing. No bounce, no zoom.
+        enter = androidx.compose.animation.fadeIn(GroupStripMotion.fade()) +
+            androidx.compose.animation.slideInVertically(GroupStripMotion.slide()) { -it / 2 },
+        exit = androidx.compose.animation.fadeOut(GroupStripMotion.fade()) +
+            androidx.compose.animation.slideOutVertically(GroupStripMotion.slide()) { -it / 2 },
     ) {
     Row(
         modifier.animateContentSize(androidx.compose.animation.core.tween(250, easing = SocialEasing)).clip(CircleShape).background(c.accent.copy(alpha = 0.22f)).border(1.dp, c.accent.copy(alpha = 0.7f), CircleShape)
@@ -76,10 +88,10 @@ internal fun GroupStrip(modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.width(8.dp))
         if (g.status == "left") {
-            Chip(tr("Return", "Dön")) { sync.returnToGroup() }
+            Chip(tr("Return", "Dön"), onReturn)
             Spacer(Modifier.width(4.dp))
-            Chip("✕") { scope.launch { sync.endGroupFollowing(tell = true) } }
-        } else Chip(tr("Leave", "Ayrıl")) { scope.launch { sync.endGroupFollowing(tell = true) } }
+            Chip("✕", onLeave)
+        } else Chip(tr("Leave", "Ayrıl")) { com.enes.liquidtube.ui.components.Confirm.leaveSession(group = true, onLeave) }
     }
     }
 }
@@ -90,4 +102,11 @@ private fun Chip(label: String, onClick: () -> Unit) {
         label, style = AppTheme.type.footnote.copy(fontWeight = FontWeight.Bold), color = Color.Black,
         modifier = Modifier.clip(CircleShape).background(Color.White).bounceClick(onClick = onClick).padding(horizontal = 10.dp, vertical = 4.dp),
     )
+}
+
+/** The group strip's motion, the same both ways: the page curve and length for the move, a shorter fade on that curve. */
+internal object GroupStripMotion {
+    const val FADE_MS = 220
+    fun fade() = androidx.compose.animation.core.tween<Float>(FADE_MS, easing = SocialEasing)
+    fun slide() = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(SocialMillis, easing = SocialEasing)
 }

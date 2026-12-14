@@ -1,6 +1,8 @@
 package com.enes.liquidtube.sync
 
 import androidx.compose.animation.togetherWith
+import com.enes.liquidtube.ui.theme.upperInApp
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import com.enes.liquidtube.ui.components.SongRow
@@ -62,6 +64,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.booleanOrNull
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.graphics.Color
@@ -116,22 +119,67 @@ fun LinkSheet(connection: PlayerConnection, bottomInset: androidx.compose.ui.uni
     // The app's page motion: opening comes in from the right, going back slides away to the right and the page
     // underneath moves back into place from a quarter to the left.
     val push = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(SocialMillis, easing = SocialEasing)
-    Dialog(onDismissRequest = { if (PendingNav.innerBack?.invoke() != true) close() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    // The pages as a transition a back gesture can seek (the previous page shows underneath while it is held).
+    val pages = remember { androidx.compose.animation.core.SeekableTransitionState(shown) }
+    LaunchedEffect(shown) { if (pages.currentState != shown || pages.targetState != shown) pages.animateTo(shown) }
+    // Closing with the gesture: the dialog's page follows the finger off to the right; once gone it closes at once.
+    val drag = remember { androidx.compose.animation.core.Animatable(0f) }
+    var instantExit by remember { mutableStateOf(false) }
+    LaunchedEffect(open.targetState) {
+        if (open.targetState) { instantExit = false; drag.snapTo(0f) }
+        // The app underneath moves a quarter to the left as a page covers it, and back, like the app's own pages.
+        if (!instantExit) androidx.compose.animation.core.animate(SocialBack.under.floatValue, if (open.targetState) 1f else 0f, animationSpec = androidx.compose.animation.core.tween(SocialMillis, easing = SocialEasing)) { v, _ -> SocialBack.under.floatValue = v }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { SocialBack.under.floatValue = 0f } }
+    suspend fun dragClose(progress: kotlinx.coroutines.flow.Flow<androidx.activity.BackEventCompat>) {
+        var last = 0f
+        try {
+            progress.collect { e -> last = e.progress; val m = SocialBack.follow(e.progress); drag.snapTo(m); SocialBack.under.floatValue = 1f - m }
+            val ms = SocialBack.remainingMs(drag.value)
+            kotlinx.coroutines.coroutineScope {
+                launch { drag.animateTo(1f, androidx.compose.animation.core.tween(ms, easing = SocialEasing)) }
+                androidx.compose.animation.core.animate(SocialBack.under.floatValue, 0f, animationSpec = androidx.compose.animation.core.tween(ms, easing = SocialEasing)) { v, _ -> SocialBack.under.floatValue = v }
+            }
+            instantExit = true
+            close()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                val ms = SocialBack.remainingMs(drag.value, back = true)
+                launch { drag.animateTo(0f, androidx.compose.animation.core.tween(ms, easing = SocialEasing)) }
+                androidx.compose.animation.core.animate(SocialBack.under.floatValue, 1f, animationSpec = androidx.compose.animation.core.tween(ms, easing = SocialEasing)) { v, _ -> SocialBack.under.floatValue = v }
+            }
+            throw e
+        }
+    }
+    Dialog(
+        onDismissRequest = { if (PendingNav.innerBack?.invoke() != true) close() },
+        // Back is ours (the gesture below follows the finger); the dialog must not take it first.
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnBackPress = false),
+    ) {
         // No grey veil over the app while the page slides over it: it is a page, not a pop-up.
         val dialogWindow = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
         androidx.compose.runtime.SideEffect { dialogWindow?.setDimAmount(0f); dialogWindow?.setWindowAnimations(0) }   // the page slides, the window must not fade on top
+        // Confirmations asked while this dialog is up show inside it (above the pages), not under it in the app.
+        androidx.compose.runtime.DisposableEffect(Unit) { com.enes.liquidtube.ui.components.Confirm.inDialog = true; onDispose { com.enes.liquidtube.ui.components.Confirm.inDialog = false } }
+        androidx.activity.compose.PredictiveBackHandler(enabled = open.targetState && com.enes.liquidtube.ui.components.Confirm.spec == null) { progress ->
+            val previous = came.lastOrNull()
+            when (SocialBack.route(SocialBack.inner != null, previous != null)) {
+                SocialBack.Route.Inner -> SocialBack.inner?.invoke(progress)
+                SocialBack.Route.Previous -> seekBack(progress, pages, previous!!, before = { popping[0] = true }, cancelled = { popping[0] = false }) { close() }
+                SocialBack.Route.Close -> dragClose(progress)
+            }
+        }
         androidx.compose.animation.AnimatedVisibility(
             visibleState = open,
             enter = androidx.compose.animation.slideInHorizontally(push) { it },
-            exit = androidx.compose.animation.slideOutHorizontally(push) { it },
+            exit = if (instantExit) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.slideOutHorizontally(push) { it },
+            modifier = Modifier.graphicsLayer { translationX = drag.value * size.width },
         ) {
-            androidx.compose.animation.AnimatedContent(
-                targetState = shown,
+            androidx.compose.animation.core.rememberTransition(pages, label = "pages").AnimatedContent(
                 transitionSpec = {
                     if (popping[0]) (androidx.compose.animation.slideInHorizontally(push) { -it / 4 } togetherWith androidx.compose.animation.slideOutHorizontally(push) { it }).apply { targetContentZIndex = -1f }
                     else androidx.compose.animation.slideInHorizontally(push) { it } togetherWith androidx.compose.animation.slideOutHorizontally(push) { -it / 4 }
                 },
-                label = "socialPages",
             ) { (kind, code) ->
                 SocialFrame {
                     when (kind) {
@@ -144,13 +192,14 @@ fun LinkSheet(connection: PlayerConnection, bottomInset: androidx.compose.ui.uni
                 }
             }
         }
+        com.enes.liquidtube.ui.components.ConfirmHost(dialog = true)
     }
 }
 
 @Composable
 internal fun Header(title: String, subtitle: String, close: () -> Unit) {
     val c = AppTheme.colors
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = SocialTop + 4.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = AppTheme.type.largeTitle, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotEmpty()) Text(subtitle, style = AppTheme.type.subhead, color = c.secondaryLabel, maxLines = 2)
@@ -268,11 +317,21 @@ private fun PartyGuest(code: String, close: () -> Unit) {
     val host = party?.get("host")?.jsonPrimitive?.contentOrNull.orEmpty()
     val nowSong = (party?.get("now") as? kotlinx.serialization.json.JsonObject)?.get("song")?.let { it as? kotlinx.serialization.json.JsonObject }?.song()
     SocialArt(nowSong?.thumbnailUrl)
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        GlassRound(Icons.Rounded.ChevronLeft, tr("Back", "Geri"), onClick = close)
+    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 20.dp, top = SocialTop), verticalAlignment = Alignment.CenterVertically) {
+        SocialBackButton(close)
     }
     // Nothing to show once the party is gone.
-    if (party == null) { problem?.let { Status(it) }; return }
+    if (party == null) {
+        // Until the party answers: shapes of the page (no blank, then a pop); a problem replaces them.
+        androidx.compose.animation.Crossfade(problem, animationSpec = androidx.compose.animation.core.tween(400, easing = SocialEasing), label = "guestLoading") { p ->
+            if (p != null) Status(p)
+            else Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                HostCardPlaceholder()
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().frosted().padding(vertical = 4.dp)) { repeat(4) { PersonPlaceholder() } }
+            }
+        }
+        return
+    }
 
     val you = party["you"]?.jsonPrimitive?.contentOrNull.orEmpty()
     // In it as a guest: any song menu in the app can now add to its queue.
@@ -333,7 +392,7 @@ private fun PartyGuest(code: String, close: () -> Unit) {
                 Spacer(Modifier.height(14.dp))
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text((if (isGroup) tr("Group session", "Grup oturumu") else tr("Party", "Parti")).uppercase() + " · " + tr("Hosted by", "Ev sahibi:").uppercase() + " " + host.uppercase(),
+                        Text((if (isGroup) tr("Group session", "Grup oturumu") else tr("Party", "Parti")).upperInApp() + " · " + tr("Hosted by", "Ev sahibi:").upperInApp() + " " + host.uppercase(),
                             style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp), color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -364,9 +423,11 @@ private fun PartyGuest(code: String, close: () -> Unit) {
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     if (you == "member") LabeledRound(Icons.AutoMirrored.Rounded.ExitToApp, tr("Leave", "Ayrıl"), danger = true) {
-                        scope.launch {
-                            if (isGroup) sync.endGroupFollowing() else { sync.leaveParty(code); PartyState.toast(tr("You left the party", "Partiden ayrıldınız")) }
-                            close()
+                        com.enes.liquidtube.ui.components.Confirm.leaveSession(isGroup) {
+                            scope.launch {
+                                if (isGroup) sync.endGroupFollowing() else { sync.leaveParty(code); PartyState.toast(tr("You left the party", "Partiden ayrıldınız")) }
+                                close()
+                            }
                         }
                     } else LabeledRound(Icons.Rounded.Close, tr("Close", "Kapat")) { close() }
                 }

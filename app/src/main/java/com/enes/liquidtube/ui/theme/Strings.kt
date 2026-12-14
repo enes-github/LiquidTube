@@ -24,6 +24,9 @@ object AppLanguage {
     val effective: String
         get() = code.ifBlank { Locale.getDefault().language.ifBlank { "en" } }
 
+    /** The app language as a Locale, for case and number formatting (Turkish i ↔ İ, "20,3 Mn"). */
+    val locale: Locale get() = Locale.forLanguageTag(effective)
+
     val isTurkish: Boolean get() = effective.equals("tr", ignoreCase = true)
     val isEnglish: Boolean get() = effective.equals("en", ignoreCase = true)
 }
@@ -39,3 +42,19 @@ fun tr(enText: String, trText: String): String = when {
     AppLanguage.isEnglish -> enText
     else -> AppLanguage.translations[enText] ?: enText
 }
+
+/**
+ * A string with its own [key] where the same English words need a different (shorter) translation, e.g. a swipe
+ * label: English [enText], Turkish [trText], other languages their translation of [key], else of [enText].
+ */
+fun trKey(key: String, enText: String, trText: String): String = when {
+    AppLanguage.isTurkish -> trText
+    AppLanguage.isEnglish -> enText
+    else -> AppLanguage.translations[key] ?: AppLanguage.translations[enText] ?: enText
+}
+
+/** Upper case as the app's language writes it: in Turkish "dinleme" → "DİNLEME", never the dotless "DINLEME". */
+fun String.upperInApp(): String = uppercase(AppLanguage.locale)
+
+/** First letter in upper case, the app language's way. */
+fun String.capitalizedInApp(): String = replaceFirstChar { it.titlecase(AppLanguage.locale) }

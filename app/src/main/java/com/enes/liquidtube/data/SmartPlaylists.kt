@@ -26,10 +26,10 @@ object SmartPlaylists {
 
     /** Title and subtitle for a part of the day, in the app's language. */
     private fun partTitles(part: String): Pair<String, String> = when (part) {
-        "morning" -> tr("Your Morning Mix", "Sabah Miksiniz") to tr("What you play in the mornings", "Sabahları dinledikleriniz")
-        "afternoon" -> tr("Your Afternoon Mix", "Öğleden Sonra Miksiniz") to tr("What you play in the afternoons", "Öğleden sonraları dinledikleriniz")
-        "evening" -> tr("Your Evening Mix", "Akşam Miksiniz") to tr("What you play in the evenings", "Akşamları dinledikleriniz")
-        else -> tr("Your Late Night Mix", "Gece Yarısı Miksiniz") to tr("What you play late at night", "Gece geç saatlerde dinledikleriniz")
+        "morning" -> tr("Your Morning Mix", "Sabah Karışımınız") to tr("What you play in the mornings", "Sabahları dinledikleriniz")
+        "afternoon" -> tr("Your Afternoon Mix", "Öğleden Sonra Karışımınız") to tr("What you play in the afternoons", "Öğleden sonraları dinledikleriniz")
+        "evening" -> tr("Your Evening Mix", "Akşam Karışımınız") to tr("What you play in the evenings", "Akşamları dinledikleriniz")
+        else -> tr("Your Late Night Mix", "Gece Yarısı Karışımınız") to tr("What you play late at night", "Gece geç saatlerde dinledikleriniz")
     }
 
     /**

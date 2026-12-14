@@ -1,6 +1,7 @@
 package com.enes.liquidtube.sync
 
 import androidx.compose.material.icons.rounded.Sensors
+import com.enes.liquidtube.ui.theme.upperInApp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Add
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.animateContentSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,9 +87,20 @@ internal fun PartyHost(connection: PlayerConnection, close: () -> Unit, group: B
     val c = AppTheme.colors
     val seed by PendingNav.partySong.collectAsStateWithLifecycle()
     val bump by sync.together.collectAsStateWithLifecycle()
-    var mine by remember { mutableStateOf<Mine?>(null) }
-    var loaded by remember { mutableStateOf(false) }
-    var friends by remember { mutableStateOf(emptyList<String>()) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun mineOf(it: JsonObject, list: List<SongItem>) = Mine(it["code"]!!.jsonPrimitive.content, it["name"]?.jsonPrimitive?.contentOrNull.orEmpty(), it.names("members"), it.names("invited"), it.names("requests"), list, it["mode"]?.jsonPrimitive?.contentOrNull == "group")
+    // Known before the first frame: what this phone hosts now, or the saved answer (with its saved playlist); only a
+    // first visit waits for the server, behind placeholders.
+    val firstGuess = remember { firstPartyGuess(sync.hostingParty, sync.hostingGroup, FriendsCache.party(context)) }
+    var playlist by remember {
+        mutableStateOf((firstGuess as? PartyGuess.Hosting)?.party?.get("code")?.jsonPrimitive?.contentOrNull?.let { FriendsCache.playlist(context, it) }
+            ?.let { info -> (info["playlist"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.song() } }.orEmpty())
+    }
+    var mine by remember { mutableStateOf((firstGuess as? PartyGuess.Hosting)?.party?.let { mineOf(it, playlist) }) }
+    var loaded by remember { mutableStateOf(firstGuess != PartyGuess.Unknown) }
+    val savedFriends = remember { FriendsCache.friends(context)?.friends?.map { it.name } }
+    var friends by remember { mutableStateOf(savedFriends.orEmpty()) }
+    var friendsLoaded by remember { mutableStateOf(savedFriends != null) }
     var picked by remember { mutableStateOf(emptySet<String>()) }
     var tab by remember { mutableStateOf(0) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -97,18 +110,24 @@ internal fun PartyHost(connection: PlayerConnection, close: () -> Unit, group: B
     val songs = rememberPartySongs(mine?.code ?: "", sync, scope)
     LaunchedEffect(mine?.code) { if (mine != null) songs.loadSuggestions() }
 
-    var playlist by remember { mutableStateOf(emptyList<SongItem>()) }
     suspend fun refresh() {
-        val m = runCatching { sync.partyMine() }.getOrNull()
+        val asked = runCatching { sync.partyMine() }
+        // No answer (offline): keep what is shown rather than flip to "start".
+        if (asked.isFailure && loaded) return
+        val m = asked.getOrNull()
         // The playlist guests read, as the server has it.
         if (m != null) runCatching { sync.partyInfo(m["code"]!!.jsonPrimitive.content) }.onSuccess { info ->
+            FriendsCache.savePlaylist(context, m["code"]!!.jsonPrimitive.content, info)
             playlist = (info["playlist"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.song() }
         }
-        mine = m?.let { Mine(it["code"]!!.jsonPrimitive.content, it["name"]?.jsonPrimitive?.contentOrNull.orEmpty(), it.names("members"), it.names("invited"), it.names("requests"), playlist, it["mode"]?.jsonPrimitive?.contentOrNull == "group") }
+        mine = m?.let { mineOf(it, playlist) }
         loaded = true
     }
     LaunchedEffect(bump) { refresh() }
-    LaunchedEffect(Unit) { friends = runCatching { sync.friends().friends.map { it.name } }.getOrDefault(emptyList()) }
+    LaunchedEffect(Unit) {
+        runCatching { sync.friendsRaw() }.onSuccess { raw -> FriendsCache.saveFriends(context, raw); friends = parseFriends(raw).friends.map { it.name } }
+        friendsLoaded = true
+    }
     // The answers and the people who join arrive by themselves while this is open.
     LaunchedEffect(Unit) { while (true) { delay(10_000); refresh() } }
 
@@ -125,7 +144,19 @@ internal fun PartyHost(connection: PlayerConnection, close: () -> Unit, group: B
         },
         close, close,
     )
-    if (!loaded) return
+    // A first visit: the tabs' place and rows shaped like the page, until the server answers.
+    if (!loaded) {
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            HostCardPlaceholder()
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().frosted().padding(vertical = 4.dp)) { repeat(3) { PersonPlaceholder() } }
+            Box(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().frosted().padding(vertical = 22.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.padding(14.dp)) { QrPlaceholder(200.dp) }
+            }
+        }
+        return
+    }
+    val itemFade = androidx.compose.animation.core.tween<Float>(400, easing = SocialEasing)
+    val itemMove = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(400, easing = SocialEasing)
 
     // The tabs by number: 0 invite (friends, then the link and QR), 2 songs, 3 the playlist and queue.
     val ids = listOfNotNull(0, if (party != null) 2 else null, if (party != null) 3 else null)
@@ -162,7 +193,7 @@ internal fun PartyHost(connection: PlayerConnection, close: () -> Unit, group: B
                                 else Icon(if (isGroup) Icons.Rounded.Group else Icons.Rounded.Celebration, null, tint = Color.White, modifier = Modifier.size(72.dp))
                             }
                             Spacer(Modifier.height(14.dp))
-                            Text((if (isGroup) tr("Group session", "Grup oturumu") else tr("Party", "Parti")).uppercase() + " · " + tr("Hosted by", "Ev sahibi:").uppercase() + " " + tr("you", "siz").uppercase(),
+                            Text((if (isGroup) tr("Group session", "Grup oturumu") else tr("Party", "Parti")).upperInApp() + " · " + tr("Hosted by", "Ev sahibi:").upperInApp() + " " + tr("you", "siz").uppercase(),
                                 style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp), color = c.secondaryLabel, maxLines = 1)
                             Spacer(Modifier.height(8.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -181,7 +212,7 @@ internal fun PartyHost(connection: PlayerConnection, close: () -> Unit, group: B
                                     Text(tr("Add songs", "Şarkı ekle"), style = AppTheme.type.caption, color = c.secondaryLabel, maxLines = 1)
                                 }
                                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                    LabeledRound(Icons.Rounded.PowerSettingsNew, tr("End", "Bitir"), danger = true) { scope.launch { sync.endParty(); mine = null; picked = emptySet(); tab = 0 } }
+                                    LabeledRound(Icons.Rounded.PowerSettingsNew, tr("End", "Bitir"), danger = true) { com.enes.liquidtube.ui.components.Confirm.endSession(isGroup) { scope.launch { sync.endParty(); mine = null; picked = emptySet(); tab = 0 } } }
                                 }
                             }
                         }
@@ -205,7 +236,7 @@ internal fun PartyHost(connection: PlayerConnection, close: () -> Unit, group: B
                         Text(party.requests.size.toString() + " " + tr("want to join", "katılmak istiyor"), style = AppTheme.type.headline, color = c.label)
                     }
                     party.requests.forEach { who ->
-                        PersonRow(who, tr("Asked to join", "Katılmak istedi")) { AnswerButtons({ scope.launch { runCatching { sync.partyAnswer(party.code, who, false) }; refresh() } }, { scope.launch { runCatching { sync.partyAnswer(party.code, who, true) }; refresh() } }) }
+                        PersonRow(who, tr("Asked to join", "Katılmak istedi")) { AnswerButtons({ com.enes.liquidtube.ui.components.Confirm.ask(tr("Turn %s away?", "%1\$s geri çevrilsin mi?").format(who), tr("They are not let in. They can ask again.", "İçeri alınmaz. Yeniden isteyebilir."), tr("Turn Away", "Geri Çevir")) { scope.launch { runCatching { sync.partyAnswer(party.code, who, false) }; refresh() } } }, { scope.launch { runCatching { sync.partyAnswer(party.code, who, true) }; refresh() } }) }
                     }
                 }
             }
@@ -229,15 +260,18 @@ internal fun PartyHost(connection: PlayerConnection, close: () -> Unit, group: B
                 }, scope)
                 item(key = "pl-head") { SectionLabel(tr("Party playlist", "Parti listesi") + " · " + playlist.size) }
                 items(playlist, key = { "pl-" + it.id }) { song ->
-                    Line(song) {
+                    Box(Modifier.animateItem(itemFade, itemMove, itemFade)) { Line(song) {
                         Spacer(Modifier.width(8.dp))
-                        Text("✕", style = AppTheme.type.headline, color = c.secondaryLabel, modifier = Modifier.bounceClick { scope.launch { runCatching { sync.partyPlaylist(remove = song.id) }; refresh() } }.padding(8.dp))
-                    }
+                        Text("✕", style = AppTheme.type.headline, color = c.secondaryLabel, modifier = Modifier.bounceClick { com.enes.liquidtube.ui.components.Confirm.removeFromPlaylist(song.title) { scope.launch { runCatching { sync.partyPlaylist(remove = song.id) }; refresh() } } }.padding(8.dp))
+                    } }
                 }
             } else if (shown == 0) {
-                if (friends.isEmpty()) item { Status(tr("Add friends first, then they can be invited here.", "Önce arkadaş ekleyin; sonra buradan çağırabilirsiniz.")) }
+                if (!friendsLoaded) item(key = "friends-loading") {
+                    Column(Modifier.animateItem(itemFade, itemMove, itemFade).padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().frosted().padding(vertical = 4.dp)) { repeat(3) { PersonPlaceholder() } }
+                }
+                if (friendsLoaded && friends.isEmpty()) item(key = "no-friends") { Box(Modifier.animateItem(itemFade, itemMove, itemFade)) { Status(tr("Add friends first, then they can be invited here.", "Önce arkadaş ekleyin; sonra buradan çağırabilirsiniz.")) } }
                 if (friends.isNotEmpty()) item(key = "friends-card") {
-                    Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().frosted().padding(vertical = 4.dp)) {
+                    Column(Modifier.animateItem(itemFade, itemMove, itemFade).then(Modifier.animateContentSize(androidx.compose.animation.core.tween(400, easing = SocialEasing))).padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().frosted().padding(vertical = 4.dp)) {
                         friends.forEachIndexed { i, name ->
                             val inParty = party?.members?.any { it.equals(name, true) } == true
                             val invited = inParty || party?.invited?.any { it.equals(name, true) } == true || (party == null && name in picked)
@@ -253,13 +287,14 @@ internal fun PartyHost(connection: PlayerConnection, close: () -> Unit, group: B
                     }
                 }
                 if (party != null && party.members.isNotEmpty()) {
-                    item(key = "in-head") { SectionLabel(tr("In your party", "Partinizde") + " · " + party.members.size) }
+                    item(key = "in-head") { Box(Modifier.animateItem(itemFade, itemMove, itemFade)) { SectionLabel(tr("In your party", "Partinizde") + " · " + party.members.size) } }
                     item(key = "in-card") {
-                        Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().frosted().padding(vertical = 4.dp)) { party.members.forEach { who -> PersonRow(who, "") { } } }
+                        Column(Modifier.animateItem(itemFade, itemMove, itemFade).padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().frosted().padding(vertical = 4.dp)) { party.members.forEach { who -> PersonRow(who, "") { } } }
                     }
                 }
                 // Under the friends: the code to scan, on white so any camera reads it, in a card of glass.
                 item(key = "qr") {
+                    Box(Modifier.animateItem(itemFade, itemMove, itemFade)) {
                     if (party == null) Status(if (isGroup) tr("The link and the QR code appear when the session starts.", "Bağlantı ve QR kod oturum başlayınca görünür.") else tr("The link and the QR code appear when the party starts.", "Bağlantı ve QR kod parti başlayınca görünür."))
                     else Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().frosted().padding(horizontal = 16.dp, vertical = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.clip(RoundedCornerShape(22.dp)).background(Color.White).padding(14.dp)) { QrCode(sync.partyLink(party.code), 200.dp) }
@@ -269,15 +304,15 @@ internal fun PartyHost(connection: PlayerConnection, close: () -> Unit, group: B
                             style = AppTheme.type.subhead, color = c.secondaryLabel, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(horizontal = 8.dp),
                         )
                     }
+                    }
                 }
                 if (party != null) item(key = "qr-actions") {
-                    val context = androidx.compose.ui.platform.LocalContext.current
-                    Column {
+                    Column(Modifier.animateItem(itemFade, itemMove, itemFade)) {
                         Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) { BigAction(tr("Share Link", "Bağlantıyı Paylaş")) { shareText(context, sync.partyLink(party.code)) } }
                             Spacer(Modifier.width(12.dp))
                             GlassRound(Icons.Rounded.PowerSettingsNew, if (isGroup) tr("End Session", "Oturumu Bitir") else tr("End Party", "Partiyi Bitir"), size = 52.dp, tint = c.accent) {
-                                scope.launch { sync.endParty(); mine = null; picked = emptySet(); tab = 0 }
+                                com.enes.liquidtube.ui.components.Confirm.endSession(isGroup) { scope.launch { sync.endParty(); mine = null; picked = emptySet(); tab = 0 } }
                             }
                         }
                         // Who is in, and who is waiting at the door.
@@ -344,7 +379,7 @@ internal fun LabeledRound(icon: androidx.compose.ui.graphics.vector.ImageVector,
 
 @Composable
 internal fun SectionLabel(text: String) {
-    Text(text.uppercase(), style = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = AppTheme.colors.secondaryLabel,
+    Text(text.upperInApp(), style = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold), color = AppTheme.colors.secondaryLabel,
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 6.dp))
 }
 

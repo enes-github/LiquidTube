@@ -1,6 +1,7 @@
 package com.enes.liquidtube.ui.library
 
 import com.enes.liquidtube.ui.theme.tr
+import com.enes.liquidtube.ui.theme.upperInApp
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -132,7 +133,7 @@ fun ReplayScreen(onBack: () -> Unit) {
                     .padding(20.dp)
                     .appear(0),
             ) {
-                Text(monthLabel(selected ?: "").uppercase(), style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp), color = c.secondaryLabel)
+                Text(monthLabel(selected ?: "").upperInApp(), style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp), color = c.secondaryLabel)
                 Spacer(Modifier.height(6.dp))
                 Text("$totalMin", style = AppTheme.type.largeTitle.copy(fontSize = 48.sp, lineHeight = 52.sp), color = c.accent)
                 Text(if (totalMin == 1L) tr("minute listened", "dakika dinlendi") else tr("minutes listened", "dakika dinlendi"), style = AppTheme.type.headline, color = c.label)
@@ -203,6 +204,7 @@ fun ReplayScreen(onBack: () -> Unit) {
         if (topSongs.isNotEmpty()) {
             item(key = "songs-header") { SectionHeader(tr("Top Songs", "En Çok Dinlenen Şarkılar")) }
             itemsIndexed(topSongs.take(50), key = { _, p -> "r-${p.first.id}" }) { i, (song, ms) ->
+              com.enes.liquidtube.ui.components.SwipeToQueue(song) {
                 SongRow(
                     song,
                     onClick = { connection.play(songs.take(100), i) },
@@ -214,6 +216,7 @@ fun ReplayScreen(onBack: () -> Unit) {
                         }
                     },
                 )
+              }
             }
         }
     }

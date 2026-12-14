@@ -46,7 +46,8 @@ object Backup {
                 }
                 // Saved lyrics, so they show offline again right after a restore.
                 put("lyrics", buildJsonObject {
-                    LyricsStore.exportRaw().forEach { (name, text) ->
+                    // Lyrics of files on the phone and of stations stay here (their file name is the song id).
+                    LyricsStore.exportRaw().filterKeys { !LocalMusic.isLocal(it) }.forEach { (name, text) ->
                         runCatching { json.parseToJsonElement(text) }.getOrNull()?.let { put(name, it) }
                     }
                 })
@@ -54,7 +55,9 @@ object Backup {
                 put("createdAt", System.currentTimeMillis())
                 put("stores", buildJsonObject {
                     for (name in STORES) {
-                        val all = context.getSharedPreferences(name, Context.MODE_PRIVATE).all
+                        val stored = context.getSharedPreferences(name, Context.MODE_PRIVATE).all
+                        // The backup also goes to the server: no files on the phone or stations in it.
+                        val all = if (name == "session") outboundSession(stored) else stored
                         put(name, buildJsonObject {
                             for ((key, value) in all) {
                                 val typed = when (value) {
@@ -80,6 +83,45 @@ object Backup {
                 it.write(json.encodeToString(JsonObject.serializer(), root).toByteArray())
             }
         }
+    }
+
+    /**
+     * The session store (what was playing, and the music and podcast places) without files on the phone and radio
+     * stations. The saved index follows the song it pointed at; a queue or place whose current song is one of them is
+     * left out.
+     */
+    internal fun outboundSession(all: Map<String, *>): Map<String, Any?> {
+        val out = all.toMutableMap<String, Any?>()
+        fun id(e: kotlinx.serialization.json.JsonElement) = ((e as? JsonObject)?.get("id") as? JsonPrimitive)?.content.orEmpty()
+        fun kept(list: List<kotlinx.serialization.json.JsonElement>, index: Int): Pair<List<kotlinx.serialization.json.JsonElement>, Int>? {
+            val current = list.getOrNull(index) ?: return null
+            if (LocalMusic.isLocal(id(current))) return null
+            val rest = list.filterNot { LocalMusic.isLocal(id(it)) }
+            return rest to rest.indexOf(current)
+        }
+        (all["queue"] as? String)?.let { text ->
+            val list = runCatching { json.parseToJsonElement(text).jsonArray }.getOrNull()
+            val index = (all["index"] as? Int) ?: 0
+            val result = list?.let { kept(it, index) }
+            val flags = (all["queue_flags"] as? String)?.takeIf { list != null && it.length == list.size }
+            if (result == null) { out.remove("queue"); out.remove("index"); out.remove("position"); out.remove("queue_flags") }
+            else {
+                out["queue"] = JsonArray(result.first).toString(); out["index"] = result.second
+                // The kind of each entry stays next to its song.
+                if (flags != null) out["queue_flags"] = list!!.indices.filterNot { LocalMusic.isLocal(id(list[it])) }.map { flags[it] }.joinToString("")
+                else out.remove("queue_flags")
+            }
+        }
+        for (key in listOf("slot_music", "slot_podcast")) {
+            val text = all[key] as? String ?: continue
+            val slot = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
+            val songs = (slot?.get("songs") as? JsonArray).orEmpty()
+            val index = (slot?.get("index") as? JsonPrimitive)?.content?.toIntOrNull() ?: -1
+            val result = kept(songs, index)
+            if (slot == null || result == null) out.remove(key)
+            else out[key] = JsonObject(slot + mapOf("songs" to JsonArray(result.first), "index" to JsonPrimitive(result.second))).toString()
+        }
+        return out
     }
 
     /** Replaces the current data with the backup's. The app restarts afterwards. */

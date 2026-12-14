@@ -284,20 +284,42 @@ object AppUpdater {
 
     // ---- version comparison ------------------------------------------------
 
-    private fun parts(version: String): List<Int> =
-        Regex("""\d+""").findAll(version).map { it.value.toIntOrNull() ?: 0 }.toList()
+    private val PRE_RELEASE = Regex("(?i)(alpha|beta|rc|pre|dev|preview)")
+    private val NUMBER = Regex("""\d+""")
 
-    /** True when [remote] is a strictly higher version than [local] (e.g. 0.3.2 > 0.3.1). */
-    fun isNewer(remote: String, local: String): Boolean {
-        val r = parts(remote)
-        val l = parts(local)
-        if (r.isEmpty()) return false
-        for (i in 0 until maxOf(r.size, l.size)) {
-            val a = r.getOrElse(i) { 0 }
-            val b = l.getOrElse(i) { 0 }
-            if (a != b) return a > b
+    /** "0012" and "12" are the same number, and any length works (no Int overflow): compared as digit strings. */
+    private fun compareNumbers(a: String, b: String): Int {
+        val x = a.trimStart('0'); val y = b.trimStart('0')
+        return if (x.length != y.length) x.length.compareTo(y.length) else x.compareTo(y)
+    }
+
+    private fun compareParts(a: List<String>, b: List<String>): Int {
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val c = compareNumbers(a.getOrElse(i) { "0" }, b.getOrElse(i) { "0" })
+            if (c != 0) return c
         }
-        return false
+        return 0
+    }
+
+    /** The release's numbers, and the numbers of its pre-release part ("1.0.0-rc2" → [1,0,0] and [2]; null: a final release). */
+    private fun parse(version: String): Pair<List<String>, List<String>?> {
+        val marker = PRE_RELEASE.find(version)
+        val release = marker?.let { version.substring(0, it.range.first) } ?: version
+        return NUMBER.findAll(release).map { it.value }.toList() to marker?.let { NUMBER.findAll(version.substring(it.range.first)).map { n -> n.value }.toList() }
+    }
+
+    /** True when [remote] is a strictly higher version than [local] (0.3.2 > 0.3.1; 1.0.0 > 1.0.0-rc1 > 0.9). */
+    fun isNewer(remote: String, local: String): Boolean {
+        val (r, rPre) = parse(remote)
+        val (l, lPre) = parse(local)
+        if (r.isEmpty()) return false
+        val c = compareParts(r, l)
+        if (c != 0) return c > 0
+        return when {
+            rPre == null -> lPre != null          // the final release after its pre-release
+            lPre == null -> false                 // a pre-release of what is installed
+            else -> compareParts(rPre, lPre) > 0
+        }
     }
 
     const val KEY_AUTO_CHECK = "auto_update_check"

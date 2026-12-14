@@ -1,6 +1,7 @@
 package com.enes.liquidtube.sync
 
 import androidx.compose.foundation.background
+import com.enes.liquidtube.ui.theme.upperInApp
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -94,7 +95,7 @@ internal fun LazyListScope.partySongItems(state: PartySongs, onAdd: suspend (Son
     val typing = state.query.isNotBlank()
     if (!typing && state.suggestions.isNotEmpty()) {
         item(key = "party-sugg-head") {
-            Text(tr("Suggested for this party", "Bu parti için öneriler").uppercase(), style = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold),
+            Text(tr("Suggested for this party", "Bu parti için öneriler").upperInApp(), style = AppTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold),
                 color = AppTheme.colors.secondaryLabel, modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 2.dp))
         }
         items(state.suggestions, key = { "s-" + it.first.id }) { (song, likedBy) ->

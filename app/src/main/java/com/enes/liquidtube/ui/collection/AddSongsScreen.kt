@@ -60,6 +60,7 @@ class AddSongsViewModel @Inject constructor(
     private val repository: MusicRepository,
     private val library: LibraryStore,
     private val connection: PlayerConnection,
+    val settings: com.enes.liquidtube.data.SettingsStore,
 ) : ViewModel() {
     val playlistId: String = savedState.get<String>("playlistId").orEmpty()
     val title: String = savedState.get<String>("title").orEmpty()
@@ -124,6 +125,9 @@ fun AddSongsScreen(onBack: () -> Unit, viewModel: AddSongsViewModel = hiltViewMo
     val state by viewModel.state.collectAsStateWithLifecycle()
     val c = AppTheme.colors
     val searching = state.query.isNotBlank()
+    val settings = viewModel.settings
+    val orders by settings.songOrders.collectAsStateWithLifecycle()
+    val order = com.enes.liquidtube.data.SongOrder.of(orders["add"])
 
     ScreenScaffold(tr("Add Songs", "Şarkı Ekle"), onBack = onBack) {
         item(key = "field") {
@@ -147,7 +151,16 @@ fun AddSongsScreen(onBack: () -> Unit, viewModel: AddSongsViewModel = hiltViewMo
                 )
             }
         }
-        val list = if (searching) state.results else state.suggestions
+        val list = (if (searching) state.results else state.suggestions)?.let { order.sort(it) }
+        if (!list.isNullOrEmpty() && list.size > 1) item(key = "sort") {
+            com.enes.liquidtube.ui.components.FilterChips(
+                options = com.enes.liquidtube.data.SongOrder.entries,
+                selected = order,
+                label = { it.label },
+                onSelect = { settings.setSongOrder("add", it) },
+                modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
+            )
+        }
         when {
             list == null -> item(key = "loading") { LoadingBox(Modifier.padding(vertical = 24.dp)) }
             searching && state.searchFailed -> item(key = "failed") {

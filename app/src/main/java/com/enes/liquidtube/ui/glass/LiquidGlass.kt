@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -140,42 +141,47 @@ fun Modifier.liquidGlass(
         if (refract && Build.VERSION.SDK_INT >= 33 && style.refraction > 0.dp) RuntimeShader(LENS_SHADER) else null
     }
 
+    val effects = remember { EffectCache() }
+
     this
         .onGloballyPositioned { position = it.positionInRoot() }
         .drawBehind {
             val pad = (style.blur * 3).toPx()
             val r = min(corner.toPx(), size.minDimension / 2f)
-            val rec = IntSize((size.width + pad * 2).toInt().coerceAtLeast(1), (size.height + pad * 2).toInt().coerceAtLeast(1))
             val dx = position.x - backdrop.origin.x
             val dy = position.y - backdrop.origin.y
 
-            layer.record(size = rec) {
-                drawRect(backdrop.background)
-                translate(-dx + pad, -dy + pad) { drawLayer(backdrop.layer) }
+            // The slice behind the glass is blurred anyway, so it is rendered at half resolution (a quarter of the
+            // pixels to blur and refract every frame) and drawn back at full size; blur, lens and rim keep their size.
+            val s = GLASS_SCALE
+            layer.record(size = scaledSize(size.width + pad * 2, size.height + pad * 2, s)) {
+                scale(s, s, pivot = Offset.Zero) {
+                    drawRect(backdrop.background)
+                    translate(-dx + pad, -dy + pad) { drawLayer(backdrop.layer) }
+                }
             }
 
-            val blurPx = style.blur.toPx().coerceAtLeast(0.1f)
-            val blur = RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
-            layer.renderEffect = if (shader != null) {
-                shader.setFloatUniform("origin", pad, pad)
-                shader.setFloatUniform("size", size.width, size.height)
-                shader.setFloatUniform("radius", r)
-                shader.setFloatUniform("band", min(style.band.toPx(), size.minDimension / 2f))
-                shader.setFloatUniform("amount", style.refraction.toPx())
-                shader.setFloatUniform("chroma", style.chroma)
-                RenderEffect.createChainEffect(
-                    RenderEffect.createRuntimeShaderEffect(shader, "content"),
-                    blur,
-                ).asComposeRenderEffect()
-            } else {
-                blur.asComposeRenderEffect()
+            val blurPx = style.blur.toPx().coerceAtLeast(0.1f) * s
+            val band = min(style.band.toPx(), size.minDimension / 2f)
+            // Built once per size: a new RenderEffect every frame made the layer rebuild its effect each time.
+            layer.renderEffect = effects.get(blurPx, size.width, size.height, r, band, pad, style, shader ?: false) {
+                val blur = RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+                if (shader != null) {
+                    shader.setFloatUniform("origin", pad * s, pad * s)
+                    shader.setFloatUniform("size", size.width * s, size.height * s)
+                    shader.setFloatUniform("radius", r * s)
+                    shader.setFloatUniform("band", band * s)
+                    shader.setFloatUniform("amount", style.refraction.toPx() * s)
+                    shader.setFloatUniform("chroma", style.chroma)
+                    RenderEffect.createChainEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"), blur).asComposeRenderEffect()
+                } else {
+                    blur.asComposeRenderEffect()
+                }
             }
 
-            val shape = Path().apply {
-                addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r)))
-            }
+            val shape = effects.shape(size.width, size.height, r)
             clipPath(shape) {
-                translate(-pad, -pad) { drawLayer(layer) }
+                translate(-pad, -pad) { scale(1f / s, 1f / s, pivot = Offset.Zero) { drawLayer(layer) } }
                 drawRect(style.tint)
                 drawRect(
                     Brush.verticalGradient(
@@ -211,21 +217,26 @@ fun Modifier.scrollEdge(
 ): Modifier = composed {
     val layer = rememberGraphicsLayer()
     var position by remember { mutableStateOf(Offset.Zero) }
+    val effects = remember { EffectCache() }
     this
         .onGloballyPositioned { position = it.positionInRoot() }
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             val pad = (blur * 3).toPx()
-            val rec = IntSize((size.width + pad * 2).toInt().coerceAtLeast(1), (size.height + pad * 2).toInt().coerceAtLeast(1))
             val dx = position.x - backdrop.origin.x
             val dy = position.y - backdrop.origin.y
-            layer.record(size = rec) {
-                drawRect(backdrop.background)
-                translate(-dx + pad, -dy + pad) { drawLayer(backdrop.layer) }
+            val s = GLASS_SCALE
+            layer.record(size = scaledSize(size.width + pad * 2, size.height + pad * 2, s)) {
+                scale(s, s, pivot = Offset.Zero) {
+                    drawRect(backdrop.background)
+                    translate(-dx + pad, -dy + pad) { drawLayer(backdrop.layer) }
+                }
             }
-            val b = blur.toPx().coerceAtLeast(0.1f)
-            layer.renderEffect = RenderEffect.createBlurEffect(b, b, Shader.TileMode.CLAMP).asComposeRenderEffect()
-            translate(-pad, -pad) { drawLayer(layer) }
+            val b = blur.toPx().coerceAtLeast(0.1f) * s
+            layer.renderEffect = effects.get(b, size.width, size.height, 0f, 0f, pad, false) {
+                RenderEffect.createBlurEffect(b, b, Shader.TileMode.CLAMP).asComposeRenderEffect()
+            }
+            translate(-pad, -pad) { scale(1f / s, 1f / s, pivot = Offset.Zero) { drawLayer(layer) } }
             drawRect(tint)
             val f = fade.toPx().coerceAtMost(size.height)
             drawRect(
@@ -244,19 +255,49 @@ fun Modifier.scrollEdge(
 fun Modifier.blurredBackdrop(backdrop: GlassBackdrop, blur: Dp): Modifier = composed {
     val layer = rememberGraphicsLayer()
     var position by remember { mutableStateOf(Offset.Zero) }
+    val effects = remember { EffectCache() }
     this
         .onGloballyPositioned { position = it.positionInRoot() }
         .drawBehind {
             val pad = (blur * 2).toPx()
-            val rec = IntSize((size.width + pad * 2).toInt().coerceAtLeast(1), (size.height + pad * 2).toInt().coerceAtLeast(1))
-            layer.record(size = rec) {
-                drawRect(backdrop.background)
-                translate(backdrop.origin.x - position.x + pad, backdrop.origin.y - position.y + pad) { drawLayer(backdrop.layer) }
+            val s = GLASS_SCALE
+            layer.record(size = scaledSize(size.width + pad * 2, size.height + pad * 2, s)) {
+                scale(s, s, pivot = Offset.Zero) {
+                    drawRect(backdrop.background)
+                    translate(backdrop.origin.x - position.x + pad, backdrop.origin.y - position.y + pad) { drawLayer(backdrop.layer) }
+                }
             }
-            val b = blur.toPx().coerceAtLeast(0.1f)
-            layer.renderEffect = RenderEffect.createBlurEffect(b, b, Shader.TileMode.CLAMP).asComposeRenderEffect()
-            translate(-pad, -pad) { drawLayer(layer) }
+            val b = blur.toPx().coerceAtLeast(0.1f) * s
+            layer.renderEffect = effects.get(b, size.width, size.height, 0f, 0f, pad, false) {
+                RenderEffect.createBlurEffect(b, b, Shader.TileMode.CLAMP).asComposeRenderEffect()
+            }
+            translate(-pad, -pad) { scale(1f / s, 1f / s, pivot = Offset.Zero) { drawLayer(layer) } }
         }
+}
+
+/** Resolution of the slice behind glass: blurred content loses nothing at half size, and costs a quarter. */
+internal const val GLASS_SCALE = 0.5f
+
+internal fun scaledSize(w: Float, h: Float, s: Float) = IntSize((w * s).toInt().coerceAtLeast(1), (h * s).toInt().coerceAtLeast(1))
+
+/** The render effect and clip shape of one glass element, rebuilt only when what they depend on changes. */
+internal class EffectCache {
+    private var key: List<Any>? = null
+    private var effect: androidx.compose.ui.graphics.RenderEffect? = null
+    private var shapeKey = Triple(-1f, -1f, -1f)
+    private var path: Path? = null
+
+    fun get(vararg parts: Any, build: () -> androidx.compose.ui.graphics.RenderEffect): androidx.compose.ui.graphics.RenderEffect {
+        val k = parts.toList()
+        effect?.takeIf { k == key }?.let { return it }
+        return build().also { effect = it; key = k }
+    }
+
+    fun shape(w: Float, h: Float, r: Float): Path {
+        val k = Triple(w, h, r)
+        path?.takeIf { k == shapeKey }?.let { return it }
+        return Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(r))) }.also { path = it; shapeKey = k }
+    }
 }
 
 /** The bright, angle-dependent edge highlight of glass. */

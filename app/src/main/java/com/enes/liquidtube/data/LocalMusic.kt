@@ -38,7 +38,8 @@ object LocalMusic {
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, columns,
                 // Music only: not ringtones, notification sounds or short clips.
                 "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} > 20000", null,
-                "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE",
+                // Newest first: the list's own order is "Recently Added"; the sort pill sorts by name or artist.
+                "${MediaStore.Audio.Media.DATE_ADDED} DESC",
             )?.use { rows ->
                 buildList {
                     while (rows.moveToNext()) {

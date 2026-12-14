@@ -533,7 +533,7 @@
   "Politics": "Politics",
   "Pop": "Pop",
   "Popular": "Popular",
-  "Popular shows": "Popular shows",
+  "Popular Shows": "Popular Shows",
   "Portrait Now Playing shows a smaller square cover over a blurred background, like the landscape view, instead of the full-screen artwork.": "Portrait Now Playing shows a smaller square cover over a blurred background, like the landscape view, instead of the full-screen artwork.",
   "Premium Audio (256kbps)": "Premium Audio (256kbps)",
   "Premium Audio needs a signed-in YouTube Music Premium account.": "Premium Audio needs a signed-in YouTube Music Premium account.",
@@ -889,5 +889,11 @@
   "You’re up to date": "You’re up to date",
   "YılanSoft account": "YılanSoft account",
   "YılanSoft Account": "YılanSoft Account",
-  "…and %s more": "…and %s more"
+  "…and %s more": "…and %s more",
+  "Recently Added": "Recently Added",
+  "Name": "Name",
+  "Jump to letter": "Jump to letter",
+  "New Releases": "New Releases",
+  "Release": "Release",
+  "New from %s": "New from %s"
 }

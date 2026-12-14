@@ -36,7 +36,7 @@ private fun category(name: String) = when (name) {
 }
 
 /**
- * The account's backgrounds, as in LiquidSurf: one swipeable row under each category's name,
+ * The account's backgrounds, as in LiquidSurf: four to a row under each category's name,
  * with "None" leading the first.
  */
 @Composable
@@ -52,27 +52,28 @@ fun BackgroundPicker(settings: SettingsStore, modifier: Modifier = Modifier) {
                 modifier = Modifier.padding(start = 16.dp, top = 18.dp, bottom = 12.dp),
             )
             val choices: List<Wash?> = if (n == 0) listOf(null) + washes else washes
-            // A row opens with its chosen background in view.
-            val at = choices.indexOfFirst { (it?.id ?: "none") == chosen }
-            LazyRow(
-                state = rememberLazyListState((at - 1).coerceAtLeast(0)),
-                contentPadding = PaddingValues(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(bottom = 14.dp),
-            ) {
-                items(choices.size) { i -> Tile(choices[i], (choices[i]?.id ?: "none") == chosen) { settings.setBackground(choices[i]?.id ?: "none") } }
+            // Four to a row (the shared look with LiquidSurf), each tile as wide as a quarter of the card.
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 14.dp)) {
+                val tile = (maxWidth - 8.dp * 3) / 4
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    choices.chunked(4).forEach { row ->
+                        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { w -> Tile(w, (w?.id ?: "none") == chosen, tile) { settings.setBackground(w?.id ?: "none") } }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Tile(wash: Wash?, selected: Boolean, onClick: () -> Unit) {
+private fun Tile(wash: Wash?, selected: Boolean, width: androidx.compose.ui.unit.Dp = 80.dp, onClick: () -> Unit) {
     val c = AppTheme.colors
     val shape = RoundedCornerShape(14.dp)
     val dark = c.background.red + c.background.green + c.background.blue < 1.5f
-    Column(Modifier.width(80.dp).bounceClick(pressedScale = 0.94f, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(width = 72.dp, height = 102.dp).border(2.dp, if (selected) c.accent else Color.Transparent, RoundedCornerShape(17.dp)).padding(4.dp)) {
+    Column(Modifier.width(width).bounceClick(pressedScale = 0.94f, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(width = width - 8.dp, height = (width - 8.dp) * (102f / 72f)).border(2.dp, if (selected) c.accent else Color.Transparent, RoundedCornerShape(17.dp)).padding(4.dp)) {
             val accent = c.accent
             Box(
                 Modifier.fillMaxSize().clip(shape)

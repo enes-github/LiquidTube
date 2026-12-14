@@ -209,7 +209,7 @@ private fun MenuDemo(fromDots: Boolean) {
     val open = ramp(p, 0.3f, 0.45f) - ramp(p, 0.85f, 0.95f)
     val steer = if (fromDots) ramp(p, 0.45f, 0.72f) else 0f
     val items = listOf(
-        tr("Play Next", "Sıradaki Yap") to Icons.Rounded.FastForward,
+        tr("Play Next", "Sıradaki Olarak Çal") to Icons.Rounded.FastForward,
         tr("Add to Queue", "Sıraya Ekle") to Icons.AutoMirrored.Rounded.PlaylistAdd,
         tr("Favorite", "Favori") to Icons.Rounded.Star,
     )
@@ -365,7 +365,7 @@ fun GestureList(which: IntRange = 0 until 11) {
     val cards = listOf<@Composable () -> Unit>(
         { Showcase(tr("Swipe the mini player", "Mini oynatıcıyı kaydırın"), tr("Left for the next song, right for the previous one.", "Sola sonraki, sağa önceki şarkı.")) { MiniPlayerDemo() } },
         { Showcase(tr("Swipe down to close", "Kapatmak için aşağı kaydırın"), tr("Pull Now Playing down to get back to where you were.", "Şu an çalıyor ekranını aşağı çekin.")) { CloseDemo() } },
-        { Showcase(tr("Swipe a song right", "Şarkıyı sağa kaydırın"), tr("Adds it to the queue.", "Sıraya ekler.")) { SwipeRowDemo(remove = false) } },
+        { Showcase(tr("Swipe a song right or left", "Şarkıyı sağa ya da sola kaydırın"), tr("Right adds it to the queue, left plays it next. In a party or group session it goes to the session’s queue.", "Sağa sıraya ekler, sola sıradaki yapar. Parti veya grup oturumundayken oturumun sırasına gider.")) { SwipeRowDemo(remove = false) } },
         { Showcase(tr("Hold a song", "Şarkıya basılı tutun"), tr("Its menu opens: play next, favorite, add to a playlist and more.", "Menüsü açılır: sıradaki yap, favori, listeye ekle…")) { MenuDemo(fromDots = false) } },
         { Showcase(tr("Hold ••• and slide", "••• tuşunu basılı tutup kaydırın"), tr("Steer straight to a choice and let go.", "Seçeneğe kayıp parmağınızı kaldırın.")) { MenuDemo(fromDots = true) } },
         { Showcase(tr("Swipe a song in the queue", "Sıradaki şarkıyı kaydırın"), tr("Removes it. Undo is offered for a few seconds.", "Kaldırır. Birkaç saniye geri alabilirsiniz.")) { SwipeRowDemo(remove = true) } },

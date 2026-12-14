@@ -57,9 +57,10 @@ class PlayerConnection @Inject constructor(
     val upgrader: com.enes.liquidtube.premium.QualityUpgrader,
 ) {
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
-    private var controller: MediaController? = null
+    /** The session's controller in the app; any [Player] in tests (see [attach]). */
+    private var controller: Player? = null
     private var connecting = false
-    private val pending = ArrayDeque<(MediaController) -> Unit>()
+    private val pending = ArrayDeque<(Player) -> Unit>()
     private var radioJob: Job? = null
 
     // ------------------------------------------------- group session (this phone follows a host)
@@ -212,7 +213,7 @@ class PlayerConnection @Inject constructor(
      * What was coming up when the connection dropped, so it can be put back. Non-null
      * while the queue is in offline mode.
      */
-    private var onlineUpNext: List<SongItem>? = null
+    private var onlineUpNext: List<MediaItem>? = null
     /** Songs we added to keep the music going offline (taken out again when back online). */
     private val offlineFill = LinkedHashSet<String>()
 
@@ -225,7 +226,7 @@ class PlayerConnection @Inject constructor(
                 // in the background / the phone is dozing) take the whole app down.
                 runCatching {
                     if (online) flushHistory()
-                    val c = controller?.takeIf { it.isConnected } ?: return@runCatching
+                    val c = controller?.takeIf { it.connected } ?: return@runCatching
                     adaptToConnection(c, online)
                 }.onFailure { Log.w(TAG, "Connection change failed", it) }
             }
@@ -246,16 +247,17 @@ class PlayerConnection @Inject constructor(
     fun onAppForeground() = network.onForeground()
 
     /** Re-plan the queue for the connection we have, without touching the song playing now. */
-    private fun adaptToConnection(c: MediaController, online: Boolean) {
+    private fun adaptToConnection(c: Player, online: Boolean) {
         if (c.mediaItemCount == 0) return
         if (!online) goOffline(c) else goOnline(c)
     }
 
-    private fun goOffline(c: MediaController) {
+    private fun goOffline(c: Player) {
         if (onlineUpNext != null) return
         radioJob?.cancel()
         val cur = c.currentMediaItemIndex.coerceAtLeast(0)
-        val upcoming = (cur + 1 until c.mediaItemCount).map { c.getMediaItemAt(it).toSong() }
+        // The items themselves: they keep whether autoplay added them or somebody picked them.
+        val upcoming = (cur + 1 until c.mediaItemCount).map { c.getMediaItemAt(it) }
         onlineUpNext = upcoming
 
         // Take out what can't play without a connection (from the end, so indices hold).
@@ -271,15 +273,15 @@ class PlayerConnection @Inject constructor(
         if (removed > 0 || added > 0) toast(tr("You’re offline — playing your downloads next", "Çevrimdışısınız — sırada indirdikleriniz çalacak"))
     }
 
-    private fun goOnline(c: MediaController) {
+    private fun goOnline(c: Player) {
         val saved = onlineUpNext ?: return
         onlineUpNext = null
         val cur = c.currentMediaItemIndex.coerceAtLeast(0)
         val currentId = c.currentMediaItem?.mediaId
         // Played already (before, or now playing): don't bring those back.
         val played = (0..cur).map { c.getMediaItemAt(it).mediaId }.toSet()
-        val restore = saved.filter { it.id !in played }
-        val restoreIds = restore.map { it.id }.toSet()
+        val restore = saved.filter { it.mediaId !in played }
+        val restoreIds = restore.map { it.mediaId }.toSet()
 
         // Remove the offline fill-ins and the kept songs (they come back in their old order).
         for (i in c.mediaItemCount - 1 downTo cur + 1) {
@@ -288,7 +290,7 @@ class PlayerConnection @Inject constructor(
         }
         offlineFill.clear()
         if (restore.isNotEmpty()) {
-            c.addMediaItems(c.currentMediaItemIndex + 1, restore.map { it.toMediaItem() })
+            c.addMediaItems(c.currentMediaItemIndex + 1, restore)
         }
         Log.i(TAG, "Online: queue restored (${restore.size} songs), now playing $currentId")
         if (restore.isNotEmpty()) toast(tr("Back online — your queue is back", "Tekrar çevrimiçi — sıranız geri geldi"))
@@ -299,7 +301,7 @@ class PlayerConnection @Inject constructor(
      * Tops the queue up to [target] upcoming songs from what's playable offline: the
      * current artist first, then the rest shuffled. Returns how many were added.
      */
-    private fun fillOffline(c: MediaController, target: Int): Int {
+    private fun fillOffline(c: Player, target: Int): Int {
         val cur = c.currentMediaItemIndex.coerceAtLeast(0)
         val have = c.mediaItemCount - cur - 1
         if (have >= target) return 0
@@ -321,7 +323,7 @@ class PlayerConnection @Inject constructor(
             .distinctBy { it.id }
 
     /** Offline and the song can't play: move on to the next one that can, quietly. */
-    private fun skipUnplayable(c: MediaController): Boolean {
+    private fun skipUnplayable(c: Player): Boolean {
         val cur = c.currentMediaItemIndex
         for (i in cur + 1 until c.mediaItemCount) {
             if (isOffline(c.getMediaItemAt(i).toSong())) {
@@ -375,6 +377,8 @@ class PlayerConnection @Inject constructor(
     val advanceForward: StateFlow<Boolean> = _advanceForward.asStateFlow()
 
     private var lastTransitionIndex = -1
+    /** The direction Next or Previous asked for, used by the song change it causes. */
+    private var pendingDirection: Boolean? = null
     private var countedId: String? = null
     /** When the current song was asked for, to time how long it takes to start. */
     private var askedAt = 0L
@@ -413,10 +417,11 @@ class PlayerConnection @Inject constructor(
             // A crossfade (and any other jump the service makes itself) arrives as a SEEK, so
             // judge by where in the queue we went rather than by the reason alone.
             val index = controller?.currentMediaItemIndex ?: -1
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) _advanceForward.value = true
-            else if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && lastTransitionIndex >= 0 && index >= 0) {
-                _advanceForward.value = index > lastTransitionIndex
-            }
+            CoverDirection.decide(
+                reason, pendingDirection, index, lastTransitionIndex,
+                controller?.mediaItemCount ?: 0, controller?.repeatMode == Player.REPEAT_MODE_ALL,
+            )?.let { _advanceForward.value = it }
+            pendingDirection = null
             lastTransitionIndex = index
             controller?.let(::saveSession)
             mediaItem?.toSong()?.let {
@@ -432,6 +437,11 @@ class PlayerConnection @Inject constructor(
             maybeExtendQueue()
         }
 
+        // Songs moved or removed before the current one shift its place: the next jump is judged from where it is now.
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            lastTransitionIndex = controller?.currentMediaItemIndex ?: -1
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             com.enes.liquidtube.data.Usage.add("play_error")
             val c = controller
@@ -444,7 +454,7 @@ class PlayerConnection @Inject constructor(
                 if (networkError) {
                     scope.launch {
                         delay(2_500) // give the connection check a moment
-                        val now = controller?.takeIf { it.isConnected } ?: return@launch
+                        val now = controller?.takeIf { it.connected } ?: return@launch
                         runCatching {
                             if (!network.online.value) {
                                 adaptToConnection(now, false)
@@ -602,8 +612,10 @@ class PlayerConnection @Inject constructor(
         val signature = "$from-$to-$count-${c.getMediaItemAt(from).mediaId}-${c.getMediaItemAt(to - 1).mediaId}"
         val edit = sessionPrefs.edit()
         if (signature != savedQueueSignature) {
-            val songs = (from until to).map { c.getMediaItemAt(it).toSong() }
-            edit.putString(KEY_QUEUE, sessionJson.encodeToString(queueSerializer, songs))
+            val items = (from until to).map { c.getMediaItemAt(it) }
+            edit.putString(KEY_QUEUE, sessionJson.encodeToString(queueSerializer, items.map { it.toSong() }))
+                // Which were autoplay's and which were picked, so a restart keeps picks ahead of autoplay.
+                .putString(KEY_QUEUE_FLAGS, QueueFlags.encode(items))
             savedQueueSignature = signature
         }
         edit.putInt(KEY_INDEX, index - from)
@@ -614,7 +626,7 @@ class PlayerConnection @Inject constructor(
     }
 
     /** After the app (and its player) restarted: put the last session back, paused. */
-    private fun restoreSession(c: MediaController) {
+    private fun restoreSession(c: Player) {
         if (c.mediaItemCount > 0 || pending.isNotEmpty()) return
         val songs = sessionPrefs.getString(KEY_QUEUE, null)
             ?.let { runCatching { sessionJson.decodeFromString(queueSerializer, it) }.getOrNull() }
@@ -622,7 +634,7 @@ class PlayerConnection @Inject constructor(
         if (songs.isEmpty()) return
         val index = sessionPrefs.getInt(KEY_INDEX, 0).coerceIn(songs.indices)
         val position = sessionPrefs.getLong(KEY_POSITION, 0L)
-        c.setMediaItems(songs.map { it.toMediaItem() }, index, position)
+        c.setMediaItems(QueueFlags.rebuild(songs, sessionPrefs.getString(KEY_QUEUE_FLAGS, null)), index, position)
         c.shuffleModeEnabled = false // smart shuffle lives in the queue order itself
         c.repeatMode = sessionPrefs.getInt(KEY_REPEAT, Player.REPEAT_MODE_OFF)
         c.playWhenReady = false
@@ -637,7 +649,7 @@ class PlayerConnection @Inject constructor(
         checkPlaybackHealth()
         smart.start()
         upgrader.start { _current.value?.id }
-        if (controller?.isConnected == true || connecting) return
+        if (controller?.connected == true || connecting) return
         connecting = true
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
@@ -648,19 +660,28 @@ class PlayerConnection @Inject constructor(
                 Log.e(TAG, "MediaController connection failed", it)
                 return@addListener
             }
-            controller = c
-            c.addListener(listener)
-            restoreSession(c)
-            if (!network.online.value) adaptToConnection(c, false)
-            sync(c)
-            while (pending.isNotEmpty()) pending.removeFirst().invoke(c)
-            startPositionLoop()
+            attach(c)
         }, ContextCompat.getMainExecutor(context))
     }
 
-    private fun withController(block: (MediaController) -> Unit) {
+    /** Takes [c] as the player: the session's controller once it connects (tests hand in a fake [Player]). */
+    @androidx.annotation.VisibleForTesting
+    internal fun attach(c: Player) {
+        controller = c
+        c.addListener(listener)
+        restoreSession(c)
+        if (!network.online.value) adaptToConnection(c, false)
+        sync(c)
+        while (pending.isNotEmpty()) pending.removeFirst().invoke(c)
+        startPositionLoop()
+    }
+
+    /** A controller can lose its session; any other player is always there. */
+    private val Player.connected: Boolean get() = (this as? MediaController)?.isConnected ?: true
+
+    private fun withController(block: (Player) -> Unit) {
         val c = controller
-        if (c != null && c.isConnected) {
+        if (c != null && c.connected) {
             block(c)
         } else {
             pending += block
@@ -715,12 +736,13 @@ class PlayerConnection @Inject constructor(
             c.play()
         }
 
-        if (radio && network.online.value) {
+        if (radio && network.online.value && !com.enes.liquidtube.data.LocalMusic.isLocal(seed.id)) {
             radioJob = scope.launch {
                 val more = shapeStation(repository.radio(seed.id).filterNot { it.id == seed.id }, seed)
                 withController { c ->
                     if (c.currentMediaItem?.mediaId == seed.id && c.mediaItemCount == 1) {
                         autoIds += more.map { it.id }
+                        AudioTwins.prewarm(more)   // music videos in the station: find their studio versions now
                         c.addMediaItems(more.map { it.toAutoMediaItem() })
                     }
                 }
@@ -764,103 +786,20 @@ class PlayerConnection @Inject constructor(
      * songs, when the list allows), and leaning a little toward favorites and songs you
      * play often, so a shuffled playlist sounds like a good mix rather than dice rolls.
      */
-    private fun smartShuffle(songs: List<SongItem>, lastArtists: List<String>): List<SongItem> {
-        val favorites = library.favorites.value.map { it.id }.toSet()
-        val counts = library.playCounts.value
-        val pool = songs.distinctBy { it.id }.toMutableList()
-        if (pool.size < 2) return pool
-        // How many songs each artist still has left: an artist with many songs must be
-        // spread over the whole list, or they'd all pile up at the end.
-        val left = HashMap<String, Int>()
-        pool.forEach { left.merge(primaryArtist(it), 1, Int::plus) }
-        val biggest = left.values.max().toFloat() / pool.size
-        // With one artist over a third of the list, "not twice in a row" is the best possible.
-        val window = if (biggest > 0.34f) 1 else 2
-        val out = ArrayList<SongItem>(pool.size)
-        val recent = ArrayDeque(lastArtists.takeLast(window))
-        val random = kotlin.random.Random(System.nanoTime())
-        while (pool.isNotEmpty()) {
-            val candidates = pool.filter { primaryArtist(it) !in recent }.ifEmpty { pool }
-            val weights = candidates.map { s ->
-                val taste = 1.0 + (if (s.id in favorites) 1.5 else 0.0) + kotlin.math.ln(1.0 + (counts[s.id] ?: 0)) * 0.5
-                taste * Math.pow((left[primaryArtist(s)] ?: 1).toDouble(), 1.5)
-            }
-            var r = random.nextDouble() * weights.sum()
-            var pick = candidates.last()
-            for (i in candidates.indices) {
-                r -= weights[i]
-                if (r <= 0) { pick = candidates[i]; break }
-            }
-            out += pick
-            pool.remove(pick)
-            val a = primaryArtist(pick)
-            left[a] = (left[a] ?: 1) - 1
-            recent.addLast(a)
-            while (recent.size > window) recent.removeFirst()
-        }
-        return out
-    }
+    private fun smartShuffle(songs: List<SongItem>, lastArtists: List<String>): List<SongItem> =
+        StationShaping.smartShuffle(
+            songs, lastArtists, library.favorites.value.map { it.id }.toSet(), library.playCounts.value,
+            kotlin.random.Random(System.nanoTime()),
+        )
 
-    /** "Mariah Carey & Boyz II Men" → "mariah carey". */
-    private fun primaryArtist(s: SongItem): String =
-        s.artists.split(" & ", ", ", " feat", " ft.", " x ", " X ", " and ").first().trim().lowercase()
-
-    /**
-     * Keeps a list's order but spaces the same artist out: it won't place an artist again
-     * while one of their last [gap] songs is still in view, pulling a later, different
-     * artist forward instead. Falls back to the next song when the list leaves no choice
-     * (e.g. one artist dominates). Used by stations and autoplay.
-     */
-    private fun spreadArtists(songs: List<SongItem>, after: SongItem?, gap: Int = 3): List<SongItem> {
-        val pending = songs.toMutableList()
-        val out = ArrayList<SongItem>(songs.size)
-        val recent = ArrayDeque<String>()
-        after?.let { recent.addLast(primaryArtist(it)) }
-        while (pending.isNotEmpty()) {
-            val i = pending.indexOfFirst { primaryArtist(it) !in recent }.let { if (it < 0) 0 else it }
-            val next = pending.removeAt(i)
-            out += next
-            recent.addLast(primaryArtist(next))
-            while (recent.size > gap) recent.removeFirst()
-        }
-        return out
-    }
-
-    /**
-     * A loose identity for a song: its title and primary artist with version noise stripped,
-     * so the single and its "(Official Video)" / "- Official Music Video" / "(Audio)" land on
-     * the same key. Lets the station drop near-duplicates it would otherwise play back to back.
-     */
-    private fun songKey(s: SongItem): String {
-        val title = s.title.lowercase()
-            .replace(Regex("\\([^)]*\\)"), " ")        // (Official Video), (feat. X), (Remastered)
-            .replace(Regex("\\[[^\\]]*]"), " ")        // [Official Audio]
-            .replace(
-                Regex("\\s*[-–—]?\\s*(official\\s+)?(music\\s+|lyric[s]?\\s+)?(video|audio|visuali[sz]er|mv)\\s*$"),
-                " ",
-            )
-            .replace(Regex("[^a-z0-9]+"), " ")
-            .trim()
-        return "$title|${primaryArtist(s)}"
-    }
-
-    /** Drops near-duplicates (single vs video version, the same song twice) from a station,
-     *  keeping the first of each and anything matching [seed] or an [alreadyQueued] key. */
-    private fun dedupeSongs(
-        songs: List<SongItem>,
-        seed: SongItem?,
-        alreadyQueued: Set<String> = emptySet(),
-    ): List<SongItem> {
-        val seen = HashSet(alreadyQueued)
-        seed?.let { seen += songKey(it) }
-        return songs.filter { seen.add(songKey(it)) }
-    }
+    private fun primaryArtist(s: SongItem): String = StationShaping.primaryArtist(s)
+    private fun songKey(s: SongItem): String = StationShaping.songKey(s)
 
     fun playNext(song: SongItem) = withController { c ->
         if (onAirFollowing && !groupApplying) { toast(tr("Live radio can't be queued", "Canlı radyo sıraya eklenemez")); return@withController }
         if (groupFollowing && !groupApplying) { onGroupAdd?.invoke(song); return@withController }
         if (c.mediaItemCount == 0) playSong(song)
-        else c.addMediaItem(c.currentMediaItemIndex + 1, song.toMediaItem())
+        else c.addMediaItem(c.currentMediaItemIndex + 1, song.toPickedMediaItem())
         toast(tr("Playing next", "Sıradaki olarak çalacak"))
     }
 
@@ -872,9 +811,9 @@ class PlayerConnection @Inject constructor(
         else {
             val items = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
             val auto = items.map { it.isAuto() }
-            val at = if (partyHosting) QueueOrder.partyIndex(items.map { it.toSong().addedBy }, auto, c.currentMediaItemIndex, null)
+            val at = if (partyHosting) QueueOrder.partyIndex(items.map { it.toSong().addedBy }, auto, items.map { it.isPicked() }, c.currentMediaItemIndex, null)
                 else QueueOrder.insertAfterChosen(auto, c.currentMediaItemIndex)
-            c.addMediaItem(at, song.toMediaItem())
+            c.addMediaItem(at, song.toPickedMediaItem())
         }
         toast(tr("Added to queue", "Sıraya eklendi"))
     }
@@ -942,9 +881,20 @@ class PlayerConnection @Inject constructor(
         }
     }
 
-    fun skipNext() = withController { c -> if (memberBlocked()) return@withController; if (liveStep(1)) return@withController; _advanceForward.value = true; if (c.hasNextMediaItem()) c.seekToNextMediaItem() }
+    fun skipNext() = withController { c ->
+        if (memberBlocked()) return@withController
+        if (liveStep(1)) return@withController
+        _advanceForward.value = true
+        if (c.hasNextMediaItem()) { pendingDirection = true; c.seekToNextMediaItem() }
+    }
 
-    fun skipPrevious() = withController { c -> if (memberBlocked()) return@withController; if (liveStep(-1)) return@withController; _advanceForward.value = false; c.seekToPrevious() }
+    fun skipPrevious() = withController { c ->
+        if (memberBlocked()) return@withController
+        if (liveStep(-1)) return@withController
+        // Only when it really goes to the song before (not back to the start of this one) is a change coming.
+        if (c.hasPreviousMediaItem() && c.currentPosition <= c.maxSeekToPreviousPosition) { _advanceForward.value = false; pendingDirection = false }
+        c.seekToPrevious()
+    }
 
     fun seekTo(ms: Long) {
         if (memberBlocked()) return
@@ -961,16 +911,17 @@ class PlayerConnection @Inject constructor(
             return@withController
         }
         val cur = c.currentMediaItemIndex.coerceAtLeast(0)
-        val upcoming = (cur + 1 until c.mediaItemCount).map { c.getMediaItemAt(it).toSong() }
+        // The items themselves are moved, so each keeps whether autoplay added it or somebody picked it.
+        val items = (cur + 1 until c.mediaItemCount).map { c.getMediaItemAt(it) }
+        val upcoming = items.map { it.toSong() }
         val original = smartOrder
         if (original != null) {
             // Off: back to the order the songs had (new additions stay at the end).
             val rank = original.withIndex().associate { it.value to it.index }
-            val restored = upcoming.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
             smartOrder = null
-            if (upcoming.isNotEmpty()) {
+            if (items.isNotEmpty()) {
                 c.removeMediaItems(cur + 1, c.mediaItemCount)
-                c.addMediaItems(restored.map { it.toMediaItem() })
+                c.addMediaItems(items.sortedBy { rank[it.mediaId] ?: Int.MAX_VALUE })
             }
         } else {
             smartOrder = upcoming.map { it.id }
@@ -978,7 +929,7 @@ class PlayerConnection @Inject constructor(
                 val playing = c.currentMediaItem?.toSong()
                 val mixed = smartShuffle(upcoming, listOfNotNull(playing?.let(::primaryArtist)))
                 c.removeMediaItems(cur + 1, c.mediaItemCount)
-                c.addMediaItems(mixed.map { it.toMediaItem() })
+                c.addMediaItems(QueueFlags.reorder(items, mixed.map { it.id }))
             }
         }
         sync(c)
@@ -1017,9 +968,9 @@ class PlayerConnection @Inject constructor(
     fun addForParty(song: SongItem) = withController { c ->
         if (c.mediaItemCount == 0) playSong(song) else {
             val items = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
-            val at = QueueOrder.partyIndex(items.map { it.toSong().addedBy }, items.map { it.isAuto() }, c.currentMediaItemIndex, song.addedBy ?: "")
+            val at = QueueOrder.partyIndex(items.map { it.toSong().addedBy }, items.map { it.isAuto() }, items.map { it.isPicked() }, c.currentMediaItemIndex, song.addedBy ?: "")
             autoIds -= song.id
-            c.addMediaItem(at, song.toMediaItem())
+            c.addMediaItem(at, song.toPickedMediaItem())
         }
         toast(tr("Added to queue", "Sıraya eklendi"))
     }
@@ -1059,6 +1010,7 @@ class PlayerConnection @Inject constructor(
             val more = shapeStation(radio.filterNot { it.id in existing }, seedSong, existingKeys)
                 .filterNot { it.id in existing }.take(25)
             autoIds += more.map { it.id }
+            AudioTwins.prewarm(more)   // music videos autoplay picked: find their studio versions now
             if (more.isNotEmpty()) withController { it.addMediaItems(more.map { s -> s.toAutoMediaItem() }) }
         }
     }
@@ -1127,34 +1079,13 @@ class PlayerConnection @Inject constructor(
         radio: List<SongItem>,
         seed: SongItem?,
         alreadyQueued: Set<String> = emptySet(),
-    ): List<SongItem> =
-        spreadArtists(dedupeSongs(shapeStationRaw(radio, seed), seed, alreadyQueued), seed)
-
-    private fun shapeStationRaw(radio: List<SongItem>, seed: SongItem?): List<SongItem> {
-        val counts = library.playCounts.value
-        return when (settings.stationStyle.value) {
-            "discovery" -> {
-                val known = library.favorites.value.map { it.id }.toSet()
-                radio.filter { (counts[it.id] ?: 0) < 2 && it.id !in known }.ifEmpty { radio }
-            }
-            "familiar" -> {
-                val artists = (radio.map { it.artists } + listOfNotNull(seed?.artists)).map { it.lowercase() }.toSet()
-                val loved = (library.favorites.value + library.frequent.value).distinctBy { it.id }
-                val related = loved.filter { it.artists.lowercase() in artists }.shuffled()
-                val pool = (related + loved.shuffled()).distinctBy { it.id }
-                    .filter { it.id != seed?.id && radio.none { r -> r.id == it.id } }
-                // One of yours after every two from the radio.
-                buildList {
-                    var p = 0
-                    radio.forEachIndexed { i, s ->
-                        add(s)
-                        if (i % 2 == 1 && p < pool.size) add(pool[p++])
-                    }
-                }
-            }
-            else -> radio
-        }
-    }
+    ): List<SongItem> = StationShaping.spreadArtists(
+        StationShaping.dedupe(
+            StationShaping.styled(radio, seed, settings.stationStyle.value, library.playCounts.value, library.favorites.value, library.frequent.value),
+            seed, alreadyQueued,
+        ),
+        seed,
+    )
 
     fun cycleRepeat() = withController { c ->
         if (memberBlocked()) return@withController
@@ -1426,8 +1357,12 @@ class PlayerConnection @Inject constructor(
     private fun pushWidget() {
         val song = _current.value
         val fav = song != null && library.favorites.value.any { it.id == song.id }
+        // The widget shows the release's square cover too; a video frame is looked up once and the widget redrawn.
+        if (song != null && Covers.isVideoFrame(song.thumbnailUrl) && Covers.coverFor(song) == song.thumbnailUrl) {
+            scope.launch { if (Covers.lookUp(song) != song.thumbnailUrl && _current.value?.id == song.id) pushWidget() }
+        }
         com.enes.liquidtube.widget.WidgetState.update(
-            context, song?.title, song?.artists, song?.thumbnailUrl, _isPlaying.value, fav, _shuffle.value, _repeatMode.value,
+            context, song?.title, song?.artists, song?.let(Covers::coverFor), _isPlaying.value, fav, _shuffle.value, _repeatMode.value,
             // "From the artwork" has no one colour here: the app’s red stands in.
             com.enes.liquidtube.ui.theme.AccentPalette.getOrElse(settings.accent.value) { com.enes.liquidtube.ui.theme.AccentPalette[0] }.second.toArgb(),
         )
@@ -1438,7 +1373,7 @@ class PlayerConnection @Inject constructor(
         positionJob = scope.launch {
             while (isActive) {
                 controller?.let { c ->
-                    if (c.isConnected) {
+                    if (c.connected) {
                         _positionMs.value = c.currentPosition
                         if (c.isPlaying) _current.value?.let {
                             library.listen(it, 250L)
@@ -1468,6 +1403,7 @@ class PlayerConnection @Inject constructor(
      * while offline wait and are sent when the connection is back.
      */
     private fun countTowardHistory(song: SongItem) {
+        if (com.enes.liquidtube.data.LocalMusic.isLocal(song.id)) return // files and stations never go to YouTube
         if (historySong != song.id) {
             historySong = song.id
             historyMs = 0
@@ -1519,7 +1455,7 @@ class PlayerConnection @Inject constructor(
     private var widgetLyricsJob: Job? = null
 
     /** Keeps the home screen lyrics widget on the line being sung (only if one is placed). */
-    private fun lyricsWidgetTick(c: MediaController) {
+    private fun lyricsWidgetTick(c: Player) {
         val widget = com.enes.liquidtube.widget.LyricsWidgetState
         val onWidget = widget.installed(context)
         val onLockScreen = settings.lockScreenLyrics.value
@@ -1577,7 +1513,7 @@ class PlayerConnection @Inject constructor(
             else -> Triple("", tr("No lyrics for this song", "Bu şarkının sözleri yok"), "")
         }
         val fav = library.favorites.value.any { it.id == song.id }
-        if (onWidget) widget.update(context, song.title, song.artists, song.thumbnailUrl, key, prev, line, next, progress, c.isPlaying, fav, next2, next3)
+        if (onWidget) widget.update(context, song.title, song.artists, Covers.coverFor(song), key, prev, line, next, progress, c.isPlaying, fav, next2, next3)
         // Lock screen: only real sung lines (intros and gaps show the artist as usual).
         LockScreenLyrics.publish(
             if (onLockScreen && synced != null && line.isNotBlank() && line != "♪" && pos >= (synced.firstOrNull()?.timeMs ?: 0L)) "♪ $line" else null,
@@ -1612,6 +1548,7 @@ class PlayerConnection @Inject constructor(
             PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
         )
         const val KEY_QUEUE = "queue"
+        const val KEY_QUEUE_FLAGS = "queue_flags"
         const val KEY_INDEX = "index"
         const val KEY_POSITION = "position"
         const val KEY_SHUFFLE = "shuffle"
@@ -1623,6 +1560,7 @@ class PlayerConnection @Inject constructor(
         const val KEY_ALBUM_ID = "albumId"
         const val KEY_ADDED_BY = "addedBy"
         const val KEY_EPISODE = "episode"
+        const val KEY_PICKED = "picked"
 
         fun SongItem.toMediaItem(): MediaItem {
             if (!episode) AudioTwins.hint(this)
@@ -1658,6 +1596,15 @@ class PlayerConnection @Inject constructor(
         }
 
         fun MediaItem.isAuto(): Boolean = mediaMetadata.extras?.getBoolean(KEY_AUTO) == true
+
+        /** A queue entry somebody picked (Play Next, Add to Queue, a party guest's add), not one of the playlist it started with. */
+        fun SongItem.toPickedMediaItem(): MediaItem {
+            val item = toMediaItem()
+            val extras = Bundle(item.mediaMetadata.extras ?: Bundle()).apply { putBoolean(KEY_PICKED, true) }
+            return item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
+        }
+
+        fun MediaItem.isPicked(): Boolean = mediaMetadata.extras?.getBoolean(KEY_PICKED) == true || mediaMetadata.extras?.getString(KEY_ADDED_BY) != null
 
         fun MediaItem.toSong(): SongItem {
             val m = mediaMetadata

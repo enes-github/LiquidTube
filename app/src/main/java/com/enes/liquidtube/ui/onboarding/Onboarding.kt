@@ -156,7 +156,8 @@ private fun FooterButton(label: String, strong: Boolean, onClick: () -> Unit) {
 private fun Heading(title: String, about: String) {
     val c = AppTheme.colors
     Spacer(Modifier.height(28.dp))
-    Text(title, color = c.label, fontSize = 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 28.dp))
+    // The title style's line height (1.2×): on two lines "Hoş" no longer touches "Geldiniz".
+    Text(title, color = c.label, style = AppTheme.type.title1, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 28.dp))
     Spacer(Modifier.height(8.dp))
     Text(about, color = c.secondaryLabel, style = AppTheme.type.subhead, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
     Spacer(Modifier.height(18.dp))
@@ -180,7 +181,7 @@ private fun Welcome() {
         tr("Your YouTube Music in a glass player. Let's set it up the way you like; it takes a minute.", "YouTube Music'iniz cam bir oynatıcıda. Zevkinize göre ayarlayalım; bir dakika sürer."),
     )
     listOf(
-        Triple(Icons.Rounded.GraphicEq, tr("Great sound", "Harika ses"), tr("Premium quality, crossfade and an equalizer", "Premium kalite, geçiş ve ekolayzer")),
+        Triple(Icons.Rounded.GraphicEq, tr("Great sound", "Harika ses"), tr("Premium quality, crossfade and an equalizer", "Premium kalite, geçiş ve ekolayzır")),
         Triple(Icons.Rounded.Lyrics, tr("Live lyrics", "Canlı sözler"), tr("Timed to the music, translated if you want", "Müzikle eşzamanlı, isterseniz çevirili")),
         Triple(Icons.Rounded.Devices, tr("Everywhere", "Her yerde"), tr("Carries on in the web player on your computer", "Bilgisayarınızdaki web oynatıcıda devam eder")),
     ).forEach { (icon, title, text) -> Fact(icon, title, text) }
@@ -213,17 +214,27 @@ private fun MakeItYours() {
     val c = AppTheme.colors
     val accent by settings.accent.collectAsStateWithLifecycle()
     val language by settings.appLanguage.collectAsStateWithLifecycle()
-    Heading(tr("Make it yours", "Size göre olsun"), tr("Pick a language, a colour and a background. You can change them any time in Settings.", "Dil, renk ve arka plan seçin. İstediğiniz zaman Ayarlar'dan değiştirebilirsiniz."))
+    Heading(tr("Make it yours", "Size göre olsun"), tr("Pick a language, a theme, a colour and a background. You can change them any time in Settings.", "Dil, tema, renk ve arka plan seçin. İstediğiniz zaman Ayarlar'dan değiştirebilirsiniz."))
 
     Label(tr("Language", "Dil"))
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         settings.languageOptions().forEach { option ->
             val selected = option.code == language
             Box(Modifier.clip(CircleShape).background(if (selected) c.accent else c.fill).clickable { settings.setAppLanguage(option.code) }.padding(horizontal = 16.dp, vertical = 9.dp)) {
-                Text(if (option.code.isEmpty()) tr("Phone Language", "Telefon Dili") else option.nativeName, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (selected) Color.White else c.label)
+                Text(com.enes.liquidtube.ui.account.languageLabel(option.code), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (selected) Color.White else c.label)
             }
         }
     }
+
+    // Light or dark too, on the first visit (the same choice as Settings → Appearance).
+    Label(tr("Theme", "Tema"))
+    val themeMode by settings.themeMode.collectAsStateWithLifecycle()
+    val modes = listOf("system", "light", "dark")
+    com.enes.liquidtube.ui.components.SegmentedControl(
+        listOf(tr("System", "Sistem"), tr("Light", "Açık"), tr("Dark", "Koyu")),
+        modes.indexOf(themeMode).coerceAtLeast(0),
+        Modifier.padding(horizontal = 24.dp),
+    ) { settings.setThemeMode(modes[it]) }
 
     Label(tr("Accent Color", "Vurgu Rengi"))
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -255,7 +266,7 @@ private fun Inside() {
         Icons.Rounded.Widgets to (tr("Widgets", "Araç takımları") to tr("Now playing and lyrics on the home screen", "Ana ekranda çalan şarkı ve sözler")),
         Icons.Rounded.Translate to (tr("Translated lyrics", "Çevrili sözler") to tr("Line by line, in your language", "Satır satır, kendi dilinizde")),
         Icons.Rounded.Lock to (tr("Lock-screen lyrics", "Kilit ekranı sözleri") to tr("Sing without unlocking", "Kilidi açmadan eşlik edin")),
-        Icons.Rounded.Download to (tr("Offline", "Çevrimdışı") to tr("Downloads and an Offline Mix that fills itself", "İndirmeler ve kendini dolduran Çevrimdışı Miks")),
+        Icons.Rounded.Download to (tr("Offline", "Çevrimdışı") to tr("Downloads and an Offline Mix that fills itself", "İndirmeler ve kendini dolduran Çevrimdışı Karışım")),
         Icons.Rounded.AutoAwesome to (tr("Smart playlists", "Akıllı listeler") to tr("On Repeat, Forgotten Favorites and more", "Dönüp Duranlar, Unutulan Favoriler ve fazlası")),
         Icons.Rounded.Insights to (tr("Replay", "Replay") to tr("Your month as a story you can share", "Ayınız, paylaşabileceğiniz bir hikâye")),
         Icons.Rounded.PhoneAndroid to (tr("On This Phone", "Bu Telefonda") to tr("Your own music files", "Kendi müzik dosyalarınız")),
@@ -335,7 +346,7 @@ private fun AllSet() {
                 Text(tr("Totals only; nothing says who you are.", "Yalnızca toplamlar; kim olduğunuz belli olmaz."), style = AppTheme.type.footnote, color = c.secondaryLabel)
             }
             Spacer(Modifier.width(12.dp))
-            Switch(countPlays, settings::setCountPlays, colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White))
+            Switch(countPlays, settings::setCountPlays, colors = com.enes.liquidtube.ui.components.accentSwitchColors())
         }
     }
 }

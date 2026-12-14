@@ -103,7 +103,7 @@ fun PodcastScreen(browseId: String, onBack: () -> Unit) {
         item(key = "head") {
             Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Artwork(shown.thumbnailUrl, Modifier.size(180.dp), corner = 18.dp)
-                val who = listOfNotNull(shown.author, count?.let { tr("%s subscribers", "%1\$s abone").format(it) }).joinToString(" · ")
+                val who = listOfNotNull(shown.author, count?.let { tr("%s subscribers", "%1\$s abone").format(com.enes.liquidtube.data.CompactCount.localize(it)) }).joinToString(" · ")
                 if (who.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))
                     Text(who, style = AppTheme.type.subhead, color = c.secondaryLabel, textAlign = TextAlign.Center)

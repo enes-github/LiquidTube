@@ -173,9 +173,12 @@ class MusicRepository {
     suspend fun history(): Result<List<SongItem>> = io("history") { InnerTube.history() }
 
     /** Adds a play to your YouTube Music history. */
-    suspend fun reportPlayback(videoId: String): Boolean = io("reportPlayback") { InnerTube.reportPlayback(videoId) }.getOrDefault(false)
+    // Files on the phone and radio stations are never sent to YouTube.
+    suspend fun reportPlayback(videoId: String): Boolean =
+        if (LocalMusic.isLocal(videoId)) false else io("reportPlayback") { InnerTube.reportPlayback(videoId) }.getOrDefault(false)
 
-    suspend fun radio(videoId: String): List<SongItem> = io("radio($videoId)") { InnerTube.radio(videoId) }.getOrDefault(emptyList())
+    suspend fun radio(videoId: String): List<SongItem> =
+        if (LocalMusic.isLocal(videoId)) emptyList() else io("radio($videoId)") { InnerTube.radio(videoId) }.getOrDefault(emptyList())
 
     /** Synced lyrics from LRCLIB when possible, else YouTube Music's plain lyrics. */
     suspend fun lyrics(song: SongItem, durationMs: Long): Lyrics? {

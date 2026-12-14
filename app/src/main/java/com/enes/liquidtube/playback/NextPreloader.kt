@@ -36,7 +36,8 @@ class NextPreloader(
     @Volatile private var targetId: String? = null
     @Volatile private var playingId: String? = null
     private var job: Job? = null
-    @Volatile private var writer: CacheWriter? = null
+    /** Every fetch still running (a cancelled job doesn't stop a blocking writer), so none is left behind. */
+    private val writers = java.util.concurrent.ConcurrentHashMap<String, CacheWriter>()
 
     override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) = plan()
     override fun onTimelineChanged(timeline: Timeline, reason: Int) = plan()
@@ -51,8 +52,8 @@ class NextPreloader(
         val index = player.nextMediaItemIndex
         val id = if (index != C.INDEX_UNSET) player.getMediaItemAt(index).mediaId else null
         if (id == targetId) return
-        // The song being fetched is now the one playing: let it finish, it's still wanted.
-        if (targetId != playingId) writer?.cancel()
+        // A song being fetched that is now the one playing is still wanted: let it finish. Any other stops.
+        for ((fetching, w) in writers) if (fetching != playingId && fetching != id) w.cancel()
         job?.cancel()
         targetId = id
         if (id == null || isSaved(id)) return
@@ -69,8 +70,8 @@ class NextPreloader(
         runCatching {
             if (whole) {
                 val w = CacheWriter(cache.createDataSource(), spec, null, null)
-                writer = w
-                w.cache()
+                writers[id] = w
+                try { w.cache() } finally { writers.remove(id, w) }
                 Log.i("LiquidTube", "Preloaded next song $id")
             } else {
                 resolver.prefetch(id)
@@ -83,7 +84,7 @@ class NextPreloader(
     }
 
     fun release() {
-        writer?.cancel()
+        writers.values.forEach { it.cancel() }
         job?.cancel()
     }
 }

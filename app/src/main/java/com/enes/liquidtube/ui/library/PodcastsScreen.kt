@@ -93,7 +93,7 @@ private fun ShowCard(show: CollectionItem, onClick: () -> Unit) {
         Spacer(Modifier.height(7.dp))
         Text(show.title, style = AppTheme.type.footnote.copy(fontWeight = FontWeight.Medium), color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
-            count?.let { tr("%s subscribers", "%1\$s abone").format(it) } ?: show.subtitle.orEmpty(),
+            count?.let { tr("%s subscribers", "%1\$s abone").format(com.enes.liquidtube.data.CompactCount.localize(it)) } ?: show.subtitle.orEmpty(),
             style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
@@ -159,9 +159,11 @@ internal fun PodcastsScreen() {
     }
 
     @Composable
-    fun waiting() = Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(color = c.secondaryLabel, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
-    }
+    // While a shelf loads: a shelf-shaped skeleton (title and cards), then the real one fades in in its place.
+    fun loadingShelf(items: List<CollectionItem>, content: @Composable () -> Unit) =
+        androidx.compose.animation.Crossfade(items.isEmpty(), animationSpec = androidx.compose.animation.core.tween(400, easing = com.enes.liquidtube.sync.SocialEasing), label = "shelf") { empty ->
+            if (empty) com.enes.liquidtube.ui.components.SkeletonShelves(1) else content()
+        }
 
     ScreenScaffold(tr("Podcasts", "Podcast")) {
         item(key = "chips") {
@@ -189,15 +191,15 @@ internal fun PodcastsScreen() {
                 }
             }
             item(key = "popular") {
-                if (popular.isEmpty()) waiting() else ShowShelf(tr("Popular shows", "Popüler programlar"), popular) {}
+                loadingShelf(popular) { ShowShelf(tr("Popular Shows", "Popüler Programlar"), popular) {} }
             }
             order.drop(1).take(ROWS).forEach { row ->
-                item(key = "row-" + row.name) { ShowShelf(row.label, rows[row].orEmpty()) { connection.podcasts.liked(row.name) } }
+                item(key = "row-" + row.name) { loadingShelf(rows[row].orEmpty()) { ShowShelf(row.label, rows[row].orEmpty()) { connection.podcasts.liked(row.name) } } }
             }
         } else {
             item(key = "shows-" + topic.name) {
                 val found = rows[topic].orEmpty()
-                if (found.isEmpty()) waiting() else ShowShelf(tr("Popular shows", "Popüler programlar"), found) { connection.podcasts.liked(topic.name) }
+                loadingShelf(found) { ShowShelf(tr("Popular Shows", "Popüler Programlar"), found) { connection.podcasts.liked(topic.name) } }
             }
             val list = episodes[topic].orEmpty()
             if (list.isNotEmpty()) {

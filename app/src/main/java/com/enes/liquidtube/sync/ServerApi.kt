@@ -25,15 +25,22 @@ internal object ServerApi {
             device?.let { setRequestProperty("X-Device", it) }
         }
 
+    /** Tests answer calls themselves (gets what would be sent, after the [Outbound] scrub). Null in the app. */
+    @androidx.annotation.VisibleForTesting
+    @Volatile internal var transport: (suspend (path: String, token: String?, body: String?, device: String?) -> JsonObject)? = null
+
     suspend fun call(path: String, token: String? = null, body: String? = null, device: String? = null): JsonObject =
         withContext(Dispatchers.IO) {
+            // Files on the phone and radio stations never leave it (see Outbound).
+            val sent = body?.let { Outbound.scrub(it) ?: return@withContext JsonObject(emptyMap()) }
+            transport?.let { return@withContext it(path, token, sent, device) }
             val connection = open(path, token, device)
             try {
-                if (body != null) {
+                if (sent != null) {
                     connection.requestMethod = "POST"
                     connection.doOutput = true
                     connection.setRequestProperty("Content-Type", "application/json")
-                    connection.outputStream.use { it.write(body.toByteArray()) }
+                    connection.outputStream.use { it.write(sent.toByteArray()) }
                 }
                 if (connection.responseCode !in 200..299) throw HttpError(connection.responseCode)
                 val text = connection.inputStream.use { it.readBytes().decodeToString() }

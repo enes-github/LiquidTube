@@ -94,6 +94,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.text.drawText
 import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Share
@@ -242,7 +244,8 @@ fun NowPlayingScreen(
     val current = song ?: return
     val isPlaying by connection.isPlaying.collectAsStateWithLifecycle()
     val advanceForward by connection.advanceForward.collectAsStateWithLifecycle()
-    val positionMs by connection.positionMs.collectAsStateWithLifecycle()
+    // The position changes four times a second: it is read only where it is shown (WithPosition), so the rest of this
+    // big screen is not recomposed with it.
     val durationMs by connection.durationMs.collectAsStateWithLifecycle()
     val upNext by connection.upNext.collectAsStateWithLifecycle()
     val shuffle by connection.shuffle.collectAsStateWithLifecycle()
@@ -258,7 +261,9 @@ fun NowPlayingScreen(
     val shareLyrics: (List<String>, Long?) -> Unit = { lines, startMs ->
         shareScope.launch { runCatching { LyricsShare.share(shareContext, current, lines, startMs) } }
     }
-    val palette = rememberArtworkPalette(current.thumbnailUrl)
+    // The release's square cover when the item only has a video frame (as the web player shows it).
+    val currentCover = com.enes.liquidtube.playback.rememberCover(current)
+    val palette = rememberArtworkPalette(currentCover)
     val topColor = palette.top
     val boxyArt by connection.settings.boxyNowPlaying.collectAsStateWithLifecycle()
 
@@ -321,10 +326,15 @@ fun NowPlayingScreen(
     val landscape = com.enes.liquidtube.ui.components.isLandscape()
     CompositionLocalProvider(LocalTint provides palette.tint) {
         Box(
-            containerModifier
+            // The swipe down moves the sheet by placement (read in the layout phase, no recomposition), outside the shared
+            // bounds: the cover's shared element then sees the same position as the sheet in the same frame, and the
+            // morph to the mini-player starts from where the cover is on screen. (As a draw-only translation inside the
+            // shared bounds, the cover, drawn in the transition overlay while the opening still settled, stayed behind.)
+            Modifier
+                .offset { androidx.compose.ui.unit.IntOffset(0, offsetY.value.roundToInt()) }
+                .then(containerModifier)
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationY = offsetY.value
                     shape = RoundedCornerShape(if (offsetY.value > 1f) 32.dp else 0.dp)
                     clip = true
                 }
@@ -347,7 +357,7 @@ fun NowPlayingScreen(
                 // Landscape: cover + title on the left, controls on the right. Opening lyrics or
                 // the queue gives them the whole left side: the cover shrinks and flies up to a
                 // small header above the controls (one moving image, so it reads as one object).
-                LandscapeBackdrop(current.thumbnailUrl, palette)
+                LandscapeBackdrop(currentCover, palette)
                 val premiumIds by connection.quality.premiumIds.collectAsStateWithLifecycle()
                 val lyricsButtons: @Composable () -> Unit = {
                     if (lyrics != null) {
@@ -355,10 +365,11 @@ fun NowPlayingScreen(
                         CircleButton(Icons.Rounded.Share, tr("Share Lyrics", "Sözleri Paylaş"), onClick = {
                             val l = lyrics
                             val synced = l?.synced
-                            val i = synced?.indexOfLast { it.timeMs <= positionMs + 300 }?.coerceAtLeast(0) ?: 0
+                            val now = connection.positionMs.value
+                            val i = synced?.indexOfLast { it.timeMs <= now + 300 }?.coerceAtLeast(0) ?: 0
                             val text = synced?.drop(i)?.take(2)?.map { it.text }?.filter { it.isNotBlank() }
                                 ?: l?.plain.orEmpty().lines().filter { it.isNotBlank() }.take(2)
-                            if (text.isNotEmpty()) shareLyrics(text, synced?.getOrNull(i)?.timeMs ?: positionMs)
+                            if (text.isNotEmpty()) shareLyrics(text, synced?.getOrNull(i)?.timeMs ?: now)
                         })
                         Spacer(Modifier.width(10.dp))
                     }
@@ -420,7 +431,7 @@ fun NowPlayingScreen(
                                             Modifier.size(side)
                                                 .shadow(28.dp, shape, ambientColor = Color.Black.copy(alpha = 0.5f), spotColor = Color.Black.copy(alpha = 0.6f))
                                                 .clip(shape),
-                                        ) { Artwork(current.thumbnailUrl, Modifier.fillMaxSize(), corner = 18.dp) }
+                                        ) { Artwork(currentCover, Modifier.fillMaxSize(), corner = 18.dp) }
                                     }
                                 } else LandscapeCover(
                                     current, isFavorite, openArtist, toggleFavorite,
@@ -434,11 +445,12 @@ fun NowPlayingScreen(
                                         else PaddingValues(top = 8.dp)
                                     )
                                 ) {
+                                    WithPosition(connection) { positionMs ->
                                     LyricsPanel(
                                         lyrics, lyricsLoading, positionMs, connection::seekTo,
                                         full = false, onToggleFull = {}, onShare = shareLyrics,
                                         translations = translations,
-                                    )
+                                    )}
                                 }
                                 PanelMode.Queue -> Box(Modifier.fillMaxSize().padding(top = 14.dp)) {
                                     QueuePanel(
@@ -463,10 +475,11 @@ fun NowPlayingScreen(
                                 // On a tablet they breathe a little more between rows.
                                 val vgap = if (tablet) 16.dp else 4.dp
                                 val controlsBody: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+                                    WithPosition(connection) { positionMs ->
                                     Scrubber(
                                         positionMs, durationMs, onSeek = connection::seekTo,
                                         badge = if (current.id in premiumIds) "256 kbps" else null,
-                                    )
+                                    )}
                                     Spacer(Modifier.height(vgap))
                                     Transport(
                                         isPlaying = isPlaying,
@@ -527,7 +540,7 @@ fun NowPlayingScreen(
                                                             .shadow(26.dp, coverShape, ambientColor = Color.Black.copy(alpha = 0.5f), spotColor = Color.Black.copy(alpha = 0.6f))
                                                             .clip(coverShape),
                                                     ) {
-                                                        Artwork(current.thumbnailUrl, Modifier.fillMaxSize(), corner = 18.dp)
+                                                        Artwork(currentCover, Modifier.fillMaxSize(), corner = 18.dp)
                                                         // Scrims keep the overlaid text/buttons legible.
                                                         Box(
                                                             Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(0.34f)
@@ -568,10 +581,11 @@ fun NowPlayingScreen(
                                                     SongMoreMenu(current, connection, onCollapse)
                                                 }
                                                 Spacer(Modifier.height(30.dp))
+                                                WithPosition(connection) { positionMs ->
                                                 Scrubber(
                                                     positionMs, durationMs, onSeek = connection::seekTo,
                                                     badge = if (current.id in premiumIds) "256 kbps" else null,
-                                                )
+                                                )}
                                                 Spacer(Modifier.height(18.dp))
                                                 Transport(
                                                     isPlaying = isPlaying,
@@ -627,7 +641,7 @@ fun NowPlayingScreen(
                 if (!tablet) {
                 val t = collapse
                 LandscapeFlyingCover(
-                    url = current.thumbnailUrl,
+                    url = currentCover,
                     modifier = Modifier
                         .fillMaxSize()
                         .layout { measurable, constraints ->
@@ -678,10 +692,10 @@ fun NowPlayingScreen(
             if (boxyArt || com.enes.liquidtube.data.LocalMusic.isLocal(current.id)) {
                 // Boxy: the landscape look in portrait — a blurred backdrop with a smaller
                 // square cover (drawn in the Artwork panel below) instead of full-bleed art.
-                LandscapeBackdrop(current.thumbnailUrl, palette)
+                LandscapeBackdrop(currentCover, palette)
             } else {
                 FullBleedArtwork(
-                    url = current.thumbnailUrl,
+                    url = currentCover,
                     palette = palette,
                     sharp = mode == PanelMode.Artwork,
                     isPlaying = isPlaying,
@@ -737,7 +751,7 @@ fun NowPlayingScreen(
                                     // Only the settling cover carries the shared-element key, so the
                                     // mini-player → full-screen morph never sees two with the same id.
                                     val art = if (mode == PanelMode.Artwork && transition.targetState == EnterExitState.Visible) artModifier else Modifier
-                                    BigArtwork(s.thumbnailUrl, isPlaying, Modifier.fillMaxSize(), art)
+                                    BigArtwork(com.enes.liquidtube.playback.rememberCover(s), isPlaying, Modifier.fillMaxSize(), art)
                                 }
                             } else {
                                 Spacer(Modifier.weight(1f))
@@ -749,11 +763,12 @@ fun NowPlayingScreen(
                         PanelMode.Lyrics -> Column(Modifier.fillMaxSize()) {
                             CompactHeader(current, isFavorite, toggleFavorite, headerArt, big = tablet)
                             Box(Modifier.weight(1f).fillMaxWidth()) {
+                                WithPosition(connection) { positionMs ->
                                 LyricsPanel(
                                     lyrics, lyricsLoading, positionMs, connection::seekTo,
                                     full = lyricsFull, onToggleFull = { lyricsFull = !lyricsFull }, onShare = shareLyrics,
                                     translations = translations,
-                                )
+                                )}
                                 // Translate, share and full screen: in the corner of the lyrics, so the
                                 // header keeps room for the song’s name.
                                 Row(Modifier.align(Alignment.BottomEnd).padding(bottom = 4.dp)) {
@@ -762,10 +777,11 @@ fun NowPlayingScreen(
                                             CircleButton(Icons.Rounded.Share, tr("Share Lyrics", "Sözleri Paylaş"), size = headerButton, onClick = {
                                                 val l = lyrics
                                                 val synced = l?.synced
-                                                val i = synced?.indexOfLast { it.timeMs <= positionMs + 300 }?.coerceAtLeast(0) ?: 0
+                                                val now = connection.positionMs.value
+                            val i = synced?.indexOfLast { it.timeMs <= now + 300 }?.coerceAtLeast(0) ?: 0
                                                 val text = synced?.drop(i)?.take(2)?.map { it.text }?.filter { it.isNotBlank() }
                                                     ?: l?.plain.orEmpty().lines().filter { it.isNotBlank() }.take(2)
-                                                if (text.isNotEmpty()) shareLyrics(text, synced?.getOrNull(i)?.timeMs ?: positionMs)
+                                                if (text.isNotEmpty()) shareLyrics(text, synced?.getOrNull(i)?.timeMs ?: now)
                                             })
                                             Spacer(Modifier.width(10.dp))
                                             CircleButton(
@@ -800,10 +816,11 @@ fun NowPlayingScreen(
                 Column {
                 Spacer(Modifier.height(22.dp))
                 val premiumIds by connection.quality.premiumIds.collectAsStateWithLifecycle()
+                WithPosition(connection) { positionMs ->
                 Scrubber(
                     positionMs, durationMs, onSeek = connection::seekTo,
                     badge = if (current.id in premiumIds) "256 kbps" else null,
-                )
+                )}
                 Spacer(Modifier.height(18.dp))
                 Transport(
                     isPlaying = isPlaying,
@@ -1042,7 +1059,7 @@ MenuAction(
                     )
                 },
                 MenuAction(
-                    if (song.id in noSkip) tr("Don’t Skip in This Song  ✓", "Bu Şarkıda Atlama  ✓") else tr("Don’t Skip in This Song", "Bu Şarkıda Atlama"),
+                    if (song.id in noSkip) tr("Don’t Auto-Skip This Song  ✓", "Bu Şarkıda Atlama  ✓") else tr("Don’t Auto-Skip This Song", "Bu Şarkıda Atlama"),
                     Icons.Rounded.MusicNote,
                 ) { connection.settings.toggleNoSkip(song.id) },
             )
@@ -1278,7 +1295,7 @@ private fun CompactHeader(
         Modifier.fillMaxWidth().padding(top = if (big) 34.dp else 20.dp, bottom = if (big) 22.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Artwork(song.thumbnailUrl, artModifier.size(coverSize), corner = if (big) 12.dp else 8.dp)
+        Artwork(com.enes.liquidtube.playback.rememberCover(song), artModifier.size(coverSize), corner = if (big) 12.dp else 8.dp)
         Spacer(Modifier.width(if (big) 20.dp else 14.dp))
         Column(Modifier.weight(1f)) {
             Text(song.title, style = titleStyle, color = Color.White, maxLines = 1, modifier = Modifier.basicMarquee(initialDelayMillis = 2500))
@@ -1755,7 +1772,9 @@ private fun QueuePanel(
                     tr("Clear", "Temizle"),
                     style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
                     color = LocalTint.current,
-                    modifier = Modifier.clip(CircleShape).clickable { connection.clearUpNext() }.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.clip(CircleShape).clickable {
+                        com.enes.liquidtube.ui.components.Confirm.ask(tr("Clear the queue?", "Sıra temizlensin mi?"), tr("Every song after this one is taken out of Playing Next.", "Bundan sonraki tüm şarkılar Sıradakiler'den çıkarılır."), tr("Clear", "Temizle")) { connection.clearUpNext() }
+                    }.padding(horizontal = 10.dp, vertical = 6.dp),
                 )
             }
         }
@@ -1769,43 +1788,6 @@ private fun QueuePanel(
                     item(key = "party-header") { header() }
                     item(key = "party-toggles") { togglesRow() }
                     item(key = "party-title") { titleRow() }
-                }
-                // History: what already played in this queue, tap to go back to it.
-                if (history.isNotEmpty()) {
-                    item(key = "history-toggle") {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .animateItem()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { showHistory = !showHistory }
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Rounded.History, null, tint = Dim, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(tr("History", "Geçmiş"), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
-                            Spacer(Modifier.width(6.dp))
-                            Text("${history.size}", style = AppTheme.type.subhead, color = Dim, modifier = Modifier.weight(1f))
-                            Text(if (showHistory) tr("Hide", "Gizle") else tr("Show", "Göster"), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = LocalTint.current)
-                        }
-                    }
-                    if (showHistory) {
-                        items(history, key = { "h-${it.index}-${it.song.id}" }) { entry ->
-                            QueueRow(
-                                song = entry.song,
-                                modifier = Modifier.animateItem().graphicsLayer { alpha = 0.6f },
-                                onClick = { connection.playAt(entry.index) },
-                                handle = Modifier,
-                                showHandle = false,
-                                rowHeight = rowHeight,
-                                big = tablet,
-                            )
-                        }
-                        item(key = "history-end") {
-                            Box(Modifier.animateItem().fillMaxWidth().padding(vertical = 6.dp).height(0.5.dp).background(Color.White.copy(alpha = 0.18f)))
-                        }
-                    }
                 }
                 itemsIndexed(upNext, key = { _, e -> "${e.index}-${e.song.id}" }) { pos, entry ->
                     val isDragged = pos == activeFrom
@@ -1882,6 +1864,44 @@ private fun QueuePanel(
                                 }
                             },
                         )
+                    }
+                }
+                // History: what already played in this queue, tap to go back to it. Its own section after Playing Next's songs
+                // (it used to sit between the "Playing Next" title and its list).
+                if (history.isNotEmpty()) {
+                    item(key = "history-toggle") {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .animateItem()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { showHistory = !showHistory }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.History, null, tint = Dim, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(tr("History", "Geçmiş"), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+                            Spacer(Modifier.width(6.dp))
+                            Text("${history.size}", style = AppTheme.type.subhead, color = Dim, modifier = Modifier.weight(1f))
+                            Text(if (showHistory) tr("Hide", "Gizle") else tr("Show", "Göster"), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = LocalTint.current)
+                        }
+                    }
+                    if (showHistory) {
+                        items(history, key = { "h-${it.index}-${it.song.id}" }) { entry ->
+                            QueueRow(
+                                song = entry.song,
+                                modifier = Modifier.animateItem().graphicsLayer { alpha = 0.6f },
+                                onClick = { connection.playAt(entry.index) },
+                                handle = Modifier,
+                                showHandle = false,
+                                rowHeight = rowHeight,
+                                big = tablet,
+                            )
+                        }
+                        item(key = "history-end") {
+                            Box(Modifier.animateItem().fillMaxWidth().padding(vertical = 6.dp).height(0.5.dp).background(Color.White.copy(alpha = 0.18f)))
+                        }
                     }
                 }
             }
@@ -2074,7 +2094,7 @@ private fun QueueRow(
                 .pressMenu(onClick = onClick, menu = { menus?.song(song) }, highlight = true),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Artwork(song.thumbnailUrl, Modifier.size(if (big) 58.dp else 46.dp), corner = if (big) 9.dp else 7.dp)
+            Artwork(com.enes.liquidtube.playback.rememberCover(song), Modifier.size(if (big) 58.dp else 46.dp), corner = if (big) 9.dp else 7.dp)
             Spacer(Modifier.width(if (big) 16.dp else 12.dp))
             Column(Modifier.weight(1f)) {
                 Text(song.title, style = (if (big) AppTheme.type.body else AppTheme.type.subhead).copy(fontWeight = FontWeight.Medium), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2168,10 +2188,12 @@ private fun SyncedLyrics(lines: List<LyricLine>, positionMs: Long, onSeek: (Long
     var smoothPos by remember { mutableLongStateOf(positionMs) }
     val anchor = remember(positionMs) { positionMs to android.os.SystemClock.uptimeMillis() }
     LaunchedEffect(anchor) {
+        // Up to the next position report (at most 400 ms ahead); paused, it stops there instead of asking for frames forever.
         while (true) {
             androidx.compose.runtime.withFrameMillis { }
             val elapsed = (android.os.SystemClock.uptimeMillis() - anchor.second).coerceAtMost(400)
             smoothPos = anchor.first + elapsed
+            if (elapsed >= 400) break
         }
     }
     val listState = rememberLazyListState()
@@ -2226,9 +2248,11 @@ private fun SyncedLyrics(lines: List<LyricLine>, positionMs: Long, onSeek: (Long
                     }
                     .padding(vertical = if (tablet) 15.dp else 10.dp),
             ) {
-            Text(
-                if (isActive && line.text.isNotBlank()) karaoke(line.text, line.timeMs, end, smoothPos)
-                else androidx.compose.ui.text.AnnotatedString(line.text.ifBlank { "• • •" }),
+            if (isActive && line.text.isNotBlank()) {
+                // The sung line: laid out once; the word-by-word fill is drawn each frame (no recomposition, no re-layout).
+                KaraokeText(line.text, line.timeMs, end, { smoothPos }, lyricStyle)
+            } else Text(
+                line.text.ifBlank { "• • •" },
                 style = lyricStyle,
                 color = Color.White.copy(alpha = alpha),
                 modifier = Modifier.fillMaxWidth(),
@@ -2249,11 +2273,55 @@ private fun SyncedLyrics(lines: List<LyricLine>, positionMs: Long, onSeek: (Long
 }
 
 /**
+ * The current line with its word-by-word fill, the same look as [karaoke]: every word dim (0.42), and over it each word
+ * drawn again in white at its fill (0..1), which gives 0.42 + 0.58 × fill exactly. The text is laid out once; only the
+ * draw phase reads [pos], so a frame costs a few clipped text draws instead of a new paragraph.
+ */
+@Composable
+private fun KaraokeText(text: String, start: Long, end: Long, pos: () -> Long, style: androidx.compose.ui.text.TextStyle) {
+    var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    val words = remember(text) { Regex("""\S+\s*""").findAll(text).map { it.range.first to it.range.last + 1 }.toList() }
+    val fills = remember(text, start, end) { KaraokeFill(text, start, end) }
+    Text(
+        text,
+        style = style,
+        color = Color.White.copy(alpha = 0.42f),
+        onTextLayout = { layout = it },
+        modifier = Modifier.fillMaxWidth().drawWithContent {
+            drawContent()
+            val l = layout ?: return@drawWithContent
+            val f = fills.at(pos())
+            for ((i, w) in words.withIndex()) {
+                val a = f.getOrElse(i) { 0f }
+                if (a <= 0f) continue
+                val trimmedEnd = (w.first + text.substring(w.first, w.second).trimEnd().length).coerceAtLeast(w.first + 1)
+                clipPath(l.getPathForRange(w.first, trimmedEnd)) {
+                    drawText(l, color = Color.White, alpha = a)
+                }
+            }
+        },
+    )
+}
+
+/** Each word's fill (0..1) at a position, the same timing as [karaoke]. */
+internal class KaraokeFill(text: String, private val start: Long, end: Long) {
+    private val lengths = Regex("""\S+\s*""").findAll(text).map { it.value.trim().length.coerceAtLeast(1) }.toList()
+    private val total = lengths.sum().coerceAtLeast(1)
+    private val singMs = ((end - start) * 0.85f).coerceIn(600f, 9000f)
+
+    fun at(pos: Long): FloatArray {
+        val t = ((pos - start) / singMs).coerceIn(0f, 1f) * total
+        var acc = 0f
+        return FloatArray(lengths.size) { i -> val len = lengths[i]; ((t - acc) / len).coerceIn(0f, 1f).also { acc += len } }
+    }
+}
+
+/**
  * Word-by-word fill for the current line (Apple's "karaoke" lyrics). Word timings aren't
  * in the lyrics data, so each word gets a share of the line's time by its length; sung
  * words light up fully, the current word brightens as it's sung, the rest stay dim.
  */
-private fun karaoke(text: String, start: Long, end: Long, pos: Long): androidx.compose.ui.text.AnnotatedString {
+internal fun karaoke(text: String, start: Long, end: Long, pos: Long): androidx.compose.ui.text.AnnotatedString {
     val words = Regex("""\S+\s*""").findAll(text).map { it.value }.toList()
     val total = words.sumOf { it.trim().length.coerceAtLeast(1) }.coerceAtLeast(1)
     // Lines often end with a pause; sing the words over ~85% of the gap.
@@ -2368,7 +2436,12 @@ private fun MeshBackground(palette: ArtworkPalette) {
         animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing)),
         label = "t",
     )
+    // The blobs move about a pixel per 60th of a second: redrawn at that rate (not at 120 Hz), the drift looks the
+    // same and three full-screen gradients are painted half as often.
+    val steps = 24 * 60
+    val tick by remember { derivedStateOf { (t / (2 * PI).toFloat() * steps).toInt() } }
     Canvas(Modifier.fillMaxSize()) {
+        val t = tick * (2 * PI).toFloat() / steps
         drawRect(Brush.verticalGradient(listOf(palette.top, palette.bottom)))
         val w = size.width
         val h = size.height
@@ -2412,4 +2485,11 @@ private fun ForceLightSystemBars() {
             controller?.isAppearanceLightNavigationBars = !isDarkTheme
         }
     }
+}
+
+/** Reads the playback position in its own small scope: only [content] recomposes when it moves. */
+@Composable
+private fun WithPosition(connection: PlayerConnection, content: @Composable (Long) -> Unit) {
+    val positionMs by connection.positionMs.collectAsStateWithLifecycle()
+    content(positionMs)
 }

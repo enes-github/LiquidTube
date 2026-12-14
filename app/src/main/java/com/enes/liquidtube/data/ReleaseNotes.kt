@@ -25,14 +25,16 @@ object ReleaseNotes {
 
     /** "## ..." sections of an older release, by the language their heading is in. */
     private fun sections(body: String): Map<String, String> {
-        val blocks = Regex("(?m)^## ").split(body).filter { it.isNotBlank() }
+        // Whatever comes before the first heading (a download note, a blank line) is no language's section.
+        val parts = Regex("(?m)^## ").split(body)
+        val blocks = (if (parts.size > 1) parts.drop(1) else parts).filter { it.isNotBlank() }
         if (blocks.size < 2) return mapOf("en" to body)
         val out = LinkedHashMap<String, String>()
         for (block in blocks) {
             val heading = block.lineSequence().first().lowercase()
             val lang = when {
                 "yenilik" in heading -> "tr"
-                "neu" in heading -> "de"
+                GERMAN.containsMatchIn(heading) -> "de"
                 "novedades" in heading -> "es"
                 else -> "en"
             }
@@ -40,6 +42,9 @@ object ReleaseNotes {
         }
         return out
     }
+
+    /** German headings ("Neu", "Was ist neu", "Neuigkeiten"), as whole words: "Neural…" is not one. */
+    private val GERMAN = Regex("\\b(neu|neue|neues|neuigkeiten|neuerungen|neuheiten)\\b")
 
     /** Markdown made readable as text: bullets, no bold marks, no "Full Changelog" link. */
     private fun plain(markdown: String): String = markdown.lines()

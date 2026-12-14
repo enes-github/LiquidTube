@@ -220,7 +220,7 @@ fun SectionScreen(onBack: () -> Unit, viewModel: SectionViewModel = hiltViewMode
         }
 
         when {
-            state.isLoading -> item { LoadingBox() }
+            state.isLoading -> item(key = "skeleton") { com.enes.liquidtube.ui.components.SkeletonRows(8) }
             state.error -> item {
                 EmptyState(Icons.Rounded.WifiOff, tr("Couldn't load", "Yüklenemedi"), tr("Check your connection and try again.", "Bağlantınızı kontrol edip tekrar deneyin."),
                     action = tr("Try Again", "Tekrar Dene") to { viewModel.load() })

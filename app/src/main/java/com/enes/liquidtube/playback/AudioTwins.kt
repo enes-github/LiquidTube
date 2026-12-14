@@ -6,6 +6,7 @@ import com.enes.innertube.InnerTube
 import com.enes.innertube.models.SongItem
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.text.Normalizer
@@ -38,6 +39,8 @@ class AudioTwins @Inject constructor(@ApplicationContext context: Context) {
         }
     }
 
+    init { instance = this }
+
     /** Like [streamIdFor] but never waits: whatever is already known. */
     fun knownStreamIdFor(id: String): String = verdicts[id]?.ifEmpty { id } ?: id
 
@@ -45,8 +48,8 @@ class AudioTwins @Inject constructor(@ApplicationContext context: Context) {
     fun streamIdFor(id: String): String {
         verdicts[id]?.let { return it.ifEmpty { id } }
         val hint = hints[id]
-        // Known to be the audio track (or a plain upload): nothing to look for.
-        if (hint?.videoType != null && !hint.isMusicVideo) return id
+        // Known to be the audio track: nothing to look for.
+        if (hint?.videoType != null && !TwinMatcher.wantsTwin(hint)) return id
         val twin = runCatching {
             runBlocking { withTimeoutOrNull(LOOKUP_TIMEOUT_MS) { find(id, hint) } }
         }.getOrNull() ?: return id // couldn't find out (offline?): don't remember, ask again next time
@@ -58,10 +61,12 @@ class AudioTwins @Inject constructor(@ApplicationContext context: Context) {
     /** The studio id, "" if there is none, null if it could not be determined. */
     private suspend fun find(id: String, hint: SongItem?): String? {
         val info = (if (hint?.videoType != null) hint else InnerTube.songInfo(id)) ?: return null
-        if (!info.isMusicVideo) return ""
+        if (!TwinMatcher.wantsTwin(info)) return ""
         if (TwinMatcher.hasQualifier(info.title)) return ""
         val query = "${TwinMatcher.clean(info.title)} ${info.artists}".trim()
         val found = InnerTube.searchSongs(query)
+        // The same search tells the video's release cover: remembered so its artwork is square, as on the web.
+        Covers.remember(id, TwinMatcher.pickCover(info, found))
         return TwinMatcher.pick(info, found)?.id ?: ""
     }
 
@@ -91,6 +96,21 @@ class AudioTwins @Inject constructor(@ApplicationContext context: Context) {
             if (hints.size > 5_000) hints.clear()
             hints[song.id] = song
         }
+
+        @Volatile private var instance: AudioTwins? = null
+        private val prewarmScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
+        /**
+         * Looks up, in the background, the studio versions of the music videos and uploads autoplay or a station just
+         * queued, so they are known (cached) by the time each one plays and the queue never waits for a lookup.
+         */
+        fun prewarm(songs: List<SongItem>) {
+            val twins = instance ?: return
+            val todo = songs.filter { TwinMatcher.wantsTwin(it) && !twins.verdicts.containsKey(it.id) }.take(25)
+            if (todo.isEmpty()) return
+            todo.forEach(::hint)
+            prewarmScope.launch { for (s in todo) runCatching { twins.streamIdFor(s.id) } }
+        }
     }
 }
 
@@ -100,7 +120,8 @@ object TwinMatcher {
     private val QUALIFIERS = Regex(
         "\\b(live|remix|rmx|acoustic|cover|sped up|speed up|slowed|reverb|nightcore|8d|instrumental|karaoke|" +
             "extended|edit|mix|version|reprise|demo|session|unplugged|concert|tour|mashup|bootleg|rework|flip|" +
-            "ao vivo|en vivo|canli|canlı)\\b",
+            "ao vivo|en vivo|en directo|directo|canli|canlı|akustik|akustisch|acústico|acustico|acústica|remezcla|versión|versiyon|" +
+            "enstrümantal|instrumental|hızlandırılmış|yavaşlatılmış|ralentizado|unplugged)\\b",
         RegexOption.IGNORE_CASE,
     )
 
@@ -114,6 +135,15 @@ object TwinMatcher {
     private val FEAT = Regex("[(\\[]\\s*(feat\\.?|ft\\.?|featuring|with)\\b[^)\\]]*[)\\]]|\\s(feat\\.?|ft\\.?|featuring)\\s.*$", RegexOption.IGNORE_CASE)
 
     fun hasQualifier(title: String): Boolean = QUALIFIERS.containsMatchIn(VIDEO_TAGS.replace(title, " "))
+
+    /**
+     * Whether a song should play as its studio version: a music video (OMV) or someone's upload (UGC) that is not an
+     * intentional variant (live, remix, acoustic, sped up…). The studio track itself (ATV) and unknown types never.
+     */
+    fun wantsTwin(song: SongItem): Boolean =
+        song.videoType in TWIN_TYPES && !song.episode && !hasQualifier(song.title)
+
+    private val TWIN_TYPES = setOf("MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_UGC")
 
     /** The title with video tags removed ("Blinding Lights (Official Video)" -> "Blinding Lights"). */
     fun clean(title: String): String = VIDEO_TAGS.replace(title, " ").replace(Regex("\\s+"), " ").trim()
@@ -147,6 +177,36 @@ object TwinMatcher {
     }
 
     /** The studio-audio version of [video] among [candidates], or null when none is clearly the same song. */
+    /**
+     * The release cover for a song that only has a frame of its video (as the web player does): the square artwork of
+     * a search result with the same title and artist. Unlike [pick] any version will do (the cover is the same) and
+     * the length doesn't matter. Null when none matches.
+     */
+    fun pickCover(video: SongItem, candidates: List<SongItem>): String? {
+        val artist = primaryArtist(video.artists)
+        if (coverTitle(video.title, video.artists).isEmpty()) return null
+        return candidates.firstOrNull { c ->
+            val art = c.thumbnailUrl
+            val cArtist = primaryArtist(c.artists)
+            // An upload is often on someone else's channel, titled "Artist - Song": the artist named first counts too.
+            val byArtist = sameArtist(cArtist, artist) || titledBy(video.title, c.artists)
+            !Covers.isVideoFrame(art) && !c.episode && byArtist &&
+                coverTitle(c.title, c.artists) == coverTitle(video.title, video.artists, c.artists)
+        }?.thumbnailUrl
+    }
+
+    /** Words uploads add at the end of a title, in the app's languages ("Video Klip", "Official Video", "Resmi Video"). */
+    private val TRAILING_TAGS = Regex("""\s*[-–—|]?\s*\b(official\s*|resmi\s*|offizielles\s*|oficial\s*)?(music\s*)?(video\s*klip|videoklip|klip|video|musikvideo|videoclip)\b\s*$""", RegexOption.IGNORE_CASE)
+
+    private fun coverTitle(title: String, vararg artists: String): String =
+        coreTitle(TRAILING_TAGS.replace(clean(title), ""), *artists)
+
+    /** The title starts with [artists]' name ("Hadise - Melek"). */
+    private fun titledBy(title: String, artists: String): Boolean {
+        val name = artists.substringBefore(',').substringBefore(" &").trim()
+        return name.length >= 2 && Regex("^" + Regex.escape(name) + "\\s*[-–—:]", RegexOption.IGNORE_CASE).containsMatchIn(clean(title))
+    }
+
     fun pick(video: SongItem, candidates: List<SongItem>): SongItem? {
         if (hasQualifier(video.title)) return null
         val artist = primaryArtist(video.artists)
@@ -157,13 +217,28 @@ object TwinMatcher {
             if (hasQualifier(c.title)) return@firstOrNull false
             if (coreTitle(c.title, c.artists) != coreTitle(video.title, video.artists, c.artists)) return@firstOrNull false
             val a = primaryArtist(c.artists)
-            // A video's channel is often "ArtistVEVO": accept one containing the other.
-            val sameArtist = a == artist || (minOf(a.length, artist.length) >= 3 && (a.contains(artist) || artist.contains(a)))
-            if (!sameArtist) return@firstOrNull false
+            if (!sameArtist(a, artist)) return@firstOrNull false
             val cl = seconds(c.durationText)
             length == null || cl == null || abs(length - cl) <= MAX_LENGTH_GAP
         }
     }
+
+    /** Channel names add these to the artist's name ("ArtistVEVO", "Artist - Topic", "Artist Official"). */
+    private val CHANNEL_SUFFIXES = listOf("vevo", "topic", "official", "officiel", "music", "tv")
+
+    private fun channelBase(key: String): String {
+        var k = key
+        var changed = true
+        while (changed) {
+            changed = false
+            for (s in CHANNEL_SUFFIXES) if (k.length > s.length && k.endsWith(s)) { k = k.removeSuffix(s); changed = true }
+        }
+        return k
+    }
+
+    /** The same artist, or the artist's channel. Names without a letter or digit match nothing (they can't be told apart). */
+    internal fun sameArtist(a: String, b: String): Boolean =
+        a.isNotEmpty() && b.isNotEmpty() && (a == b || channelBase(a) == channelBase(b))
 
     private const val MAX_LENGTH_GAP = 30
 }

@@ -23,6 +23,10 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Box
+import com.enes.liquidtube.ui.components.SegmentedControl
+import com.enes.liquidtube.ui.glass.glassSource
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -68,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
@@ -103,9 +108,10 @@ object SettingsRoute {
     const val ABOUT = "settings/about"
     const val HELP = "settings/help"
     const val GUIDE = "settings/guide"
+    const val LANGUAGE = "settings/language"
 }
 
-private val SwitchGreen @Composable get() = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White)
+private val SwitchGreen @Composable get() = com.enes.liquidtube.ui.components.accentSwitchColors()
 
 // ============================================================ Settings hub
 
@@ -121,10 +127,8 @@ fun AccountScreen(onBack: () -> Unit, onSignIn: () -> Unit, onOpen: (String) -> 
     val account by auth.account.collectAsStateWithLifecycle()
     val c = AppTheme.colors
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        BackRow(tr("Back", "Geri"), onBack)
-        LargeTitle(tr("Settings", "Ayarlar"), withStatusBar = false)
-        Spacer(Modifier.height(20.dp))
+    SettingsScaffold(tr("Settings", "Ayarlar"), onBack, backLabel = tr("Back", "Geri")) {
+        Spacer(Modifier.height(10.dp))
 
         NavGroup {
             com.enes.liquidtube.sync.LiquidAccountCard { onOpen(SettingsRoute.ACCOUNT) }
@@ -140,7 +144,7 @@ fun AccountScreen(onBack: () -> Unit, onSignIn: () -> Unit, onOpen: (String) -> 
             NavDivider()
             SettingsNavRow(Icons.Rounded.Lyrics, Color(0xFFBF5AF2), tr("Lyrics", "Şarkı Sözleri"), tr("Lock screen, translation, screen saver", "Kilit ekranı, çeviri, ekran koruyucu")) { onOpen(SettingsRoute.LYRICS) }
             NavDivider()
-            SettingsNavRow(Icons.Rounded.Download, Color(0xFF30D158), tr("Downloads & Storage", "İndirmeler ve Depolama"), tr("Offline Mix, cache, mobile data", "Çevrimdışı Miks, önbellek, mobil veri")) { onOpen(SettingsRoute.DOWNLOADS) }
+            SettingsNavRow(Icons.Rounded.Download, Color(0xFF30D158), tr("Downloads & Storage", "İndirmeler ve Depolama"), tr("Offline Mix, cache, mobile data", "Çevrimdışı Karışım, önbellek, mobil veri")) { onOpen(SettingsRoute.DOWNLOADS) }
             NavDivider()
             SettingsNavRow(Icons.Rounded.Palette, Color(0xFFFF375F), tr("Appearance", "Görünüm"), tr("Theme, accent, background", "Tema, vurgu, arka plan")) { onOpen(SettingsRoute.APPEARANCE) }
         }
@@ -152,7 +156,11 @@ fun AccountScreen(onBack: () -> Unit, onSignIn: () -> Unit, onOpen: (String) -> 
         }
 
         NavGroup {
-            SettingsNavRow(Icons.Rounded.Settings, Color(0xFF8E8E93), tr("General", "Genel"), tr("Resume, alerts, language", "Devam etme, bildirimler, dil")) { onOpen(SettingsRoute.GENERAL) }
+            SettingsNavRow(Icons.Rounded.Settings, Color(0xFF8E8E93), tr("General", "Genel"), tr("Resume, alerts", "Devam etme, bildirimler")) { onOpen(SettingsRoute.GENERAL) }
+            NavDivider()
+            // The language has its own page (as in LiquidSurf); the row says which one is in use.
+            val appLanguage by connection.settings.appLanguage.collectAsStateWithLifecycle()
+            SettingsNavRow(Icons.Rounded.Language, Color(0xFF0A84FF), tr("Language", "Dil"), languageLabel(appLanguage)) { onOpen(SettingsRoute.LANGUAGE) }
             NavDivider()
             SettingsNavRow(Icons.Rounded.HelpOutline, Color(0xFF5E5CE6), tr("Help & Feedback", "Yardım ve Geri Bildirim"), tr("Gesture guide, web player, report a problem", "Hareket rehberi, web oynatıcı, sorun bildir")) { onOpen(SettingsRoute.HELP) }
             NavDivider()
@@ -191,8 +199,10 @@ fun YouTubeAccountScreen(onBack: () -> Unit, onSignIn: () -> Unit) {
             modifier = Modifier.padding(horizontal = Gutter + 4.dp, vertical = 10.dp),
         )
         Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp)) {
-            if (loggedIn) WideButton(tr("Sign Out", "Çıkış Yap"), destructive = true) { connection.auth.logout() }
-            else WideButton(tr("Sign in with Google", "Google ile Giriş Yap"), onClick = onSignIn)
+            if (loggedIn) WideButton(tr("Sign Out", "Çıkış Yap"), destructive = true, danger = true) {
+                com.enes.liquidtube.ui.components.Confirm.signOut("YouTube Music", tr("Home, your playlists and likes stop loading until you sign in again. Downloads stay.", "Yeniden giriş yapana kadar ana sayfa, listeleriniz ve beğenileriniz yüklenmez. İndirmeler kalır.")) { connection.auth.logout() }
+            }
+            else WideButton(tr("Sign in to YouTube Music", "YouTube Music'e giriş yap"), onClick = onSignIn)
         }
         Spacer(Modifier.height(140.dp))
     }
@@ -230,9 +240,10 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
             SwitchRow(
                 tr("Premium Audio (256kbps)", "Premium Ses (256kbps)"),
                 tr("Uses your YouTube Music Premium streams. Falls back to standard quality (~150kbps) whenever YouTube blocks them.", "YouTube Music Premium yayınlarınızı kullanır. YouTube engellediğinde standart kaliteye (~150kbps) döner."),
-                premiumOn, connection.settings::setPremiumAudio,
+                // Signed out it cannot work: shown off and not switchable (the setting itself is kept for when you sign in).
+                premiumOn && loggedIn, connection.settings::setPremiumAudio, enabled = loggedIn,
             )
-            if (premiumOn) {
+            if (premiumOn && loggedIn) {
                 val pending by connection.upgrader.pending.collectAsStateWithLifecycle()
                 val upgrading by connection.upgrader.running.collectAsStateWithLifecycle()
                 val upgraded = connection.quality.premiumIds.collectAsStateWithLifecycle().value.size
@@ -344,19 +355,12 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                     style = AppTheme.type.footnote, color = c.secondaryLabel,
                 )
                 Spacer(Modifier.height(10.dp))
-                com.enes.liquidtube.ui.components.FilterChips(
-                    options = listOf("familiar", "balanced", "discovery"),
-                    selected = style,
-                    label = {
-                        when (it) {
-                            "familiar" -> tr("Familiar", "Tanıdık")
-                            "discovery" -> tr("Discovery", "Keşif")
-                            else -> tr("Balanced", "Dengeli")
-                        }
-                    },
-                    onSelect = connection.settings::setStationStyle,
-                    edge = 0.dp,
-                )
+                // Three short options: a segmented control (chips are for longer lists).
+                val styles = listOf("familiar", "balanced", "discovery")
+                SegmentedControl(
+                    listOf(tr("Familiar", "Tanıdık"), tr("Balanced", "Dengeli"), tr("Discovery", "Keşif")),
+                    styles.indexOf(style).let { if (it < 0) 1 else it },
+                ) { connection.settings.setStationStyle(styles[it]) }
             }
         }
         Spacer(Modifier.height(140.dp))
@@ -370,7 +374,7 @@ fun LyricsSettingsScreen(onBack: () -> Unit) {
     val connection = LocalPlayerConnection.current ?: return
     val c = AppTheme.colors
     SettingsScaffold(tr("Lyrics", "Şarkı Sözleri"), onBack) {
-        SettingsGroup(tr("LYRICS", "ŞARKI SÖZLERİ")) {
+        SettingsGroup(tr("ON THE LOCK SCREEN AND IN LYRICS", "KİLİT EKRANI VE SÖZLER")) {
             val lockLyrics by connection.settings.lockScreenLyrics.collectAsStateWithLifecycle()
             val translateTo by connection.settings.translateTo.collectAsStateWithLifecycle()
             SwitchRow(
@@ -389,7 +393,8 @@ fun LyricsSettingsScreen(onBack: () -> Unit) {
                     options = com.enes.liquidtube.data.LyricsTranslator.LANGUAGES,
                     selected = com.enes.liquidtube.data.LyricsTranslator.LANGUAGES.firstOrNull { it.first == translateTo }
                         ?: com.enes.liquidtube.data.LyricsTranslator.LANGUAGES.first(),
-                    label = { tr(it.second, TRANSLATE_LANG_TR[it.first] ?: it.second) },
+                    // Each language by its own name, as in App Language ("Deutsch", "Türkçe").
+                    label = { languageLabel(it.first) },
                     onSelect = { connection.settings.setTranslateTo(it.first) },
                     edge = 0.dp,
                 )
@@ -441,25 +446,25 @@ fun DownloadsSettingsScreen(onBack: () -> Unit) {
                 tr("Keeps your favorites, liked and most-played songs downloaded automatically, so there is always music offline.", "Favorilerinizi, beğendiklerinizi ve en çok dinlediklerinizi otomatik indirir; böylece çevrimdışıyken de hep müzik olur."),
                 smart,
                 { on ->
-                    connection.settings.setSmartDownloads(on)
-                    if (on) connection.smart.refresh() else { connection.downloads.pruneAuto(emptySet()); connection.smart.clearMix() }
+                    if (on) { connection.settings.setSmartDownloads(true); connection.smart.refresh() }
+                    // Turning it off deletes the Offline Mix's songs from the phone: asked first.
+                    else com.enes.liquidtube.ui.components.Confirm.ask(
+                        tr("Turn off Smart Downloads?", "Akıllı İndirmeler kapatılsın mı?"),
+                        tr("The Offline Mix’s songs are deleted from the phone. Songs you downloaded yourself stay.", "Çevrimdışı Karışım'ın şarkıları telefondan silinir. Kendi indirdiğiniz şarkılar kalır."),
+                        tr("Turn Off", "Kapat"),
+                    ) { connection.settings.setSmartDownloads(false); connection.downloads.pruneAuto(emptySet()); connection.smart.clearMix() }
                 },
             )
             if (smart) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Text(tr("Mix Size", "Miks Boyutu"), style = AppTheme.type.body, color = c.label)
+                    Text(tr("Mix Size", "Karışım Boyutu"), style = AppTheme.type.body, color = c.label)
                     Spacer(Modifier.height(8.dp))
-                    com.enes.liquidtube.ui.components.FilterChips(
-                        options = listOf(25, 50, 100, 200),
-                        selected = size,
-                        label = { tr("%s songs", "%1\$s şarkı").format(it) },
-                        onSelect = { connection.settings.setSmartSize(it); connection.smart.refresh() },
-                        edge = 0.dp,
-                    )
+                    val sizes = listOf(25, 50, 100, 200)
+                    SegmentedControl(sizes.map { tr("%s songs", "%1\$s şarkı").format(it) }, sizes.indexOf(size).coerceAtLeast(0)) { connection.settings.setSmartSize(sizes[it]); connection.smart.refresh() }
                 }
                 SwitchRow(
                     tr("Use Mobile Data", "Mobil Veri Kullan"),
-                    tr("Off: the mix only downloads on Wi-Fi.", "Kapalı: miks yalnızca Wi-Fi'da indirilir."),
+                    tr("Off: the mix only downloads on Wi-Fi.", "Kapalı: karışım yalnızca Wi-Fi'da indirilir."),
                     cellular,
                     { connection.settings.setSmartOnCellular(it); if (it) connection.smart.refresh() },
                 )
@@ -487,12 +492,14 @@ fun DownloadsSettingsScreen(onBack: () -> Unit) {
                     edge = 0.dp,
                 )
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    tr("Clear Cache", "Önbelleği Temizle"),
-                    style = AppTheme.type.body,
-                    color = c.accent,
-                    modifier = Modifier.clickable { connection.playCache.clear() }.padding(vertical = 8.dp),
-                )
+                // Destructive: system red with a bin, so it never looks like the page's ordinary (accent) actions.
+                Row(Modifier.clickable {
+                    com.enes.liquidtube.ui.components.Confirm.ask(tr("Clear the cache?", "Önbellek temizlensin mi?"), tr("Songs saved while playing are deleted from the phone and stream again next time. Downloads stay.", "Çalarken kaydedilen şarkılar telefondan silinir ve bir dahaki sefere yeniden akışla çalınır. İndirmeler kalır."), tr("Clear", "Temizle")) { connection.playCache.clear() }
+                }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.DeleteOutline, null, tint = DangerRed, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr("Clear Cache", "Önbelleği Temizle"), style = AppTheme.type.body, color = DangerRed)
+                }
             }
         }
         Spacer(Modifier.height(140.dp))
@@ -506,7 +513,7 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
     val connection = LocalPlayerConnection.current ?: return
     val c = AppTheme.colors
     SettingsScaffold(tr("Appearance", "Görünüm"), onBack) {
-        SettingsGroup(tr("APPEARANCE", "GÖRÜNÜM")) {
+        SettingsGroup(tr("THEME AND COLOUR", "TEMA VE RENK")) {
             val accent by connection.settings.accent.collectAsStateWithLifecycle()
             val wash by connection.settings.background.collectAsStateWithLifecycle()
             val themeMode by connection.settings.themeMode.collectAsStateWithLifecycle()
@@ -519,18 +526,22 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
                     selected = modes.indexOf(themeMode).coerceAtLeast(0),
                 ) { connection.settings.setThemeMode(modes[it]) }
             }
-            androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator.copy(alpha = 0.5f))
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(tr("Accent Color", "Vurgu Rengi"), style = AppTheme.type.body, color = c.label)
                 Spacer(Modifier.height(10.dp))
+                // All the swatches (the palette and From Artwork) fit the card: smaller and closer on a narrow screen,
+                // rather than the last one cut at the edge.
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val count = com.enes.liquidtube.ui.theme.AccentPalette.size + 1
+                val (swatch, gap) = com.enes.liquidtube.ui.components.swatchFit(maxWidth, count)
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
                 ) {
                     com.enes.liquidtube.ui.theme.AccentPalette.forEachIndexed { i, (name, color) ->
                         Box(
                             Modifier
-                                .size(34.dp)
+                                .size(swatch)
                                 .clip(CircleShape)
                                 .background(color)
                                 .clickable { connection.settings.setAccent(i) },
@@ -542,7 +553,7 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
                     val artwork = com.enes.liquidtube.ui.theme.ACCENT_ARTWORK
                     Box(
                         Modifier
-                            .size(34.dp)
+                            .size(swatch)
                             .clip(CircleShape)
                             .background(androidx.compose.ui.graphics.Brush.sweepGradient(com.enes.liquidtube.ui.theme.AccentPalette.map { it.second } + com.enes.liquidtube.ui.theme.AccentPalette.first().second))
                             .clickable { connection.settings.setAccent(artwork) },
@@ -554,15 +565,16 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
                         )
                     }
                 }
+                }
                 if (accent == com.enes.liquidtube.ui.theme.ACCENT_ARTWORK) {
                     Spacer(Modifier.height(6.dp))
                     Text(tr("Follows the colours of the cover that’s playing.", "Çalan şarkının kapak renklerini izler."), style = AppTheme.type.footnote, color = c.secondaryLabel)
                 }
             }
-            androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator.copy(alpha = 0.5f))
-            Text(tr("Background", "Arka Plan"), style = AppTheme.type.body, color = c.label, modifier = Modifier.padding(start = 16.dp, top = 16.dp))
-            com.enes.liquidtube.ui.components.BackgroundPicker(connection.settings)
-            androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 16.dp, bottom = 6.dp), thickness = 0.5.dp, color = c.separator.copy(alpha = 0.5f))
+            Column {
+                Text(tr("Background", "Arka Plan"), style = AppTheme.type.body, color = c.label, modifier = Modifier.padding(start = 16.dp, top = 16.dp))
+                com.enes.liquidtube.ui.components.BackgroundPicker(connection.settings)
+            }
             val refractionState by connection.settings.glassRefraction.collectAsStateWithLifecycle()
             SwitchRow(
                 tr("Glass Refraction", "Cam Kırılması"),
@@ -642,24 +654,41 @@ fun GeneralSettingsScreen(onBack: () -> Unit) {
             )
         }
 
-        SettingsGroup(tr("LANGUAGE", "DİL")) {
-            val appLanguage by connection.settings.appLanguage.collectAsStateWithLifecycle()
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(tr("App Language", "Uygulama Dili"), style = AppTheme.type.body, color = c.label)
-                Text(
-                    tr("The language of the app, and of YouTube Music’s recommendations and charts.",
-                        "Uygulamanın ve YouTube Music önerilerinin, listelerinin dili."),
-                    style = AppTheme.type.footnote, color = c.secondaryLabel,
-                )
-                Spacer(Modifier.height(10.dp))
-                val options = remember { connection.settings.languageOptions() }
-                com.enes.liquidtube.ui.components.FilterChips(
-                    options = options,
-                    selected = options.firstOrNull { it.code == appLanguage } ?: options.first(),
-                    label = { opt -> if (opt.code.isEmpty()) tr("Phone Language", "Telefon Dili") else opt.nativeName },
-                    onSelect = { opt -> connection.settings.setAppLanguage(opt.code) },
-                    edge = 0.dp,
-                )
+        Spacer(Modifier.height(140.dp))
+    }
+}
+
+// ============================================================ Language
+
+/** The name a language choice is shown by: "System language" for following the phone, else its own name. */
+internal fun languageLabel(code: String): String =
+    if (code.isEmpty()) tr("System language", "Sistem dili") else com.enes.liquidtube.data.Translations.nativeName(code)
+
+@Composable
+fun LanguageSettingsScreen(onBack: () -> Unit) {
+    val connection = LocalPlayerConnection.current ?: return
+    val c = AppTheme.colors
+    val appLanguage by connection.settings.appLanguage.collectAsStateWithLifecycle()
+    val options = remember { connection.settings.languageOptions() }
+    SettingsScaffold(tr("Language", "Dil"), onBack) {
+        Text(
+            tr("The language of the app, and of YouTube Music’s recommendations and charts.", "Uygulamanın ve YouTube Music önerilerinin, listelerinin dili."),
+            style = AppTheme.type.footnote, color = c.secondaryLabel, modifier = Modifier.padding(horizontal = Gutter + 16.dp, vertical = 6.dp),
+        )
+        SettingsGroup("") {
+            options.forEach { opt ->
+                val chosen = opt.code == appLanguage
+                Row(
+                    Modifier.fillMaxWidth().clickable { connection.settings.setAppLanguage(opt.code) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(languageLabel(opt.code), style = AppTheme.type.body, color = c.label)
+                        // Its name in English too, for someone who landed in a language they do not read.
+                        if (opt.code.isNotEmpty() && opt.displayName != opt.nativeName) Text(opt.displayName, style = AppTheme.type.footnote, color = c.secondaryLabel)
+                    }
+                    if (chosen) Icon(Icons.Rounded.Check, null, tint = c.accent, modifier = Modifier.size(22.dp))
+                }
             }
         }
         Spacer(Modifier.height(140.dp))
@@ -679,40 +708,30 @@ fun AboutSettingsScreen(onBack: () -> Unit) {
             val autoUpdate by connection.settings.autoUpdateCheck.collectAsStateWithLifecycle()
             val available by com.enes.liquidtube.data.AppUpdater.available.collectAsStateWithLifecycle()
             var checking by remember { mutableStateOf(false) }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(
-                    tr("You’re on LiquidTube ", "LiquidTube ") +
-                        com.enes.liquidtube.data.AppUpdater.currentVersionName(ctx) +
-                        tr("", " sürümündesiniz"),
-                    style = AppTheme.type.body, color = c.label,
-                )
-                Text(
-                    available?.let { tr("Version %s is available.", "%1\$s sürümü hazır.").format(it.versionName) }
-                        ?: tr("Updates install straight from GitHub, no store needed.", "Güncellemeler mağaza olmadan doğrudan GitHub’dan yüklenir."),
-                    style = AppTheme.type.footnote,
-                    color = if (available != null) c.accent else c.secondaryLabel,
-                )
-                Spacer(Modifier.height(12.dp))
-                WideButton(
-                    if (available != null) tr("Install Update", "Güncellemeyi Yükle")
-                    else if (checking) tr("Checking…", "Kontrol ediliyor…")
-                    else tr("Check for Updates", "Güncellemeleri Denetle"),
-                ) {
-                    if (available != null) {
-                        com.enes.liquidtube.data.AppUpdater.requestPrompt()
-                    } else if (!checking) {
-                        checking = true
-                        updScope.launch {
-                            val found = com.enes.liquidtube.data.AppUpdater.check(ctx, notify = false)
-                            checking = false
-                            if (found == null) Toast.makeText(
-                                ctx, tr("You’re up to date", "En son sürümdesiniz"), Toast.LENGTH_SHORT,
-                            ).show()
-                        }
+            // Rows, as in LiquidSurf: what you have, what you can do, then where to read more.
+            AboutRow(tr("Version", "Sürüm"), com.enes.liquidtube.data.AppUpdater.currentVersionName(ctx))
+            AboutRow(
+                if (available != null) tr("Install Update", "Güncellemeyi Yükle") else tr("Check for Updates", "Güncellemeleri Denetle"),
+                when {
+                    available != null -> tr("Version %s is available.", "%1\$s sürümü hazır.").format(available!!.versionName)
+                    checking -> tr("Checking…", "Kontrol ediliyor…")
+                    else -> tr("Updates install straight from GitHub, no store needed.", "Güncellemeler mağaza olmadan doğrudan GitHub’dan yüklenir.")
+                },
+                action = true, below = true,
+            ) {
+                if (available != null) {
+                    com.enes.liquidtube.data.AppUpdater.requestPrompt()
+                } else if (!checking) {
+                    checking = true
+                    updScope.launch {
+                        val found = com.enes.liquidtube.data.AppUpdater.check(ctx, notify = false)
+                        checking = false
+                        if (found == null) Toast.makeText(
+                            ctx, tr("You’re up to date", "En son sürümdesiniz"), Toast.LENGTH_SHORT,
+                        ).show()
                     }
                 }
             }
-            HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
             val autoUpdateScope = connection.settings
             SwitchRow(
                 tr("Check Automatically", "Otomatik Denetle"),
@@ -720,8 +739,31 @@ fun AboutSettingsScreen(onBack: () -> Unit) {
                 autoUpdate, autoUpdateScope::setAutoUpdateCheck,
             )
         }
+        SettingsGroup("") {
+            val ctx = LocalContext.current
+            fun open(url: String) = runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            AboutRow(tr("What’s Changed", "Neler Değişti"), "yilansoft.com/liquidtube/changelog", action = true, below = true) { open("https://yilansoft.com/liquidtube/changelog") }
+            AboutRow(tr("Source Code and Licence", "Kaynak Kodu ve Lisans"), "github.com/enes-github/LiquidTube", action = true, below = true) { open("https://github.com/enes-github/LiquidTube") }
+        }
 
         Spacer(Modifier.height(140.dp))
+    }
+}
+
+/** A row of About: a title and its value (beside it, or [below] it), or an action with a chevron. */
+@Composable
+private fun AboutRow(title: String, value: String, action: Boolean = false, below: Boolean = false, onClick: (() -> Unit)? = null) {
+    val c = AppTheme.colors
+    Row(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = AppTheme.type.body, color = if (action) c.accent else c.label)
+            if (below && value.isNotEmpty()) Text(value, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        if (!below) Text(value, style = AppTheme.type.body, color = c.secondaryLabel)
+        if (action) Icon(Icons.Rounded.ChevronRight, null, tint = c.tertiaryLabel, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -774,17 +816,15 @@ fun BackupSettingsScreen(onBack: () -> Unit) {
                     tr("Save a one-off copy anywhere (Files, email it to yourself), or restore from one. Includes favorites, play counts, Replay stats, Recently Played and settings.", "Tek seferlik bir kopyayı herhangi bir yere kaydedin (Dosyalar, kendinize e-posta) veya ondan geri yükleyin. Favoriler, çalma sayıları, Replay istatistikleri, Son Çalınanlar ve ayarlar dahildir."),
                     style = AppTheme.type.footnote, color = c.secondaryLabel,
                 )
-                Spacer(Modifier.height(12.dp))
-                Spacer(Modifier.height(10.dp))
-                WideButton(tr("Save a Copy…", "Kopya Kaydet…"), destructive = true) {
-                    connection.library.saveStats()
-                    val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
-                    exporter.launch("LiquidTube Backup $day.json")
-                }
-                Spacer(Modifier.height(10.dp))
-                WideButton(tr("Restore from Backup…", "Yedekten Geri Yükle…"), destructive = true) {
-                    importer.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
-                }
+            }
+            // Left-aligned action rows, like the rest of Settings (they were centred buttons).
+            AboutRow(tr("Save a Copy…", "Kopya Kaydet…"), "", action = true, below = true) {
+                connection.library.saveStats()
+                val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                exporter.launch("LiquidTube Backup $day.json")
+            }
+            AboutRow(tr("Restore from Backup…", "Yedekten Geri Yükle…"), "", action = true, below = true) {
+                importer.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
             }
         }
         Spacer(Modifier.height(140.dp))
@@ -838,7 +878,7 @@ fun ImportScreen(onBack: () -> Unit, onOpenCollection: (String) -> Unit, onSignI
                         style = AppTheme.type.footnote, color = c.secondaryLabel,
                     )
                     Spacer(Modifier.height(12.dp))
-                    WideButton(tr("Sign in with Google", "Google ile Giriş Yap"), onClick = onSignIn)
+                    WideButton(tr("Sign in to YouTube Music", "YouTube Music'e giriş yap"), onClick = onSignIn)
                 }
             }
             Spacer(Modifier.height(140.dp))
@@ -997,12 +1037,26 @@ fun ImportScreen(onBack: () -> Unit, onOpenCollection: (String) -> Unit, onSignI
 
 /** Back row + large title + a scrolling column: the frame every settings sub-screen uses. */
 @Composable
-private fun SettingsScaffold(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        BackRow(tr("Settings", "Ayarlar"), onBack)
-        LargeTitle(title, withStatusBar = false)
-        Spacer(Modifier.height(10.dp))
-        content()
+private fun SettingsScaffold(title: String, onBack: () -> Unit, backLabel: String = tr("Settings", "Ayarlar"), content: @Composable ColumnScope.() -> Unit) {
+    // The app's page header (as ScreenScaffold): the back button stays put, and content scrolling under the status bar
+    // is blurred behind a frosted edge with the compact title, instead of sliding under the clock.
+    val backdrop = com.enes.liquidtube.ui.glass.rememberGlassBackdrop()
+    val scroll = rememberScrollState()
+    val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 50.dp.toPx() }
+    val collapsed by remember { androidx.compose.runtime.derivedStateOf { scroll.value > threshold } }
+    val scrolled by remember { androidx.compose.runtime.derivedStateOf { scroll.value > 4 } }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().glassSource(backdrop, AppTheme.colors.background).verticalScroll(scroll)) {
+            // The large title on the back button's row; the small title takes the same row once it scrolls away.
+            LargeTitle(title, withStatusBar = true, besideBack = true)
+            Spacer(Modifier.height(10.dp))
+            content()
+        }
+        com.enes.liquidtube.ui.components.InlineTitleBar(title, visible = collapsed, backdrop = backdrop, scrolled = scrolled)
+        com.enes.liquidtube.ui.components.GlassIconButton(
+            backdrop, Icons.Rounded.ChevronLeft, backLabel, onBack,
+            Modifier.statusBarsPadding().padding(start = 14.dp, top = com.enes.liquidtube.ui.components.BackButtonTop),
+        )
     }
 }
 
@@ -1022,7 +1076,7 @@ private fun NavGroup(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun NavDivider() {
-    HorizontalDivider(Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = AppTheme.colors.separator)
+    HorizontalDivider(Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = AppTheme.colors.separator.copy(alpha = SeparatorAlpha))
 }
 
 /** iOS-style settings row: a colored icon chip, a title with a subtitle, and a chevron. */
@@ -1042,7 +1096,8 @@ private fun SettingsNavRow(icon: ImageVector, chip: Color, title: String, subtit
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = AppTheme.type.body, color = c.label)
-            Text(subtitle, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 1)
+            // Long translations and big fonts: two lines, then "…", never cut mid-word.
+            Text(subtitle, style = AppTheme.type.footnote, color = c.secondaryLabel, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
         Icon(Icons.Rounded.ChevronRight, null, tint = c.tertiaryLabel, modifier = Modifier.size(22.dp))
     }
@@ -1052,25 +1107,27 @@ private fun SettingsNavRow(icon: ImageVector, chip: Color, title: String, subtit
 @Composable
 private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
     val c = AppTheme.colors
-    Spacer(Modifier.height(22.dp))
-    Text(
+    Spacer(Modifier.height(if (title.isEmpty()) 8.dp else 22.dp))
+    if (title.isNotEmpty()) Text(
         title,
         style = AppTheme.type.footnote,
         color = c.secondaryLabel,
         modifier = Modifier.padding(horizontal = Gutter + 16.dp, vertical = 6.dp),
     )
-    Column(
+    // Thin lines between the rows of a card (inset like iOS), drawn by the card itself so every page gets the same ones.
+    com.enes.liquidtube.ui.components.DividedColumn(
         Modifier
             .padding(horizontal = Gutter)
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(c.elevated),
+        color = c.separator.copy(alpha = SeparatorAlpha), inset = 16.dp,
     ) { content() }
 }
 
 /** A title/subtitle on the left and a green toggle on the right — the common settings line. */
 @Composable
-private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
     val c = AppTheme.colors
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -1081,12 +1138,12 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onCheck
             Text(subtitle, style = AppTheme.type.footnote, color = c.secondaryLabel)
         }
         Spacer(Modifier.width(14.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange, colors = SwitchGreen)
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled, colors = SwitchGreen)
     }
 }
 
 @Composable
-private fun WideButton(label: String, destructive: Boolean = false, onClick: () -> Unit) {
+private fun WideButton(label: String, destructive: Boolean = false, danger: Boolean = false, onClick: () -> Unit) {
     val c = AppTheme.colors
     Box(
         Modifier
@@ -1097,7 +1154,8 @@ private fun WideButton(label: String, destructive: Boolean = false, onClick: () 
             .background(if (destructive) c.elevated else c.accent),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = AppTheme.type.headline, color = if (destructive) c.accent else Color.White)
+        // A danger action (sign out, erase) reads as one: system red, whatever the accent colour is.
+        Text(label, style = AppTheme.type.headline, color = if (danger) DangerRed else if (destructive) c.accent else Color.White)
     }
 }
 
@@ -1188,24 +1246,8 @@ private val TRANSLATE_LANG_TR = mapOf(
 )
 
 /** One bar with the chosen part filled, as in LiquidSurf. */
-@Composable
-private fun SegmentedControl(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    val c = AppTheme.colors
-    Row(
-        Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp))
-            .background(c.label.copy(alpha = 0.07f)).padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        options.forEachIndexed { i, label ->
-            val chosen = i == selected
-            val fill by androidx.compose.animation.animateColorAsState(if (chosen) c.accent else Color.Transparent, label = "segment")
-            Box(
-                Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(fill)
-                    .selectable(chosen, remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, role = androidx.compose.ui.semantics.Role.RadioButton) { onSelect(i) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(label, style = AppTheme.type.subhead.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = if (chosen) Color.White else c.label, maxLines = 1)
-            }
-        }
-    }
-}
+/** Destructive actions (clear, sign out): the system red, apart from the accent colour (red by default). */
+internal val DangerRed = Color(0xFFFF3B30)
+
+/** How strong the thin row separators in settings cards are. */
+private const val SeparatorAlpha = 0.6f

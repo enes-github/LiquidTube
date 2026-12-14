@@ -32,6 +32,27 @@ val AppleRed = Color(0xFFFA2D48)
 /** The id of the account's background ("none" or one from [Backgrounds]). */
 val LocalWash = androidx.compose.runtime.compositionLocalOf { "none" }
 
+/** A background change on its way: [from] fading into [to]; [progress] (0..1) is read while drawing only. */
+class WashFade(val from: String, val to: String, val progress: () -> Float)
+val LocalWashFade = androidx.compose.runtime.staticCompositionLocalOf<WashFade?> { null }
+
+/** The background on screen crossfades from the old to [wash] over the theme time (instant with Remove animations). */
+@Composable
+internal fun rememberWashFade(wash: String): WashFade {
+    val progress = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
+    val from = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(wash) }
+    val to = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(wash) }
+    androidx.compose.runtime.LaunchedEffect(wash) {
+        if (wash == to.value) return@LaunchedEffect
+        // Interrupted: whichever was more visible becomes the one fading out.
+        from.value = if (progress.value >= 0.5f) to.value else from.value
+        to.value = wash
+        progress.snapTo(0f)
+        progress.animateTo(1f, Motion.theme())
+    }
+    return androidx.compose.runtime.remember(from.value, to.value) { WashFade(from.value, to.value) { progress.value } }
+}
+
 val AccentPalette = listOf(
     "Red" to AppleRed,
     "Pink" to Color(0xFFFF375F),
@@ -91,6 +112,39 @@ private val LightColors = AppColors(
 
 private val LocalAppColors = staticCompositionLocalOf { DarkColors }
 
+/** The palette for a theme and accent. */
+internal fun paletteFor(dark: Boolean, accent: Color = AppleRed): AppColors = (if (dark) DarkColors else LightColors).copy(accent = accent)
+
+/** [p] of the way from [from] to [to] (0 is exactly [from], 1 exactly [to]); dark or light flips half way. */
+internal fun lerpColors(from: AppColors, to: AppColors, p: Float): AppColors {
+    if (p <= 0f) return from
+    if (p >= 1f) return to
+    fun l(a: Color, b: Color) = androidx.compose.ui.graphics.lerp(a, b, p)
+    return AppColors(
+        background = l(from.background, to.background), elevated = l(from.elevated, to.elevated), fill = l(from.fill, to.fill),
+        label = l(from.label, to.label), secondaryLabel = l(from.secondaryLabel, to.secondaryLabel), tertiaryLabel = l(from.tertiaryLabel, to.tertiaryLabel),
+        separator = l(from.separator, to.separator), chrome = l(from.chrome, to.chrome), accent = l(from.accent, to.accent),
+        isDark = if (p < 0.5f) from.isDark else to.isDark,
+    )
+}
+
+/** The palette on screen: [target], reached by a crossfade from whatever was showing when it changed. */
+@Composable
+internal fun rememberCrossfadedColors(target: AppColors): AppColors {
+    val progress = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
+    val from = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(target) }
+    val to = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(target) }
+    androidx.compose.runtime.LaunchedEffect(target) {
+        if (target == to.value) return@LaunchedEffect
+        // Interrupted half way: the new fade starts from the colours on screen now, so nothing jumps.
+        from.value = lerpColors(from.value, to.value, progress.value)
+        to.value = target
+        progress.snapTo(0f)
+        progress.animateTo(1f, Motion.theme())
+    }
+    return lerpColors(from.value, to.value, progress.value)
+}
+
 // ------------------------------------------------------------- typography
 
 // Inter (variable) — the closest freely-licensed match for SF Pro. The opsz axis
@@ -137,7 +191,9 @@ fun LiquidTubeTheme(
     wash: String = "none",
     content: @Composable () -> Unit,
 ) {
-    val c = (if (darkTheme) DarkColors else LightColors).copy(accent = accent)
+    // A theme change (light/dark, the phone's setting, the account's synced theme) and an accent change crossfade every
+    // colour over the shared theme time (300 ms) instead of cutting; with Remove animations it is instant.
+    val c = rememberCrossfadedColors(paletteFor(darkTheme, accent))
     val scheme = if (darkTheme) {
         darkColorScheme(
             primary = c.accent, background = c.background, surface = c.background,
@@ -160,7 +216,8 @@ fun LiquidTubeTheme(
         labelMedium = base.labelMedium.copy(fontFamily = InterText),
         titleMedium = base.titleMedium.copy(fontFamily = InterText),
     )
-    CompositionLocalProvider(LocalAppColors provides c, LocalWash provides wash,
+    val washFade = rememberWashFade(wash)
+    CompositionLocalProvider(LocalAppColors provides c, LocalWash provides wash, LocalWashFade provides washFade,
         LocalGlassRefraction provides glassRefraction) {
         MaterialTheme(colorScheme = scheme, typography = typography, content = content)
     }

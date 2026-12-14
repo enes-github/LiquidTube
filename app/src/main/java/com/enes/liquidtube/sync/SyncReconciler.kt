@@ -157,7 +157,7 @@ internal class SyncReconciler(
     /** Records → the app's stores. */
     fun apply(state: SyncState) {
         val favorites = state.live("favorite").sortedByDescending { it.value.long("addedAt") }
-            .mapNotNull { it.value.jsonObject["song"]?.song() }
+            .mapNotNull { it.value.obj?.get("song")?.song() }
         val played = state.live("recent").sortedByDescending { it.value.long("playedAt") }
         val songs = HashMap<String, SongItem>()
         (state.live("playcount") + played + state.live("favorite")).forEach { record ->
@@ -189,11 +189,22 @@ internal class SyncReconciler(
 
         // Genre tiles live only on this phone: keep them where they were.
         val synced = state.live("search").sortedByDescending { it.value.long("at") }.mapNotNull { searchEntryOf(it.value) }
-        val genres = searches.entries.value.filterIsInstance<com.enes.liquidtube.data.SearchEntry.Genre>()
-        val next = (synced + genres).take(SearchHistory.MAX)
+        val next = keepGenres(searches.entries.value, synced)
         if (next != searches.entries.value) searches.replaceAll(next)
 
         SyncedPlaylists.update(state)
+    }
+
+    /** The synced entries in their order, with each genre tile left at the place it had in [current]. */
+    internal fun keepGenres(current: List<com.enes.liquidtube.data.SearchEntry>, synced: List<com.enes.liquidtube.data.SearchEntry>): List<com.enes.liquidtube.data.SearchEntry> {
+        val rest = synced.iterator()
+        val out = ArrayList<com.enes.liquidtube.data.SearchEntry>()
+        for (entry in current) {
+            if (entry is com.enes.liquidtube.data.SearchEntry.Genre) out += entry
+            else if (rest.hasNext()) out += rest.next()
+        }
+        rest.forEachRemaining { out += it }
+        return out.take(SearchHistory.MAX)
     }
 
     private fun unflatten(flat: Map<String, Long>): Map<String, Map<String, Long>> =
@@ -201,7 +212,7 @@ internal class SyncReconciler(
             .mapValues { it.value.toMap() }
 
     private fun applySettings(state: SyncState) {
-        fun value(name: String) = state.get("setting", name)?.value?.jsonObject?.get("v") as? JsonPrimitive
+        fun value(name: String) = state.get("setting", name)?.value?.obj?.get("v") as? JsonPrimitive
         value("accent")?.contentOrNull?.let { hex ->
             val index = AccentPalette.indexOfFirst { (_, c) -> "#%06x".format((c.value shr 32).toInt() and 0xFFFFFF) == hex }
             // "From artwork" is outside the palette and exists only in the app: leave it chosen.

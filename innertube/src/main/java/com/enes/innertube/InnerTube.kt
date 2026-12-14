@@ -48,6 +48,14 @@ import kotlinx.serialization.json.putJsonObject
 import java.net.URLDecoder
 import java.security.MessageDigest
 
+/**
+ * For tests only: when [answer] is set, every request of this module is answered by it (url, request body) →
+ * (status, response body), or sent normally when it returns null. Null in the app: no effect at all.
+ */
+object TestHttp {
+    @Volatile var answer: ((url: String, body: String?) -> Pair<Int, String>?)? = null
+}
+
 /** Shared HTTP client for the module (InnerTube + LrcLib). */
 internal object Http {
     val json = Json {
@@ -56,6 +64,17 @@ internal object Http {
     }
 
     val client = HttpClient(OkHttp) {
+        // Tests can answer requests themselves (see TestHttp); in the app the hook is null and every request goes out.
+        engine {
+            addInterceptor { chain ->
+                val hook = TestHttp.answer ?: return@addInterceptor chain.proceed(chain.request())
+                val request = chain.request()
+                val body = request.body?.let { b -> okio.Buffer().also { b.writeTo(it) }.readUtf8() }
+                val (code, text) = hook(request.url.toString(), body) ?: return@addInterceptor chain.proceed(request)
+                okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1).code(code).message("test").header("Content-Type", "application/json")
+                    .body(with(okhttp3.ResponseBody.Companion) { text.toResponseBody(with(okhttp3.MediaType.Companion) { "application/json".toMediaTypeOrNull() }) }).build()
+            }
+        }
         install(ContentNegotiation) { json(json) }
         install(HttpTimeout) {
             connectTimeoutMillis = 10_000
@@ -113,7 +132,8 @@ object InnerTube {
 
     /** Repairs a song saved while that label was mistaken for the artist, which pushed the artist into `album`. */
     fun repaired(song: SongItem): SongItem =
-        if (song.artists in TYPE_PREFIXES) song.copy(artists = song.album ?: UNKNOWN_ARTIST, album = null) else song
+        // The mistake always pushed the real artist into album; an artist really named "Single" with no album is left alone.
+        if (song.artists in TYPE_PREFIXES && !song.album.isNullOrBlank()) song.copy(artists = song.album, album = null) else song
 
     // ------------------------------------------------------------ visitor id
 
@@ -178,7 +198,7 @@ object InnerTube {
             val videoId = findFirst(card.obj("title") ?: card, "watchEndpoint")?.str("videoId")
             val groups = splitBullets(sub)
             if (videoId != null) {
-                topSong = buildSong(videoId, title, groups, thumb)
+                topSong = buildSong(videoId, title, groups, thumb, linkedArtist = card.obj("subtitle")?.let(::artistNameIn))
             } else if (nav != null) {
                 val type = pageType(nav.second) ?: return@let
                 topCollection = CollectionItem(
@@ -827,7 +847,7 @@ object InnerTube {
 
         nav?.obj("watchEndpoint")?.str("videoId")?.let { videoId ->
             val groups = splitBullets(subtitleRuns)
-            return buildSong(videoId, title, groups, thumb, artistId = r.obj("subtitle")?.let(::artistIdIn))
+            return buildSong(videoId, title, groups, thumb, artistId = r.obj("subtitle")?.let(::artistIdIn), linkedArtist = r.obj("subtitle")?.let(::artistNameIn))
         }
         val browse = nav?.obj("browseEndpoint") ?: return null
         val browseId = browse.str("browseId") ?: return null
@@ -878,7 +898,8 @@ object InnerTube {
         if (videoId != null) {
             val col1 = cols.getOrNull(1)?.runs().orEmpty()
             val groups = splitBullets(col1)
-            if (groups.firstOrNull() in setOf("Episode", "Podcast")) return null
+            // An episode is not a song: YouTube's type says so; older replies only say it in words, in the request's language.
+            if (videoTypeOf(r) == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" || groups.firstOrNull() in EPISODE_LABELS) return null
             val col2 = cols.getOrNull(2)?.runs()?.joinToString("")?.trim()
             val fixed = (r["fixedColumns"] as? JsonArray)?.firstOrNull()
                 ?.let { (it as? JsonObject)?.obj("musicResponsiveListItemFixedColumnRenderer")?.obj("text") }
@@ -892,6 +913,7 @@ object InnerTube {
             return buildSong(
                 videoId, title, extra, thumb,
                 artistId = cols.getOrNull(1)?.let(::artistIdIn),
+                linkedArtist = cols.getOrNull(1)?.let(::artistNameIn),
                 albumId = cols.drop(1).firstNotNullOfOrNull(::albumIdIn),
                 videoType = videoTypeOf(r),
             ).copy(setVideoId = r.obj("playlistItemData")?.str("playlistSetVideoId"))
@@ -1016,7 +1038,7 @@ object InnerTube {
         return buildSong(
             videoId, title, groups + listOfNotNull(duration), r.thumbUrl(),
             artistId = byline?.let(::artistIdIn), albumId = byline?.let(::albumIdIn),
-            videoType = videoTypeOf(r),
+            videoType = videoTypeOf(r), linkedArtist = byline?.let(::artistNameIn),
         )
     }
 
@@ -1028,11 +1050,15 @@ object InnerTube {
         artistId: String? = null,
         albumId: String? = null,
         videoType: String? = null,
+        /** The text of the run that links to an artist page: that group is the artist, even when it reads "Single" or "Video". */
+        linkedArtist: String? = null,
     ): SongItem {
         var groups = groupsIn
-        if (groups.firstOrNull() in TYPE_PREFIXES) groups = groups.drop(1)
+        if (groups.firstOrNull() in TYPE_PREFIXES && groups.first() != linkedArtist) groups = groups.drop(1)
         val duration = groups.lastOrNull { DURATION.matches(it) }
-        val meta = groups.filterNot { it == duration || isCountText(it) || YEAR.matches(it) }
+        // A year is only ever the last detail ("Album • Artist • 2020"); "1989" before the length is an album.
+        val year = groups.lastOrNull()?.takeIf { YEAR.matches(it) }
+        val meta = groups.filterNot { it == duration || isCountText(it) || it == year }
         return SongItem(
             id = id,
             title = title,
@@ -1051,7 +1077,9 @@ object InnerTube {
 
     private fun isCountText(s: String) =
         s.endsWith(" views") || s.endsWith(" plays") || s.endsWith(" songs") || s.endsWith(" listeners") ||
-            s.endsWith(" monthly audience") || s.endsWith(" subscribers")
+            s.endsWith(" monthly audience") || s.endsWith(" subscribers") ||
+            // The same in the other request languages: a number, then a counting word ("12 Mn görüntüleme", "1,2 Mio. Aufrufe").
+            (s.firstOrNull()?.isDigit() == true && s.substringAfterLast(' ').lowercase() in COUNT_WORDS)
 
     private fun pageType(type: String?): CollectionType? = when (type) {
         "MUSIC_PAGE_TYPE_ALBUM", "MUSIC_PAGE_TYPE_AUDIOBOOK" -> CollectionType.ALBUM
@@ -1072,6 +1100,27 @@ object InnerTube {
         if (id.startsWith("MPLAUC")) id.removePrefix("MPLA") else id
 
     private fun artistIdIn(text: JsonObject): String? = navIdOfType(text, "MUSIC_PAGE_TYPE_ARTIST")
+
+    /** The text of the first run that opens an artist page. */
+    private fun artistNameIn(text: JsonObject): String? =
+        (text["runs"] as? JsonArray).orEmpty().firstNotNullOfOrNull { run ->
+            val o = run as? JsonObject ?: return@firstNotNullOfOrNull null
+            val browse = o.obj("navigationEndpoint")?.obj("browseEndpoint") ?: return@firstNotNullOfOrNull null
+            val pt = findFirstAny(browse, "pageType")?.let { (it as? JsonPrimitive)?.contentOrNull }
+            o.str("text")?.trim()?.takeIf { pt == "MUSIC_PAGE_TYPE_ARTIST" }
+        }
+
+    /** "Episode" in the languages the app asks YouTube in. */
+    private val EPISODE_LABELS = setOf("Episode", "Podcast", "Bölüm", "Folge", "Episodio", "Épisode")
+
+    /** The last word of a play/view/song/listener count in en, tr, de, es (and fr, which YouTube may answer in). */
+    private val COUNT_WORDS = setOf(
+        "views", "plays", "songs", "listeners", "subscribers", "audience", "episodes",
+        "görüntüleme", "izlenme", "dinlenme", "oynatma", "şarkı", "dinleyici", "abone", "kitle", "bölüm",
+        "aufrufe", "wiedergaben", "titel", "songs", "hörer", "abonnenten", "publikum", "folgen",
+        "visualizaciones", "vistas", "reproducciones", "canciones", "oyentes", "suscriptores", "público", "episodios",
+        "vues", "écoutes", "titres", "auditeurs", "abonnés",
+    )
     private fun albumIdIn(text: JsonObject): String? = navIdOfType(text, "MUSIC_PAGE_TYPE_ALBUM")
 
     private fun navIdOfType(text: JsonObject, type: String): String? =
@@ -1175,6 +1224,7 @@ fun hiResThumbnail(url: String, size: Int = 544): String = when {
         url.replace(Regex("""=w\d+-h\d+"""), "=w$size-h$size")
             .replace(Regex("""=s\d+"""), "=s$size")
     "i.ytimg.com" in url ->
-        url.replace(Regex("""/(default|mqdefault|sddefault)\.jpg"""), "/hqdefault.jpg")
+        // hqdefault (480×360) is bigger than these two; sddefault (640×480) is left as it is.
+        url.replace(Regex("""/(default|mqdefault)\.jpg"""), "/hqdefault.jpg")
     else -> url
 }

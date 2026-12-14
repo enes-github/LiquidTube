@@ -13,7 +13,8 @@ class AudioFx {
     private var dp: DynamicsProcessing? = null
     private var session = 0
     private var preset = PRESETS.first()
-    private var gainDb = 0f
+    var gainDb = 0f
+        private set
 
     fun attach(audioSessionId: Int) {
         if (audioSessionId == session && dp != null) return

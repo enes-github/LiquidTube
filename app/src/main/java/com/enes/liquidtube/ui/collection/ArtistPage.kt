@@ -1,6 +1,7 @@
 package com.enes.liquidtube.ui.collection
 
 import com.enes.liquidtube.ui.theme.tr
+import com.enes.liquidtube.ui.theme.upperInApp
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -210,7 +211,7 @@ internal fun ArtistPage(page: BrowsePage, title: TitleState, artist: ArtistState
                                 .padding(18.dp),
                         ) {
                             page.audience?.let {
-                                Text(it.uppercase(), style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp), color = c.secondaryLabel)
+                                Text(it.upperInApp(), style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp), color = c.secondaryLabel)
                                 Spacer(Modifier.height(8.dp))
                             }
                             Text(

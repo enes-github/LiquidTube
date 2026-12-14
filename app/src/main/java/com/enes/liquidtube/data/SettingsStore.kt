@@ -294,6 +294,17 @@ class SettingsStore @Inject constructor(
         prefs.edit().putString(KEY_STATION, style).apply()
     }
 
+    private val _songOrders = MutableStateFlow(SORT_SCREENS.associateWith { prefs.getString("sort_$it", SongOrder.Added.key) ?: SongOrder.Added.key })
+    /** The sort pill's choice per screen ("library", "local", "add"), remembered. */
+    val songOrders: StateFlow<Map<String, String>> = _songOrders.asStateFlow()
+
+    fun songOrder(screen: String): SongOrder = SongOrder.of(_songOrders.value[screen])
+
+    fun setSongOrder(screen: String, order: SongOrder) {
+        _songOrders.value = _songOrders.value + (screen to order.key)
+        prefs.edit().putString("sort_$screen", order.key).apply()
+    }
+
     private val _onboardingSeen = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDING, false))
     /** Whether the first-launch walkthrough has been shown (once per install). */
     val onboardingSeen: StateFlow<Boolean> = _onboardingSeen.asStateFlow()
@@ -311,6 +322,8 @@ class SettingsStore @Inject constructor(
 
     companion object {
         private const val KEY_ONBOARDING = "onboarding_seen"
+        /** Screens with a sort pill. */
+        val SORT_SCREENS = listOf("library", "local", "add")
         /** Languages the interface is translated into ("" = follow the phone). */
         val SUPPORTED_LANGUAGES = listOf(
             LanguageOption("", "System Default", "Sistem Varsayılanı"),

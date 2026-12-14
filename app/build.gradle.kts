@@ -27,8 +27,8 @@ android {
         applicationId = "com.enes.liquidtube"
         minSdk = 31          // Android 12 — required for RenderEffect blur.
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.7.1"
+        versionCode = 19
+        versionName = "0.8.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -47,6 +47,7 @@ android {
         // Debug builds install next to the real app instead of over it.
         debug {
             applicationIdSuffix = ".debug"
+            enableUnitTestCoverage = true // test-only: JaCoCo report for unit tests
         }
         release {
             // Optimized (R8); Compose is far smoother in release than debug.
@@ -69,6 +70,13 @@ android {
     buildFeatures {
         compose = true
     }
+    // test-only: Robolectric reads the merged manifest and resources (Compose UI tests need the test activity)
+    testOptions.unitTests.isIncludeAndroidResources = true
+}
+
+// Frame time: let composables that take the innertube models (and read-only collections) skip when nothing changed.
+composeCompiler {
+    stabilityConfigurationFile = layout.projectDirectory.file("compose-stability.conf")
 }
 
 dependencies {
@@ -100,6 +108,13 @@ dependencies {
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.cast)
     testImplementation(libs.junit)
+    // test-only: Android classes (Bundle, Uri, Base64, SharedPreferences, org.json) in JVM unit tests
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
+    // test-only: Compose UI tests on Robolectric (ui-test-manifest adds the empty test activity to debug builds only)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation(libs.junit)
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
@@ -118,4 +133,21 @@ dependencies {
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
+}
+
+// test-only: let JaCoCo see classes loaded by Robolectric's sandbox class loader (coverage report only)
+tasks.withType<Test>().configureEach {
+    // test-only: `-Pqa.ignoreFailures` still writes the coverage report when a test fails
+    ignoreFailures = providers.gradleProperty("qa.ignoreFailures").isPresent
+    // test-only: each test class in a fresh JVM, one at a time. App singletons (players, sync loops, Compose state in
+    // objects) outlive a Robolectric test; a later Compose test then never went idle in a long run. Sequential, so memory
+    // stays as for one class.
+    forkEvery = 1
+    maxParallelForks = 1
+    doFirst {
+        extensions.findByType(org.gradle.testing.jacoco.plugins.JacocoTaskExtension::class.java)?.apply {
+            isIncludeNoLocationClasses = true
+            excludes = listOf("jdk.internal.*")
+        }
+    }
 }

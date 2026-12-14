@@ -219,8 +219,8 @@ class ServerSync @Inject constructor(
 
     private fun rememberEmail(reply: JsonObject) {
         val account = reply["account"] as? JsonObject ?: return
-        val email = account["email"]?.jsonPrimitive?.contentOrNull
-        val verified = account["emailVerified"]?.jsonPrimitive?.contentOrNull != "false"
+        val email = account["email"]?.prim?.contentOrNull
+        val verified = account["emailVerified"]?.prim?.contentOrNull != "false"
         prefs.edit().apply { if (email == null) remove("email") else putString("email", email) }
             .putBoolean("emailVerified", verified).apply()
         _status.value = _status.value.copy(email = email, emailVerified = verified)
@@ -234,7 +234,7 @@ class ServerSync @Inject constructor(
     fun accountName(reply: JsonObject): String = reply["account"]!!.jsonObject["username"]!!.jsonPrimitive.content
 
     fun discard(claimed: JsonObject) {
-        val unused = claimed["token"]?.jsonPrimitive?.contentOrNull ?: return
+        val unused = claimed["token"]?.prim?.contentOrNull ?: return
         scope.launch { runCatching { ServerApi.call("/auth/logout", unused, "{}") } }
     }
 
@@ -386,7 +386,7 @@ class ServerSync @Inject constructor(
                     reply["changes"]!!.jsonArray.map { syncJson.decodeFromJsonElement<SyncRecord>(it) }
                         .forEach { record -> merge(state.records[record.id], record)?.let { state.records[record.id] = it } }
                     state = state.copy(cursor = reply["cursor"]!!.jsonPrimitive.content.toLong())
-                } while (reply["hasMore"]?.jsonPrimitive?.booleanOrNull == true)
+                } while (reply["hasMore"]?.prim?.booleanOrNull == true)
                 state = reconciler.collect(state)
                 reconciler.apply(state)
             }
@@ -405,7 +405,7 @@ class ServerSync @Inject constructor(
                 incoming.forEach { record -> merge(state.records[record.id], record)?.let { state.records[record.id] = it } }
                 state = state.copy(cursor = reply["cursor"]!!.jsonPrimitive.content.toLong())
                 reconciler.apply(state)
-                val more = reply["hasMore"]?.jsonPrimitive?.booleanOrNull == true
+                val more = reply["hasMore"]?.prim?.booleanOrNull == true
                 if (!more && state.dirty.isEmpty()) break
             }
             save()
@@ -476,7 +476,7 @@ class ServerSync @Inject constructor(
     }
 
     private fun handle(event: JsonObject) {
-        when (event["type"]?.jsonPrimitive?.content) {
+        when (event["type"]?.prim?.content) {
             "devices" -> {
                 val now = System.currentTimeMillis()
                 val before = _devices.value.associateBy { it.id }
@@ -501,14 +501,14 @@ class ServerSync @Inject constructor(
             lastReport = ""
             runCatching { report() }
         }
-        val position = command["positionMs"]?.jsonPrimitive?.longOrNull ?: 0L
-        when (command["action"]?.jsonPrimitive?.content) {
+        val position = command["positionMs"]?.prim?.longOrNull ?: 0L
+        when (command["action"]?.prim?.content) {
             "play" -> if (!p.isPlaying.value) p.togglePlayPause()
             "pause" -> if (p.isPlaying.value) p.togglePlayPause()
             "next" -> p.skipNext()
             "previous" -> p.skipPrevious()
             "seek" -> p.seekTo(position)
-            "volume" -> command["volume"]?.jsonPrimitive?.content?.toFloatOrNull()?.let { percent ->
+            "volume" -> command["volume"]?.prim?.content?.toFloatOrNull()?.let { percent ->
                 val audio = context.getSystemService(AudioManager::class.java)
                 val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                 audio.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(max * percent / 100f), 0)
@@ -518,7 +518,7 @@ class ServerSync @Inject constructor(
             }
             "load" -> {
                 val songs = (command["songs"] as? JsonArray).orEmpty().mapNotNull { it.song() }
-                val index = command["index"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
+                val index = command["index"]?.prim?.content?.toIntOrNull() ?: 0
                 if (songs.isNotEmpty()) takeOver(songs, index.coerceIn(songs.indices), position)
             }
         }
@@ -582,7 +582,7 @@ class ServerSync @Inject constructor(
     private fun accountValue(title: String, songs: List<SongItem>, createdAt: Long, cover: String? = null) = buildJsonObject {
         put("title", title)
         if (cover != null) put("cover", cover)
-        put("songs", JsonArray(songs.take(500).map { it.json() }))
+        put("songs", JsonArray(Outbound.songs(songs).take(500).map { it.json() }))
         put("createdAt", createdAt)
     }
 
@@ -626,8 +626,8 @@ class ServerSync @Inject constructor(
                 val song = (now?.get("song") as? JsonObject)?.song()
                 if (now != null && song != null) {
                     val p = player.get()
-                    val position = now["positionMs"]?.jsonPrimitive?.longOrNull ?: 0L
-                    val playing = now["playing"]?.jsonPrimitive?.content == "true"
+                    val position = now["positionMs"]?.prim?.longOrNull ?: 0L
+                    val playing = now["playing"]?.prim?.content == "true"
                     if (followed != song.id) {
                         followed = song.id
                         settling = 3
@@ -660,7 +660,7 @@ class ServerSync @Inject constructor(
     // ------------------------------------------------------------ opened links
 
     suspend fun partyHost(code: String): String =
-        ServerApi.call("/party/$code", token)["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        ServerApi.call("/party/$code", token)["name"]?.prim?.contentOrNull.orEmpty()
 
     /** Signed in, the host sees your username; signed out, "Guest". */
     suspend fun partyAdd(code: String, song: SongItem) {
@@ -673,8 +673,8 @@ class ServerSync @Inject constructor(
     suspend fun shared(id: String): Triple<String, String, List<SongItem>> {
         val reply = ServerApi.call("/share/$id")
         return Triple(
-            reply["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            reply["by"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            reply["title"]?.prim?.contentOrNull.orEmpty(),
+            reply["by"]?.prim?.contentOrNull.orEmpty(),
             (reply["songs"] as? JsonArray).orEmpty().mapNotNull { it.song() },
         )
     }
@@ -703,6 +703,9 @@ class ServerSync @Inject constructor(
     /** The code of the party this phone hosts, or null. While it is set, the queue is shown to the guests. */
     var hostingParty: String? = null
         private set
+    /** Whether the party this phone hosts is a group session (everyone's phone plays the host's music). */
+    var hostingGroup = false
+        private set
     private var partyQueueJob: Job? = null
 
     /** Starts a party with [songs] as its playlist and asks [invite] (friends) to join. Returns its code. */
@@ -716,13 +719,16 @@ class ServerSync @Inject constructor(
         }
         val code = api("/party", body)["code"]!!.jsonPrimitive.content
         watchParty(code, group)
+        FriendsCache.saveParty(context, buildJsonObject { put("code", code); if (group) put("mode", "group") })
         code
     }.getOrNull()
 
     /** Called when a party of this phone is known to be running (started now, or found again on the server). */
     fun watchParty(code: String, group: Boolean = false) {
-        hostingParty = code
-        if (group) reportGroup() else groupReportJob?.cancel()
+        val same = hostingParty == code && hostingGroup == group
+        hostingParty = code; hostingGroup = group
+        // Found again (the Friends page asks every little while): a running group report carries on rather than restart.
+        if (group) { if (!same || groupReportJob?.isActive != true) reportGroup() } else groupReportJob?.cancel()
         player.get().partyHosting = true
         partyQueueJob?.cancel()
         // The guests see the queue: say so whenever it changes.
@@ -731,7 +737,8 @@ class ServerSync @Inject constructor(
 
     suspend fun endParty() {
         runCatching { api("/party/close", buildJsonObject { }) }
-        partyQueueJob?.cancel(); groupReportJob?.cancel(); hostingParty = null; player.get().partyHosting = false
+        partyQueueJob?.cancel(); groupReportJob?.cancel(); hostingParty = null; hostingGroup = false; player.get().partyHosting = false
+        FriendsCache.saveParty(context, null)
     }
 
     fun partyLink(code: String) = "$web/party/$code"
@@ -750,7 +757,10 @@ class ServerSync @Inject constructor(
             var lastSignature = ""; var lastPos = -1L; var lastAt = 0L; var lastSent = 0L
             while (isActive) {
                 val p = player.get()
-                val song = p.current.value?.takeUnless { com.enes.liquidtube.data.LocalMusic.isLocal(it.id) }
+                // A file on the phone or a station can't be heard by the others: say nothing (they wait, as when the
+                // host is away) rather than tell them the next song is playing.
+                if (p.current.value?.let { com.enes.liquidtube.data.LocalMusic.isLocal(it.id) } == true) { delay(700); continue }
+                val song = p.current.value
                 val songs = (listOfNotNull(song) + p.upNext.value.take(59).map { it.song }).filterNot { com.enes.liquidtube.data.LocalMusic.isLocal(it.id) }
                 val playing = p.isPlaying.value
                 val pos = p.positionMs.value
@@ -847,24 +857,24 @@ class ServerSync @Inject constructor(
                 val askedAt = System.currentTimeMillis()
                 val reply = runCatching { api("/party/${g.code}/sync") }.getOrNull()
                 if (reply != null) {
-                    if (reply["ended"]?.jsonPrimitive?.booleanOrNull == true) {
+                    if (reply["ended"]?.prim?.booleanOrNull == true) {
                         followJob = null; p.groupFollowing = false; setGroup(null); PartyState.leave()
                         PartyState.toast(tr("The group session ended", "Grup oturumu sona erdi"))
                         break
                     }
-                    val away = reply["away"]?.jsonPrimitive?.booleanOrNull == true
+                    val away = reply["away"]?.prim?.booleanOrNull == true
                     if (away != (g.status == "away")) setGroup(g.copy(status = if (away) "away" else "following"))
                     val state = reply["state"] as? JsonObject
                     if (away) p.pauseForGroup()
                     else if (state != null) {
                         val songs = (state["songs"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.song() }
-                        val playing = state["playing"]?.jsonPrimitive?.booleanOrNull == true
-                        val at = state["at"]?.jsonPrimitive?.longOrNull ?: 0L
-                        val pos = state["positionMs"]?.jsonPrimitive?.longOrNull ?: 0L
+                        val playing = state["playing"]?.prim?.booleanOrNull == true
+                        val at = state["at"]?.prim?.longOrNull ?: 0L
+                        val pos = state["positionMs"]?.prim?.longOrNull ?: 0L
                         // The server's clock, as this phone sees it (the answer took about half the round trip to arrive).
-                        val serverNow = (reply["now"]?.jsonPrimitive?.longOrNull ?: askedAt) + (System.currentTimeMillis() - askedAt) / 2
+                        val serverNow = (reply["now"]?.prim?.longOrNull ?: askedAt) + (System.currentTimeMillis() - askedAt) / 2
                         val target = if (playing) pos + (serverNow - at).coerceAtLeast(0) else pos
-                        p.applyGroup(songs, (state["index"]?.jsonPrimitive?.intOrNull ?: 0), playing, target)
+                        p.applyGroup(songs, (state["index"]?.prim?.intOrNull ?: 0), playing, target)
                     }
                 }
                 // A nudge from the server ends the wait early.
@@ -891,14 +901,17 @@ class ServerSync @Inject constructor(
     suspend fun partySuggest(code: String): List<Pair<SongItem, List<String>>> =
         (api("/party/$code/suggest")["songs"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { e ->
             val song = (e["song"] as? JsonObject)?.song() ?: return@mapNotNull null
-            song to (e["likedBy"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull }
+            song to (e["likedBy"] as? JsonArray).orEmpty().mapNotNull { it.prim?.contentOrNull }
         }
     suspend fun partyInfo(code: String): JsonObject = api("/party/$code")
-    suspend fun partyMine(): JsonObject? = (api("/party/mine")["party"] as? JsonObject)?.also { watchParty(it["code"]!!.jsonPrimitive.content) }
+    // A group session found again stays one: asking as a plain party stopped the host's reports to the guests' phones.
+    suspend fun partyMine(): JsonObject? = (api("/party/mine")["party"] as? JsonObject)
+        .also { FriendsCache.saveParty(context, it) }
+        ?.also { watchParty(it["code"]!!.jsonPrimitive.content, it["mode"]?.prim?.contentOrNull == "group") }
     suspend fun partyInvite(code: String, username: String) { api("/party/$code/invite", buildJsonObject { put("username", username) }) }
     suspend fun partyAnswer(code: String, username: String, accept: Boolean) { api("/party/$code/answer", buildJsonObject { put("username", username); put("accept", accept) }) }
     /** An invited friend walks in; anybody else waits for the host. Returns what you are now: member, requested… */
-    suspend fun partyAsk(code: String): String = api("/party/$code/ask", buildJsonObject { })["state"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    suspend fun partyAsk(code: String): String = api("/party/$code/ask", buildJsonObject { })["state"]?.prim?.contentOrNull.orEmpty()
 
     suspend fun startParty(): String? = runCatching {
         com.enes.liquidtube.data.Usage.feature("party_start")
@@ -910,7 +923,7 @@ class ServerSync @Inject constructor(
     suspend fun shareLink(title: String, songs: List<SongItem>): String? = runCatching {
         val body = buildJsonObject {
             put("title", title)
-            put("songs", syncJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(SongItem.serializer()), songs.take(500)))
+            put("songs", syncJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(SongItem.serializer()), Outbound.songs(songs).take(500)))
         }.toString()
         web + "/share/" + ServerApi.call("/share", token, body)["id"]!!.jsonPrimitive.content
     }.getOrNull()
@@ -919,7 +932,7 @@ class ServerSync @Inject constructor(
         if (action == "play" || action == "load") com.enes.liquidtube.data.Usage.feature("remote")
         val key = token ?: return
         // Show the effect at once; the device's own report follows.
-        val target = if (action == "seek") buildJsonObject(extra)["positionMs"]?.jsonPrimitive?.content?.toLongOrNull() else null
+        val target = if (action == "seek") buildJsonObject(extra)["positionMs"]?.prim?.content?.toLongOrNull() else null
         if (action == "play" || action == "pause" || target != null) {
             fun flip(d: RemoteDevice): RemoteDevice = if (d.id != to || d.state == null) d else d.copy(
                 state = d.state.copy(
@@ -955,7 +968,7 @@ class ServerSync @Inject constructor(
         val song = p.current.value?.takeUnless { com.enes.liquidtube.data.LocalMusic.isLocal(it.id) }
         val playing = p.isPlaying.value
         val hosting = hostingParty != null
-        val queueNow = if (hosting) p.upNext.value.take(30) else emptyList()
+        val queueNow = if (hosting) p.upNext.value.filter { Outbound.allowed(it.song.id) }.take(30) else emptyList()
         val signature = "${song?.id}|$playing|${p.durationMs.value / 1000}|" + queueNow.joinToString(",") { it.song.id + (it.song.addedBy ?: "") }
         if (signature == lastReport && System.currentTimeMillis() - lastReportAt < 10_000) return
         lastReport = signature
@@ -1012,14 +1025,14 @@ class ServerSync @Inject constructor(
 
     private fun place(record: SyncRecord): ContinueFrom? {
         val value = record.value as? JsonObject ?: return null
-        val device = value["device"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val device = value["device"]?.prim?.contentOrNull.orEmpty()
         if (device == state.device) return null
         val songs = (value["songs"] as? JsonArray).orEmpty().mapNotNull { it.song() }
-        val index = value["index"]?.jsonPrimitive?.content?.toIntOrNull() ?: return null
+        val index = value["index"]?.prim?.content?.toIntOrNull() ?: return null
         if (index !in songs.indices) return null
         return ContinueFrom(
-            value["name"]?.jsonPrimitive?.contentOrNull.orEmpty(), songs, index,
-            value["positionMs"]?.jsonPrimitive?.longOrNull ?: 0L,
+            value["name"]?.prim?.contentOrNull.orEmpty(), songs, index,
+            value["positionMs"]?.prim?.longOrNull ?: 0L,
             record.updatedAt, record.key.startsWith("podcast"), device,
         )
     }
@@ -1196,7 +1209,7 @@ class ServerSync @Inject constructor(
                 // A failed change waits a minute before the next try.
                 if (System.currentTimeMillis() - (lastTry[record.key] ?: 0L) < 60_000) continue
                 lastTry[record.key] = System.currentTimeMillis()
-                fun field(name: String) = action[name]?.jsonPrimitive?.contentOrNull.orEmpty()
+                fun field(name: String) = action[name]?.prim?.contentOrNull.orEmpty()
                 val video = field("videoId")
                 val list = field("playlistId")
                 val outcome = runCatching {

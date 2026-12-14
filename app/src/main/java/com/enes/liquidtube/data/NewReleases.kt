@@ -203,7 +203,7 @@ object NewReleases {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "New Releases", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, com.enes.liquidtube.ui.theme.tr("New Releases", "Yeni Çıkanlar"), NotificationManager.IMPORTANCE_DEFAULT))
         releases.take(5).forEachIndexed { i, r ->
             val open = Intent(context, MainActivity::class.java)
                 .putExtra(MainActivity.EXTRA_OPEN_COLLECTION, r.item.browseId)
@@ -212,10 +212,10 @@ object NewReleases {
                 context, r.item.browseId.hashCode(), open,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            val kind = r.item.subtitle?.substringBefore(" • ")?.substringBefore(" · ")?.takeIf { it.length < 14 } ?: "Release"
+            val kind = r.item.subtitle?.substringBefore(" • ")?.substringBefore(" · ")?.takeIf { it.length < 14 } ?: com.enes.liquidtube.ui.theme.tr("Release", "Yayın")
             val n = NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher_monochrome)
-                .setContentTitle("New from ${r.artist}")
+                .setContentTitle(com.enes.liquidtube.ui.theme.tr("New from %s", "%s yeni şarkı yayınladı").format(r.artist))
                 .setContentText("${r.item.title} · $kind")
                 .setContentIntent(pi)
                 .setAutoCancel(true)

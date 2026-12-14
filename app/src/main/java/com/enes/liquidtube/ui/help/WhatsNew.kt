@@ -25,6 +25,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.SortByAlpha
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.AccountBox
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Contrast
@@ -68,7 +73,7 @@ import kotlinx.coroutines.delay
  * something to see: change [VERSION], the items and their pictures.
  */
 object WhatsNew {
-    private const val VERSION = "0.7.1"
+    private const val VERSION = "0.8.0"
     var show by mutableStateOf(false)
 
     private fun prefs(context: Context) = context.getSharedPreferences("whats_new", Context.MODE_PRIVATE)
@@ -142,31 +147,39 @@ fun WhatsNewScreen() {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(Modifier.widthIn(max = 520.dp)) {
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(com.enes.liquidtube.ui.components.FirstRowTop))
                 Text(tr("What’s New", "Yenilikler"), style = AppTheme.type.largeTitle, color = c.label, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 Section(
-                    0, Icons.Rounded.Radio, tr("Radio, for real", "Gerçek radyo"),
-                    tr("On Air stations play on a shared clock: everyone tuned in hears the same song at the same moment, and there are more for where you live. Live radio from all over the world is here too, to search, browse by genre and save, and Next and Previous change channel.", "Canlı Yayın istasyonları ortak bir saatle çalar: dinleyen herkes aynı anda aynı şarkıyı duyar, yaşadığınız yere göre daha fazlası da var. Dünyanın dört bir yanından canlı radyo da burada: arayın, türe göre gezin, kaydedin; İleri ve Geri kanal değiştirir."),
-                )
-                DriftingPictures(listOf(R.drawable.news_radio_1, R.drawable.news_radio_2, R.drawable.news_radio_3))
-                Spacer(Modifier.height(14.dp))
-                Section(
-                    1, Icons.Rounded.Group, tr("Group Sessions and Parties", "Grup Oturumları ve Partiler"),
-                    tr("In a Group Session every phone plays the same music in sync, and the host controls it. In a Party the host plays and friends add songs, even while the host is away. Both are built like a playlist, with who added what and the autoplay songs shown. Add friends, the link and the QR code from the Invite tab.", "Grup Oturumunda her telefon aynı müziği eşzamanlı çalar, kontrol ev sahibindedir. Partide ev sahibi çalar, arkadaşlar şarkı ekler; ev sahibi uzaktayken bile. İkisi de bir liste gibidir; kimin neyi eklediği ve otomatik oynatma şarkıları görünür. Arkadaşları, bağlantıyı ve QR kodu Davet sekmesinden ekleyin."),
-                )
-                DriftingPictures(listOf(R.drawable.news_group_1, R.drawable.news_group_2, R.drawable.news_group_3))
-                Spacer(Modifier.height(14.dp))
-                Section(
-                    2, Icons.Rounded.NotificationsActive, tr("Notifications", "Bildirimler"),
-                    tr("Friend requests, answers, invitations, join requests, songs added to a shared playlist, and new versions with what changed, in your language. A dot on the friends button tells you when a request is waiting.", "Arkadaşlık istekleri, yanıtlar, davetler, katılma istekleri, ortak listeye eklenen şarkılar ve yeni sürümler (değişenlerle birlikte) kendi dilinizde. Bekleyen istek olduğunda arkadaş düğmesinde bir nokta görünür."),
+                    0, Icons.Rounded.GraphicEq, tr("Crossfade without the cut", "Kesintisiz geçiş"),
+                    tr("The song playing is never interrupted any more: the next one starts beside it and the two blend, one fading out as the other comes in. Loud and quiet songs are matched, and Repeat One crossfades into itself.", "Çalan şarkı artık hiç kesilmez: sıradaki yanında başlar ve ikisi karışır; biri kısılırken diğeri açılır. Yüksek ve alçak sesli şarkılar dengelenir, Tekini Tekrarla kendine geçişle döner."),
                 )
                 Section(
-                    3, Icons.Rounded.History, tr("Queue order", "Sıra düzeni"),
-                    tr("Add to Queue and Play Next always come before autoplay songs, in the order you added them. In a party or group session, swiping a song to the right adds it to that session's queue, and the host swipes a queue song to the left to remove it.", "Sıraya Ekle ve Sıradaki Olarak Çal her zaman otomatik oynatma şarkılarından önce gelir, eklediğiniz sırayla. Bir parti veya grup oturumundayken şarkıyı sağa kaydırmak onu oturumun sırasına ekler; ev sahibi sıradaki bir şarkıyı sola kaydırarak kaldırır."),
+                    1, Icons.Rounded.Album, tr("Real album covers", "Gerçek albüm kapakları"),
+                    tr("Music videos and uploads show the song’s square album cover, as on the web: in Now Playing, the mini player, the queue, the notification and the widget.", "Müzik videoları ve yüklemeler, web’deki gibi şarkının kare albüm kapağını gösterir: Şimdi Çalıyor’da, mini oynatıcıda, sırada, bildirimde ve widget’ta."),
+                    R.drawable.news_covers,
                 )
                 Section(
-                    4, Icons.Rounded.Build, tr("Fixed", "Düzeltildi"),
-                    tr("The background no longer darkens at the end of a back swipe, and On This Phone has its cover and Play row like the other lists.", "Geri kaydırmanın sonunda arka plan artık kararmıyor; Bu Telefonda sayfasında diğer listeler gibi kapak ve Çal satırı var."),
+                    2, Icons.Rounded.SortByAlpha, tr("A–Z and swipes", "A–Z ve kaydırmalar"),
+                    tr("Long song lists get an A–Z index while you scroll. Swipe a song left to play it next, right to add it to the queue, in Search History too.", "Uzun şarkı listelerinde kaydırırken bir A–Z dizini çıkar. Bir şarkıyı sola kaydırınca sıradaki olur, sağa kaydırınca sıraya eklenir; Arama Geçmişinde de."),
+                    R.drawable.news_az,
+                )
+                Section(
+                    3, Icons.Rounded.DeleteOutline, tr("It asks first", "Önce sorar"),
+                    tr("Anything that deletes, or affects your friends, asks before it happens: removing a friend, ending a party, clearing the cache, signing out and more.", "Silen ya da arkadaşlarınızı etkileyen her şey önce sorar: arkadaşı çıkarmak, partiyi bitirmek, önbelleği temizlemek, çıkış yapmak ve daha fazlası."),
+                    R.drawable.news_confirm,
+                )
+                Section(
+                    4, Icons.Rounded.Palette, tr("A calmer look", "Daha sakin bir görünüm"),
+                    tr("Colours and backgrounds change smoothly, every page starts at the same height with the back button beside its title, choices slide, and Language has its own page.", "Renkler ve arka planlar yumuşakça değişir, her sayfa aynı yükseklikte başlar ve geri düğmesi başlığın yanındadır, seçimler kayar, Dil kendi sayfasında."),
+                    R.drawable.news_look,
+                )
+                Section(
+                    5, Icons.Rounded.Group, tr("Friends and parties", "Arkadaşlar ve partiler"),
+                    tr("Friends, parties and group sessions open with what you saw last and never flicker while loading, and the back gesture works on every Friends page.", "Arkadaşlar, partiler ve grup oturumları en son gördüğünüzle açılır, yüklenirken titremez ve geri hareketi tüm Arkadaşlar sayfalarında çalışır."),
+                )
+                Section(
+                    6, Icons.Rounded.Build, tr("Fixed", "Düzeltildi"),
+                    tr("A song that never starts is restarted on a fresh stream, then skipped. Downloads that failed or lost their file are downloaded again. The app uses far less power on a still screen.", "Hiç başlamayan bir şarkı yeni bir akışla yeniden başlatılır, olmazsa atlanır. Başarısız olan ya da dosyası kaybolan indirmeler yeniden indirilir. Uygulama durağan ekranda çok daha az pil kullanır."),
                 )
                 Spacer(Modifier.height(24.dp))
             }

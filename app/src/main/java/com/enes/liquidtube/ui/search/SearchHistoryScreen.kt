@@ -74,7 +74,7 @@ class SearchHistoryViewModel @Inject constructor(private val store: SearchHistor
     val entries = store.entries
     fun remove(e: SearchEntry) = store.remove(e)
     fun clear() = store.clear()
-    fun bump(e: SearchEntry) = store.add(e)
+    fun bump(e: SearchEntry) = store.reuse(e)
 }
 
 /**
@@ -89,7 +89,8 @@ internal fun openHistoryEntry(
     nav: NavActions,
 ) {
     when (entry) {
-        is SearchEntry.Query -> runSearch(entry.text, true)
+        // Run again from the history: it keeps its place there (see SearchHistory.reuse).
+        is SearchEntry.Query -> { bump(entry); runSearch(entry.text, false) }
         is SearchEntry.Genre -> categoryNamed(entry.name)?.let {
             bump(entry)
             runSearch(it.query, false)
@@ -144,7 +145,9 @@ fun SearchHistoryScreen(
                     tr("Clear", "Temizle"),
                     style = AppTheme.type.subhead,
                     color = c.accent,
-                    modifier = Modifier.clickable { viewModel.clear() }.padding(6.dp),
+                    modifier = Modifier.clickable {
+                        com.enes.liquidtube.ui.components.Confirm.ask(tr("Clear search history?", "Arama geçmişi temizlensin mi?"), tr("Everything you searched for is removed, here and on your other devices.", "Aradığınız her şey burada ve diğer cihazlarınızda silinir."), tr("Clear", "Temizle")) { viewModel.clear() }
+                    }.padding(6.dp),
                 )
             }
         },
@@ -245,6 +248,20 @@ internal fun HistoryEntryRow(
     onClick: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
+) {
+    // A song in the history swipes like any song row: right adds to the queue, left plays next (menu on long press).
+    if (entry is SearchEntry.Song) com.enes.liquidtube.ui.components.SwipeToQueue(entry.song, modifier) {
+        HistoryEntryRowBody(entry, showDivider, onClick, onRemove, Modifier)
+    } else HistoryEntryRowBody(entry, showDivider, onClick, onRemove, modifier)
+}
+
+@Composable
+private fun HistoryEntryRowBody(
+    entry: SearchEntry,
+    showDivider: Boolean,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier,
 ) {
     val c = AppTheme.colors
     val menus = com.enes.liquidtube.ui.components.LocalMenus.current

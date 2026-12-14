@@ -1,6 +1,8 @@
 package com.enes.liquidtube.ui.library
 
+import com.enes.liquidtube.ui.components.alphabetRoom
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import com.enes.liquidtube.ui.theme.upperInApp
 import com.enes.liquidtube.sync.createShared
 import androidx.compose.material.icons.rounded.Group
 import com.enes.liquidtube.ui.components.uniqueKeys
@@ -117,6 +119,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+import com.enes.liquidtube.ui.components.SongAlphabet
 import com.enes.liquidtube.ui.theme.tr
 
 /** Library list kinds backed by YouTube Music (signed in). */
@@ -167,7 +170,7 @@ fun LibraryScreen(onOpenList: (String) -> Unit, onOpenLibrary: (String) -> Unit)
         if (smartOn || offlineMix.isNotEmpty()) {
             val planned = (offlineMix + mixPlan).distinctBy { it.id }.size
             add(PinCard(
-                tr("Offline Mix", "Çevrimdışı Miks"),
+                tr("Offline Mix", "Çevrimdışı Karışım"),
                 if (planned > offlineMix.size) "${offlineMix.size} / ${songCount(planned)} \u00B7 " + tr("Auto", "Otomatik") else "${songCount(offlineMix.size)} \u00B7 " + tr("Auto", "Otomatik"),
                 offlineMix.art(), Icons.Rounded.AutoAwesome, PinPurple,
             ) { onOpenList("offline") })
@@ -452,7 +455,7 @@ internal fun ListCover(art: List<String>, icon: ImageVector, gradient: List<Colo
             CollageArt(art, icon, iconSize = 84.dp)
         }
         Spacer(Modifier.height(12.dp))
-        Text(subtitle.uppercase(), style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp), color = c.secondaryLabel)
+        Text(subtitle.upperInApp(), style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp), color = c.secondaryLabel)
     }
 }
 
@@ -552,7 +555,7 @@ fun BackRow(label: String, onBack: () -> Unit) {
     Box(
         Modifier
             .statusBarsPadding()
-            .padding(start = 14.dp, top = 5.dp)
+            .padding(start = 14.dp, top = com.enes.liquidtube.ui.components.BackButtonTop)
             .size(44.dp)
             .bounceClick(pressedScale = 0.86f, onClick = onBack)
             .clip(androidx.compose.foundation.shape.CircleShape)
@@ -576,11 +579,6 @@ enum class DownloadSource(private val en: String, private val trText: String) {
 }
 
 /** Sorting for local song lists. */
-enum class SongSort(private val en: String, private val trText: String) {
-    Recent("Recent", "Son"), Title("Title", "Ad"), Artist("Artist", "Sanatçı");
-    val label get() = tr(en, trText)
-}
-
 @Composable
 private fun TogetherRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, art: String?, onClick: () -> Unit) {
     val c = AppTheme.colors
@@ -661,7 +659,7 @@ fun SongListScreen(kind: String, onBack: () -> Unit) {
             }
         }.map { it.song }
         // The whole mix right away: what's ready first, then what's still downloading.
-        "offline" -> tr("Offline Mix", "Çevrimdışı Miks") to run {
+        "offline" -> tr("Offline Mix", "Çevrimdışı Karışım") to run {
             val ready = (cachedSongs.filter { downloadMap[it.id]?.isDone != true } +
                 downloadMap.values.filter { it.isDone && it.song.id in autoIds }.map { it.song }).distinctBy { it.id }
             val readyIds = ready.map { it.id }.toSet()
@@ -673,18 +671,18 @@ fun SongListScreen(kind: String, onBack: () -> Unit) {
         } else tr("Recently Played", "Son Çalınanlar") to (if (recentSource == RecentSource.Device) here else if (loggedIn) allRecents else recents)
     }
     var query by rememberSaveable { mutableStateOf("") }
-    var sort by rememberSaveable { mutableStateOf(SongSort.Recent) }
+    val orders by connection.settings.songOrders.collectAsStateWithLifecycle()
+    val sort = com.enes.liquidtube.data.SongOrder.of(orders["library"])
     val shown = remember(songs, query, sort) {
         val q = query.trim()
         val list = if (q.isEmpty()) songs
         // Forgiving, like the main search: typos, accents, any word order; best match first.
         else com.enes.liquidtube.data.FuzzySearch.filter(songs, q) { listOf(it.title, it.artists, it.album) }
-        when (sort) {
-            SongSort.Recent -> list
-            SongSort.Title -> list.sortedBy { it.title.lowercase() }
-            SongSort.Artist -> list.sortedWith(compareBy({ it.artists.lowercase() }, { it.title.lowercase() }))
-        }
+        sort.sort(list)
     }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val azRoom = com.enes.liquidtube.ui.components.rememberAlphabetRoom()
+    val waitingCount = if (kind == "offline" || kind == "downloads") songs.count { pendingStatus(it) != null } else 0
     val done = songs.count { downloadMap[it.id]?.isDone == true }
     val downloading = songs.any { downloadMap[it.id]?.isActive == true }
     val allDownloaded = songs.isNotEmpty() && done == songs.size
@@ -698,7 +696,8 @@ fun SongListScreen(kind: String, onBack: () -> Unit) {
             com.enes.liquidtube.data.SmartPlaylists.all(connection.library, downloadMap).firstOrNull { it.id == kind }?.subtitle ?: tr("Smart playlist", "Akıllı liste"),
         ) else Triple(Icons.Rounded.History, PinBlue, tr("Your listening history", "Dinleme geçmişiniz"))
     }
-    ScreenScaffold(title, onBack = onBack, backdropUrl = songs.firstOrNull()?.thumbnailUrl, backdropGlow = true) {
+    Box(Modifier.fillMaxSize()) {
+    ScreenScaffold(title, onBack = onBack, state = listState, backdropUrl = songs.firstOrNull()?.thumbnailUrl, backdropGlow = true) {
         item(key = "cover") { ListCover(songs.art(), coverIcon, coverGradient, coverText) }
         if (kind == "recents") {
             item(key = "recent-source") {
@@ -737,7 +736,7 @@ fun SongListScreen(kind: String, onBack: () -> Unit) {
                     tr("Nothing here yet", "Henüz bir şey yok"),
                     when (kind) {
                         "favorites" -> tr("Tap the star on the player to favorite a song.", "Bir şarkıyı favorilere eklemek için oynatıcıdaki yıldıza dokunun.")
-                        "offline" -> tr("Songs you listen to are saved here as they play, plus a smart mix of your favorites, liked and most-played songs downloaded on Wi-Fi.", "Dinlediğiniz şarkılar çalarken buraya kaydedilir; ayrıca Wi-Fi'da indirilen favori, beğenilen ve en çok dinlenenlerden akıllı bir miks.")
+                        "offline" -> tr("Songs you listen to are saved here as they play, plus a smart mix of your favorites, liked and most-played songs downloaded on Wi-Fi.", "Dinlediğiniz şarkılar çalarken buraya kaydedilir; ayrıca Wi-Fi'da indirilen favori, beğenilen ve en çok dinlenenlerden akıllı bir karışım.")
                         "downloads" -> tr("Download songs or whole albums from their ••• menu to listen offline.", "Çevrimdışı dinlemek için şarkıları veya albümleri ••• menüsünden indirin.")
                         else -> tr("Songs you play will show up here.", "Çaldığınız şarkılar burada görünür.")
                     },
@@ -763,10 +762,10 @@ fun SongListScreen(kind: String, onBack: () -> Unit) {
         if (songs.size > 1) {
             item(key = "sort") {
                 FilterChips(
-                    options = SongSort.entries,
+                    options = com.enes.liquidtube.data.SongOrder.entries,
                     selected = sort,
                     label = { it.label },
-                    onSelect = { sort = it },
+                    onSelect = { connection.settings.setSongOrder("library", it) },
                     modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
                 )
             }
@@ -775,14 +774,17 @@ fun SongListScreen(kind: String, onBack: () -> Unit) {
             item { EmptyState(Icons.Rounded.Search, tr("No matches", "Eşleşme yok"), tr("Try another search.", "Başka bir arama deneyin.")) }
         }
         val songKeys = shown.uniqueKeys { it.id }
-        itemsIndexed(shown, key = { i, _ -> songKeys[i] }) { i, song ->
-            SongRow(
-                song,
-                onClick = { connection.play(shown, i) },
-                showDivider = i != shown.lastIndex,
-                status = pendingStatus(song),
-                modifier = Modifier.animateItem(),
-            )
+        itemsIndexed(shown, key = { i, _ -> songKeys[i] }, contentType = { _, _ -> "song" }) { i, song ->
+            com.enes.liquidtube.ui.components.SwipeToQueue(song, Modifier.animateItem()) {
+                SongRow(
+                    song,
+                    onClick = { connection.play(shown, i) },
+                    // The A–Z strip sits on the right: while it shows, the duration and ••• move clear of it.
+                    modifier = Modifier.alphabetRoom(azRoom),
+                    showDivider = i != shown.lastIndex,
+                    status = pendingStatus(song),
+                )
+            }
         }
         if (kind == "offline" || kind == "downloads") {
             val waiting = songs.count { pendingStatus(it) != null }
@@ -805,6 +807,9 @@ fun SongListScreen(kind: String, onBack: () -> Unit) {
                 modifier = Modifier.padding(horizontal = Gutter, vertical = 18.dp),
             )
         }
+    }
+    // After the songs: the "still downloading" note (when shown) and the count.
+    SongAlphabet(if (query.isBlank()) shown else emptyList(), sort, listState, trailingItems = 1 + if (waitingCount > 0) 1 else 0, room = azRoom)
     }
 }
 
@@ -892,8 +897,10 @@ fun LibraryGridScreen(onBack: () -> Unit, viewModel: LibraryGridViewModel = hilt
 
     fun removeAction(item: CollectionItem) = if (item.type != CollectionType.ARTIST) listOf(
         MenuAction(tr("Remove from Library", "Kitaplıktan Kaldır"), Icons.Rounded.RemoveCircleOutline, destructive = true) {
-            connection.savePlaylist(item.browseId, save = false)
-            viewModel.load()
+            com.enes.liquidtube.ui.components.Confirm.ask(tr("Remove “%s” from your library?", "“%1\$s” kitaplığınızdan kaldırılsın mı?").format(item.title), tr("It leaves your YouTube Music library on every device. You can add it again from its page.", "Her cihazda YouTube Music kitaplığınızdan çıkar. Sayfasından yeniden ekleyebilirsiniz."), tr("Remove", "Kaldır")) {
+                connection.savePlaylist(item.browseId, save = false)
+                viewModel.load()
+            }
         },
     ) else emptyList()
 
@@ -924,7 +931,7 @@ fun LibraryGridScreen(onBack: () -> Unit, viewModel: LibraryGridViewModel = hilt
         }
         when {
             kind == LibraryKind.Playlists && !loggedIn -> Unit
-            state.isLoading -> item { LoadingBox() }
+            state.isLoading -> item(key = "skeleton") { com.enes.liquidtube.ui.components.SkeletonRows(8) }
             state.error -> item {
                 EmptyState(Icons.Rounded.WifiOff, tr("Couldn't load", "Yüklenemedi"), tr("Check your connection and try again.", "Bağlantınızı kontrol edip tekrar deneyin."),
                     action = tr("Try Again", "Tekrar Dene") to viewModel::load)

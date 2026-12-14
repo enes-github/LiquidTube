@@ -281,10 +281,10 @@ internal fun PlayOnSheet(currentId: String?, onDismiss: () -> Unit, openPhoneOut
         ) {
                     Text(tr("Play On", "Şurada Çal"), style = AppTheme.type.title3, color = c.label, modifier = Modifier.padding(start = 22.dp, top = 16.dp))
 
-                    Section(tr("THIS PHONE", "BU TELEFON"))
+                    Section(tr("OUTPUT", "ÇIKIŞ"))
                     Card {
                         val here = castingTo == null && controlled == null
-                        Target(Icons.Rounded.PhoneAndroid, tr("This Phone", "Bu Telefon"), outputName(context) + " · " + tr("tap to change output", "çıkışı değiştirmek için dokunun"), here) {
+                        Target(Icons.Rounded.PhoneAndroid, tr("This Phone", "Bu Telefon"), outputName(context) + " · " + tr("Tap to Change Output", "Çıkışı değiştirmek için dokunun"), here) {
                             if (castingTo != null) Cast.stop(context)
                             else if (controlled != null) sync.release()
                             else if (openPhoneOutputs != null) openPhoneOutputs()

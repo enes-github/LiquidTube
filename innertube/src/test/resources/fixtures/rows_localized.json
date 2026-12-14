@@ -1,0 +1,83 @@
+{
+  "video_tr": {
+    "overlay": {"musicItemThumbnailOverlayRenderer": {"content": {"musicPlayButtonRenderer": {"playNavigationEndpoint": {"watchEndpoint": {"videoId": "vidTR000001"}}}}}},
+    "flexColumns": [
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Gülümse"}]}}},
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Video"}, {"text": " • "}, {"text": "Sezen Aksu"}, {"text": " • "}, {"text": "12 Mn görüntüleme"}, {"text": " • "}, {"text": "4:05"}]}}}
+    ]
+  },
+  "video_de": {
+    "overlay": {"musicItemThumbnailOverlayRenderer": {"content": {"musicPlayButtonRenderer": {"playNavigationEndpoint": {"watchEndpoint": {"videoId": "vidDE000001"}}}}}},
+    "flexColumns": [
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Lied"}]}}},
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Video"}, {"text": " • "}, {"text": "Künstlerin"}, {"text": " • "}, {"text": "1,2 Mio. Aufrufe"}, {"text": " • "}, {"text": "3:00"}]}}}
+    ]
+  },
+  "video_en": {
+    "overlay": {"musicItemThumbnailOverlayRenderer": {"content": {"musicPlayButtonRenderer": {"playNavigationEndpoint": {"watchEndpoint": {"videoId": "vidEN000001"}}}}}},
+    "flexColumns": [
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Song"}]}}},
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Video"}, {"text": " • "}, {"text": "Artist"}, {"text": " • "}, {"text": "1.2M views"}, {"text": " • "}, {"text": "3:00"}]}}}
+    ]
+  },
+  "album_1989": {
+    "overlay": {"musicItemThumbnailOverlayRenderer": {"content": {"musicPlayButtonRenderer": {"playNavigationEndpoint": {"watchEndpoint": {"videoId": "vid1989TS01"}}}}}},
+    "flexColumns": [
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Blank Space"}]}}},
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Song"}, {"text": " • "}, {"text": "Taylor Swift"}, {"text": " • "}, {"text": "1989"}, {"text": " • "}, {"text": "3:51"}]}}}
+    ]
+  },
+  "episode_en": {
+    "overlay": {"musicItemThumbnailOverlayRenderer": {"content": {"musicPlayButtonRenderer": {"playNavigationEndpoint": {"watchEndpoint": {"videoId": "vidEP000001"}}}}}},
+    "flexColumns": [
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Ep. 12"}]}}},
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Episode"}, {"text": " • "}, {"text": "Dec 3, 2026"}, {"text": " • "}, {"text": "The Show"}]}}}
+    ]
+  },
+  "episode_tr": {
+    "overlay": {"musicItemThumbnailOverlayRenderer": {"content": {"musicPlayButtonRenderer": {"playNavigationEndpoint": {"watchEndpoint": {"videoId": "vidEP000002"}}}}}},
+    "flexColumns": [
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Bölüm 12"}]}}},
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Bölüm"}, {"text": " • "}, {"text": "3 Ara 2026"}, {"text": " • "}, {"text": "Program"}]}}}
+    ]
+  },
+  "album_row": {
+    "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREalbum01", "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_ALBUM"}}}},
+    "overlay": {"musicItemThumbnailOverlayRenderer": {"content": {"musicPlayButtonRenderer": {"playNavigationEndpoint": {"watchEndpoint": {"videoId": "firstTrack1"}}}}}},
+    "flexColumns": [
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "After Hours"}]}}},
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Album"}, {"text": " • "}, {"text": "The Weeknd"}, {"text": " • "}, {"text": "2020"}]}}}
+    ]
+  },
+  "library_artist_row": {
+    "navigationEndpoint": {"browseEndpoint": {"browseId": "MPLAUCartist1", "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_LIBRARY_ARTIST"}}}},
+    "flexColumns": [
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Someone"}]}}},
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "12 songs"}]}}}
+    ]
+  },
+  "podcast_row": {
+    "navigationEndpoint": {"browseEndpoint": {"browseId": "MPSPshow01", "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"}}}},
+    "flexColumns": [
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "A Podcast"}]}}},
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Podcast"}, {"text": " • "}, {"text": "Host Channel", "navigationEndpoint": {"browseEndpoint": {"browseId": "UChost01"}}}]}}}
+    ]
+  },
+  "playlist_track": {
+    "playlistItemData": {"videoId": "plTrack0001", "playlistSetVideoId": "SETID123"},
+    "flexColumns": [
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Track"}]}}},
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Band"}]}}},
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Record"}]}}}
+    ],
+    "fixedColumns": [{"musicResponsiveListItemFixedColumnRenderer": {"text": {"runs": [{"text": "1:02:03"}]}}}]
+  },
+  "playlist_track_counts": {
+    "playlistItemData": {"videoId": "plTrack0002"},
+    "flexColumns": [
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Track"}]}}},
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Band"}]}}},
+      {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "5M plays"}]}}}
+    ]
+  }
+}

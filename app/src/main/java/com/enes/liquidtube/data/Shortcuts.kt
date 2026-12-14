@@ -24,7 +24,7 @@ object Shortcuts {
         val shortcuts = listOf(
             build(context, SEARCH, R.drawable.ic_shortcut_search, tr("Search", "Ara")),
             build(context, SHUFFLE_FAVORITES, R.drawable.ic_shortcut_shuffle, tr("Shuffle Favorites", "Favorileri Karıştır")),
-            build(context, OFFLINE_MIX, R.drawable.ic_shortcut_offline, tr("Offline Mix", "Çevrimdışı Miks")),
+            build(context, OFFLINE_MIX, R.drawable.ic_shortcut_offline, tr("Offline Mix", "Çevrimdışı Karışım")),
         )
         runCatching { ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts) }
     }

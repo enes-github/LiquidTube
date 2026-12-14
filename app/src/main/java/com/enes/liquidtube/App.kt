@@ -9,7 +9,8 @@ import dagger.hilt.android.HiltAndroidApp
 
 @HiltAndroidApp
 class App : Application(), SingletonImageLoader.Factory {
-    @javax.inject.Inject lateinit var serverSync: com.enes.liquidtube.sync.ServerSync
+    // Lazy: building it reads the whole saved sync state, which is done off the main thread at start (below).
+    @javax.inject.Inject lateinit var serverSync: dagger.Lazy<com.enes.liquidtube.sync.ServerSync>
 
     override fun onCreate() {
         super.onCreate()
@@ -19,18 +20,25 @@ class App : Application(), SingletonImageLoader.Factory {
         com.enes.liquidtube.data.LyricsStore.init(this)
         com.enes.liquidtube.data.OfflineArt.init(this)
         com.enes.liquidtube.data.LyricsTranslator.init(this)
-        com.enes.liquidtube.data.NewReleases.init(this)
-        com.enes.liquidtube.data.AutoBackup.init(this)
-        com.enes.liquidtube.data.AppUpdater.init(this)
-        com.enes.liquidtube.sync.SocialAlerts.init(this)
+        com.enes.liquidtube.playback.Covers.init(this)
         com.enes.liquidtube.data.RadioLive.init(this)
-        com.enes.liquidtube.data.Shortcuts.refresh(this)
         com.enes.liquidtube.data.Usage.init(
             this,
             isEnabled = { getSharedPreferences("settings", MODE_PRIVATE).getBoolean("countPlays", true) },
             isSignedIn = { getSharedPreferences("server_sync", MODE_PRIVATE).contains("token") },
         )
-        serverSync.start()
+        // Nothing here is needed for the first screen: background work scheduling (WorkManager opens its database),
+        // the launcher shortcuts and the account sync (which reads its saved state) start off the main thread.
+        Thread({
+            runCatching {
+                com.enes.liquidtube.data.NewReleases.init(this)
+                com.enes.liquidtube.data.AutoBackup.init(this)
+                com.enes.liquidtube.data.AppUpdater.init(this)
+                com.enes.liquidtube.sync.SocialAlerts.init(this)
+                com.enes.liquidtube.data.Shortcuts.refresh(this)
+            }.onFailure { android.util.Log.w("LiquidTube", "Startup work failed", it) }
+            serverSync.get().start()
+        }, "startup").apply { priority = Thread.NORM_PRIORITY - 1 }.start()
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

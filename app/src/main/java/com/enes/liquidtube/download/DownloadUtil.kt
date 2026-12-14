@@ -39,6 +39,8 @@ data class DownloadInfo(
 ) {
     val isDone get() = state == Download.STATE_COMPLETED
     val isActive get() = state == Download.STATE_QUEUED || state == Download.STATE_DOWNLOADING || state == Download.STATE_RESTARTING
+    /** It stopped with an error: it can be downloaded again (the menu offers Download, not Cancel). */
+    val isFailed get() = state == Download.STATE_FAILED
 }
 
 /**
@@ -136,6 +138,17 @@ class DownloadUtil @Inject constructor(
                 }
             }
             _downloads.value = all.mapNotNull { it.toInfo() }.associateBy { it.song.id }
+            // Self-healing: a download that failed is tried again, and one marked finished whose file is gone (deleted
+            // or cleared) is fetched again, instead of staying "downloaded" (or "failed") with nothing to play.
+            val retry = all.filter { d ->
+                d.state == Download.STATE_FAILED ||
+                    (d.state == Download.STATE_COMPLETED && runCatching { cache.getCachedBytes(d.request.id, 0L, androidx.media3.common.C.LENGTH_UNSET.toLong()) <= 0L }.getOrDefault(false))
+            }
+            if (retry.isNotEmpty()) {
+                android.util.Log.i("LiquidTube", "Downloads: trying ${retry.size} again (failed, or finished with the file missing)")
+                retry.forEach { manager.addDownload(it.request) }
+                manager.resumeDownloads()
+            }
             ensureProgressLoop()
             // Pick up quiet downloads that were unfinished when the app last closed.
             if (all.any { it.state == Download.STATE_QUEUED || it.state == Download.STATE_DOWNLOADING }) manager.resumeDownloads()

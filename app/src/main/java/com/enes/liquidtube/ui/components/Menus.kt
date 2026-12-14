@@ -168,7 +168,7 @@ class OverlayController {
     internal var stepY = 90f
 
     /** Any menu, sheet or dialog is showing (it owns the back gesture). */
-    val isActive: Boolean get() = menu != null || playlistSheet != null || prompt != null
+    val isActive: Boolean get() = menu != null || playlistSheet != null || prompt != null || (Confirm.spec != null && !Confirm.inDialog)
 
     fun showMenu(spec: MenuSpec, at: Offset) { menu = spec to at; resetSteer() }
     fun dismissMenu() { menu = null; resetSteer() }
@@ -281,7 +281,12 @@ private suspend fun AwaitPointerEventScope.awaitTapOrCancel(down: PointerInputCh
     while (true) {
         val event = awaitPointerEvent()
         val change = event.changes.firstOrNull { it.id == down.id } ?: return PressOutcome.Cancel
-        if (change.changedToUpIgnoreConsumed()) return if (change.isConsumed) PressOutcome.Cancel else PressOutcome.Tap
+        if (change.changedToUpIgnoreConsumed()) {
+            if (change.isConsumed) return PressOutcome.Cancel
+            // A tap is this element's own: whatever it sits in must not take it as a tap too.
+            change.consume()
+            return PressOutcome.Tap
+        }
         if (change.isConsumed || (change.position - down.position).getDistance() > slop) return PressOutcome.Cancel
     }
 }
@@ -344,6 +349,8 @@ fun Modifier.pressMenu(
             val slop = viewConfiguration.touchSlop
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
+                // Already taken by something inside the row (its ••• button): the row neither plays nor opens its menu.
+                if (down.isConsumed) return@awaitEachGesture
                 pressed = true
                 try {
                     val early = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { awaitTapOrCancel(down, slop) }
@@ -390,6 +397,8 @@ fun Modifier.menuButton(anchor: Offset = Offset(0f, 30f), spec: () -> MenuSpec?)
             val slop = viewConfiguration.touchSlop
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
+                // The press is the button's: the row around it must not start the song or open its own menu.
+                down.consume()
                 pressed = true
                 try {
                     val early = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { awaitTapOrCancel(down, slop) }
@@ -434,8 +443,8 @@ class MenuFactory(
         val download = connection.downloads.downloads.value[song.id]
         val loggedIn = connection.auth.isLoggedIn.value
         val quick = listOf(
-            MenuAction(tr("Play Next", "Sıradakine Ekle"), Icons.AutoMirrored.Rounded.QueueMusic) { connection.playNext(song) },
-            MenuAction(tr("Play Last", "Sona Ekle"), Icons.AutoMirrored.Rounded.PlaylistAdd) { connection.addToQueue(song) },
+            MenuAction(tr("Play Next", "Sıradaki Olarak Çal"), Icons.AutoMirrored.Rounded.QueueMusic) { connection.playNext(song) },
+            MenuAction(tr("Add to Queue", "Sıraya Ekle"), Icons.AutoMirrored.Rounded.PlaylistAdd) { connection.addToQueue(song) },
             MenuAction(if (isFavorite) tr("Unfavorite", "Favorilerden Çıkar") else tr("Favorite", "Favori"), if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline) {
                 connection.toggleFavorite(song)
             },
@@ -460,11 +469,14 @@ class MenuFactory(
                 com.enes.liquidtube.ui.navigation.PendingNav.partySong.value = song
                 com.enes.liquidtube.ui.navigation.PendingNav.link.value = "partyhost" to ""
             })
-            if (download == null) {
+            // A failed download can be downloaded again (it used to offer only "Cancel Download", forever).
+            if (download == null || download.isFailed) {
                 add(MenuAction(tr("Download", "İndir"), Icons.Rounded.ArrowCircleDown) { connection.downloads.download(listOf(song)) })
             } else {
                 add(MenuAction(if (download.isDone) tr("Remove Download", "İndirmeyi Kaldır") else tr("Cancel Download", "İndirmeyi İptal Et"), Icons.Rounded.RemoveCircleOutline, destructive = download.isDone) {
-                    connection.downloads.remove(song.id)
+                    // A finished download is a file deleted; cancelling one still loading needs no question.
+                    if (download.isDone) Confirm.ask(tr("Remove the download?", "İndirme kaldırılsın mı?"), tr("“%s” is deleted from the phone and streams again when played.", "“%1\$s” telefondan silinir ve çalındığında yeniden akışla gelir.").format(song.title), tr("Remove", "Kaldır")) { connection.downloads.remove(song.id) }
+                    else connection.downloads.remove(song.id)
                 })
             }
         }
@@ -527,6 +539,7 @@ fun OverlayHost(controller: OverlayController, connection: PlayerConnection, bac
     ContextMenuLayer(controller, backdrop)
     PlaylistSheetLayer(controller, connection, backdrop)
     PromptLayer(controller, backdrop)
+    ConfirmHost()
 }
 
 /** Blurred, dimmed copy of the screen behind an overlay; [progress] 0..1 fades it. */
@@ -698,11 +711,12 @@ private fun MenuHairline(inset: androidx.compose.ui.unit.Dp = 0.dp) {
 
 @Composable
 private fun GroupGap() {
+    // Between groups: a thin line, like inside a group but full width (the owner's choice for both apps, over the thick band).
     Box(
         Modifier
             .fillMaxWidth()
-            .height(8.dp)
-            .background(if (AppTheme.colors.isDark) Color.Black.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.045f)),
+            .height(1.dp)
+            .background(AppTheme.colors.separator.copy(alpha = 0.7f)),
     )
 }
 

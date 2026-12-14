@@ -142,7 +142,7 @@ fun MiniPlayer(
             },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Artwork(current.thumbnailUrl, artModifier.size(if (compact) 40.dp else 44.dp), corner = if (compact) 20.dp else 10.dp)
+            Artwork(com.enes.liquidtube.playback.rememberCover(current), artModifier.size(if (compact) 40.dp else 44.dp), corner = if (compact) 20.dp else 10.dp)
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
                 Text(

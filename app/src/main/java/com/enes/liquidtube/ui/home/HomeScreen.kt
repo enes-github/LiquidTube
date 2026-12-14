@@ -130,7 +130,7 @@ fun FeedScreen(
             val auto = connection.downloads.autoIds.value
             val mine = downloaded.filter { it.id !in auto }
             val mix = (downloaded.filter { it.id in auto } + cachedNow.filter { c -> mine.none { it.id == c.id } }).distinctBy { it.id }
-            if (mix.isNotEmpty()) item(key = "offline-mix") { SongShelf(tr("Offline Mix", "Çevrimdışı Miks"), mix, play) }
+            if (mix.isNotEmpty()) item(key = "offline-mix") { SongShelf(tr("Offline Mix", "Çevrimdışı Karışım"), mix, play) }
             if (mine.isNotEmpty()) item(key = "offline-downloads") { SongShelf(tr("Downloaded", "İndirilenler"), mine, play) }
         }
         if (onChip != null && state.chips.isNotEmpty() && online) {
@@ -176,7 +176,7 @@ fun FeedScreen(
         }
 
         when {
-            state.isLoading && state.shelves.isEmpty() -> item { LoadingBox() }
+            state.isLoading && state.shelves.isEmpty() -> item(key = "skeleton") { com.enes.liquidtube.ui.components.SkeletonShelves(3) }   // shelves-shaped, not a spinner
             state.shelves.isEmpty() && !online -> Unit
             state.shelves.isEmpty() -> item {
                 EmptyState(

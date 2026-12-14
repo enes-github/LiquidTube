@@ -93,6 +93,12 @@ class MainActivity : ComponentActivity() {
         playerConnection.onAppForeground()
     }
 
+    override fun onResume() {
+        super.onResume()
+        // "Remove animations" may have changed while away: the motion tokens follow it.
+        com.enes.liquidtube.ui.theme.Motion.read(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)

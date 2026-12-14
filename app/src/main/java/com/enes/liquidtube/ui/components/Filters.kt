@@ -61,7 +61,7 @@ fun <T> FilterChips(
     LaunchedEffect(index) { state.animateScrollToItem((index - 1).coerceAtLeast(0)) }
     LazyRow(
         state = state,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().edgeFade(state),
         contentPadding = PaddingValues(horizontal = edge),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

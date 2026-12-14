@@ -1,6 +1,7 @@
 package com.enes.liquidtube.sync
 
 import androidx.compose.foundation.layout.widthIn
+import com.enes.liquidtube.ui.theme.upperInApp
 import androidx.compose.material.icons.rounded.Celebration
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -105,7 +106,7 @@ internal fun rememberServerSync(): ServerSync {
 @Composable
 internal fun GroupLabel(text: String) {
     Text(
-        text.uppercase(), style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp),
+        text.upperInApp(), style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp),
         color = AppTheme.colors.secondaryLabel, modifier = Modifier.padding(start = 24.dp, end = 20.dp, top = 22.dp, bottom = 7.dp),
     )
 }
@@ -251,6 +252,18 @@ private fun Field(value: String, onChange: (String) -> Unit, hint: String, type:
  * Everything that can be carried on, newest first: this phone's place in the kind you aren't
  * playing (music or podcasts), and each other device's place in both.
  */
+/**
+ * The Continue Listening offers: this phone's places and other devices', newest first, without what is playing now.
+ * The same song from two places is one offer, the newer. At most eight.
+ */
+internal fun continueOffers(here: List<ContinueFrom>, others: List<ContinueFrom>, currentId: String?): List<ContinueFrom> =
+    (here + others)
+        .filter { it.index in it.songs.indices }
+        .sortedByDescending { it.at }
+        .filter { it.songs[it.index].id != currentId }
+        .distinctBy { it.songs[it.index].id }
+        .take(8)
+
 @Composable
 fun ContinueCard() {
     val connection = com.enes.liquidtube.playback.LocalPlayerConnection.current ?: return
@@ -262,12 +275,7 @@ fun ContinueCard() {
         val here = listOf(false, true).filter { current?.episode != it }.mapNotNull { podcast ->
             connection.slot(podcast)?.let { ContinueFrom("", it.songs, it.index, it.positionMs, it.at, podcast, "here") }
         }
-        // The same song from two places is one offer, the newer.
-        (here + if (status.signedIn) sync.others() else emptyList())
-            .sortedByDescending { it.at }
-            .filter { it.songs[it.index].id != current?.id }
-            .distinctBy { it.songs[it.index].id }
-            .take(8)
+        continueOffers(here, if (status.signedIn) sync.others() else emptyList(), current?.id)
     }
     if (offers.isEmpty()) return
     val c = AppTheme.colors
@@ -315,13 +323,15 @@ fun ContinueCard() {
 
 /** A row on the Settings home that leads to an account's own page. */
 @Composable
-fun AccountCard(title: String, subtitle: String, monogram: String, photoUrl: String?, tint: Color, onClick: () -> Unit) {
+fun AccountCard(title: String, subtitle: String, monogram: String, photoUrl: String?, tint: Color, avatarName: String? = null, onClick: () -> Unit) {
     val c = AppTheme.colors
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(44.dp).clip(CircleShape).background(c.fill), contentAlignment = Alignment.Center) {
+        // An account's own avatar (its colour from the name, as in LiquidSurf and on the web), else a monogram.
+        if (avatarName != null) com.enes.liquidtube.ui.components.Avatar(avatarName, 44.dp)
+        else Box(Modifier.size(44.dp).clip(CircleShape).background(c.fill), contentAlignment = Alignment.Center) {
             Text(monogram, style = AppTheme.type.title3.copy(fontWeight = FontWeight.Bold), color = tint)
             photoUrl?.let { coil3.compose.AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
         }
@@ -338,12 +348,15 @@ fun AccountCard(title: String, subtitle: String, monogram: String, photoUrl: Str
 fun LiquidAccountCard(onClick: () -> Unit) {
     val sync = rememberServerSync()
     val status by sync.status.collectAsStateWithLifecycle()
+    // Signed in: "YılanSoft Account" with your avatar and name; signed out: the way in. The same entry as LiquidSurf's.
     AccountCard(
-        title = if (status.signedIn) status.account else tr("Sign in to YılanSoft", "YılanSoft hesabına giriş yap"),
-        subtitle = if (status.signedIn) status.email ?: tr("Syncing with the web player", "Web oynatıcıyla eşitleniyor")
+        title = if (status.signedIn) tr("YılanSoft Account", "YılanSoft Hesabı") else tr("Sign in to YılanSoft", "YılanSoft hesabına giriş yap"),
+        subtitle = if (status.signedIn) listOfNotNull(status.account, status.email).joinToString(" · ")
         else tr("Sync with the web player and back up", "Web oynatıcıyla eşitle ve yedekle"),
-        monogram = if (status.signedIn) status.account.take(1).uppercase() else "Y",
-        photoUrl = null, tint = AppTheme.colors.accent, onClick = onClick,
+        monogram = "Y",
+        photoUrl = null, tint = AppTheme.colors.accent,
+        avatarName = status.account.takeIf { status.signedIn && it.isNotBlank() },
+        onClick = onClick,
     )
 }
 
@@ -476,7 +489,7 @@ fun ColumnScope.LiquidAccountPage() {
             AccountHeader(
                 status.account,
                 if (status.failed) tr("Couldn't reach the server", "Sunucuya ulaşılamadı") else status.email ?: tr("YılanSoft account", "YılanSoft hesabı"),
-                status.account.take(1).uppercase(), null, AppTheme.colors.accent,
+                status.account.take(1).upperInApp(), null, AppTheme.colors.accent,
             )
             message?.let { Problem(it) }
 
@@ -510,7 +523,7 @@ fun ColumnScope.LiquidAccountPage() {
             Group {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("Show My YouTube Music on the Web", "YouTube Music'imi Web'de Göster"), style = AppTheme.type.callout, color = AppTheme.colors.label, modifier = Modifier.weight(1f))
-                    Switch(checked = status.shareYouTube, onCheckedChange = sync::setShareYouTube, colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White))
+                    Switch(checked = status.shareYouTube, onCheckedChange = sync::setShareYouTube, colors = com.enes.liquidtube.ui.components.accentSwitchColors())
                 }
                 RowDivider()
                 ActionRow(tr("Sign In a Browser with QR", "Karekodla Tarayıcıda Giriş"), Icons.Rounded.QrCodeScanner, enabled = !busy, chip = Color(0xFFBF5AF2)) { scan() }
@@ -520,7 +533,9 @@ fun ColumnScope.LiquidAccountPage() {
             PartyAndDevices(sync)
 
             Spacer(Modifier.height(22.dp))
-            Group { ActionRow(tr("Sign Out", "Çıkış Yap"), Icons.AutoMirrored.Rounded.Logout, destructive = true) { sync.signOut() } }
+            Group { ActionRow(tr("Sign Out", "Çıkış Yap"), Icons.AutoMirrored.Rounded.Logout, destructive = true) {
+                com.enes.liquidtube.ui.components.Confirm.signOut("YılanSoft", tr("This phone stops syncing with your account and the web player. Your library stays on the phone.", "Bu telefon hesabınızla ve web oynatıcıyla eşitlemeyi bırakır. Kitaplığınız telefonda kalır.")) { sync.signOut() }
+            } }
         }
     }
 
@@ -683,7 +698,9 @@ private fun PartyAndDevices(sync: ServerSync) {
                 }
                 if (!s.current) {
                     Text(tr("Sign Out", "Çıkış Yap"), style = AppTheme.type.subhead, color = Color(0xFFFF453A),
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { scope.launch { sync.removeSession(s.id); sessions = sync.sessions() } }.padding(8.dp))
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable {
+                            com.enes.liquidtube.ui.components.Confirm.signOut(s.name.ifBlank { tr("that device", "o cihaz") }, tr("That device is signed out of your YılanSoft account and stops syncing.", "O cihazın YılanSoft hesabınızdan çıkışı yapılır ve eşitleme durur.")) { scope.launch { sync.removeSession(s.id); sessions = sync.sessions() } }
+                        }.padding(8.dp))
                 }
             }
         }

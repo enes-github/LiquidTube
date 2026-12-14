@@ -91,6 +91,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -153,6 +154,7 @@ import com.enes.liquidtube.ui.search.SearchScreen
 import com.enes.liquidtube.ui.theme.AppTheme
 import com.enes.liquidtube.ui.theme.chromeGlass
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import com.enes.liquidtube.ui.theme.tr
 import kotlin.math.roundToInt
@@ -166,7 +168,7 @@ private enum class Tab(val icon: ImageVector) {
     Search(Icons.Rounded.Search);
 
         fun label(): String = when (this) {
-        Home -> tr("Home", "Ana Sayfa")
+        Home -> tr("Home", "Anasayfa")   // one word fits its slot in the tab bar
         New -> tr("New", "Yeni")
         Radio -> tr("Radio", "Radyo")
         Podcasts -> tr("Podcasts", "Podcast")
@@ -210,7 +212,9 @@ private val LandMiniHeight = 58.dp
 // look stranded. Cap them to this and let the parent center them, like a phone-sized island.
 private val TabletChromeWidth = 540.dp
 
-private val PushEasing = CubicBezierEasing(0.2f, 0.9f, 0.1f, 1f)
+private val PushEasing = com.enes.liquidtube.ui.theme.Motion.PushEasing
+/** How long after Home has drawn the other tabs are built (see AppScaffold). */
+internal const val TAB_WARM_DELAY_MS = 400L
 private val TabSpring = spring<Float>(dampingRatio = 0.94f, stiffness = 340f)
 
 @Composable
@@ -225,6 +229,17 @@ fun AppScaffold(connection: PlayerConnection) {
 
     // Each tab is a page with its own navigation stack, like iOS.
     val pagerState = rememberPagerState { Tab.entries.size }
+    // Cold start: only the open tab is built first. The other tabs are built once Home has drawn (or after a few
+    // seconds at most) and the main thread has had a moment, so switching tabs stays instant afterwards.
+    var beyondPages by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        if (beyondPages > 0) return@LaunchedEffect
+        androidx.compose.runtime.withFrameNanos { }
+        androidx.compose.runtime.withFrameNanos { }
+        kotlinx.coroutines.withTimeoutOrNull(4_000) { com.enes.liquidtube.ui.launch.Startup.home.first { it } }
+        kotlinx.coroutines.delay(TAB_WARM_DELAY_MS)
+        beyondPages = Tab.entries.size
+    }
     val controllers = Tab.entries.map { rememberNavController() }
     val currentController = controllers[pagerState.currentPage]
     val currentEntry by currentController.currentBackStackEntryAsState()
@@ -298,6 +313,16 @@ fun AppScaffold(connection: PlayerConnection) {
             }
         }
     }
+    // A page of Settings asked for from outside the app's pages (the Friends dialog's Sign In): opened in the open tab.
+    LaunchedEffect(Unit) {
+        PendingNav.settings.collect { route ->
+            if (route != null) {
+                nowPlayingOpen = false
+                controllers[pagerState.currentPage].navigate(route) { launchSingleTop = true }
+                PendingNav.settings.value = null
+            }
+        }
+    }
     // A shared playlist (from a link, or opened from the Library) is a page of its own.
     LaunchedEffect(Unit) {
         PendingNav.link.collect { link ->
@@ -344,6 +369,7 @@ fun AppScaffold(connection: PlayerConnection) {
         LocalPlayerConnection provides connection,
         LocalBottomInset provides bottomInset,
         LocalNavActions provides navActions,
+        com.enes.liquidtube.ui.components.LocalRowStates provides com.enes.liquidtube.ui.components.rememberRowStates(connection),
         LocalOverlay provides overlay,
         LocalMenus provides menus,
     ) {
@@ -400,7 +426,10 @@ fun AppScaffold(connection: PlayerConnection) {
                                 }
                             },
                     ) {
-                        CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides tabBack[page]) {
+                        // Only the open tab, and only while Now Playing does not cover it, runs endless animations: a page beside
+                        // it (kept composed for instant switching) would otherwise redraw unseen, and the glass with it.
+                        val pageActive by remember(page) { androidx.compose.runtime.derivedStateOf { pagerState.currentPage == page && !nowPlayingOpen } }
+                        CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides tabBack[page], com.enes.liquidtube.ui.components.LocalPageActive provides pageActive) {
                             TabNavHost(Tab.entries[page], controllers[page])
                         }
                     }
@@ -409,10 +438,12 @@ fun AppScaffold(connection: PlayerConnection) {
                     androidx.compose.foundation.pager.VerticalPager(
                     state = pagerState,
                     userScrollEnabled = false,
-                    beyondViewportPageCount = Tab.entries.size,
+                    beyondViewportPageCount = beyondPages,
                     key = { it },
                     modifier = Modifier
                         .fillMaxSize()
+                        // Under a social page (the link dialog) the pages sit a quarter to the left, as under any page.
+                        .graphicsLayer { translationX = com.enes.liquidtube.sync.SocialBack.underShift(size.width, com.enes.liquidtube.sync.SocialBack.under.floatValue) }
                         .then(if (landscape) Modifier.padding(start = railSpace, end = endInset) else Modifier)
                         .nestedScroll(scrollConnection)
                         .glassSource(backdrop, c.background),
@@ -422,10 +453,12 @@ fun AppScaffold(connection: PlayerConnection) {
                     HorizontalPager(
                     state = pagerState,
                     userScrollEnabled = false,
-                    beyondViewportPageCount = Tab.entries.size,
+                    beyondViewportPageCount = beyondPages,
                     key = { it },
                     modifier = Modifier
                         .fillMaxSize()
+                        // Under a social page (the link dialog) the pages sit a quarter to the left, as under any page.
+                        .graphicsLayer { translationX = com.enes.liquidtube.sync.SocialBack.underShift(size.width, com.enes.liquidtube.sync.SocialBack.under.floatValue) }
                         .then(if (landscape) Modifier.padding(start = railSpace, end = endInset) else Modifier)
                         .nestedScroll(scrollConnection)
                         .glassSource(backdrop, c.background),
@@ -454,7 +487,9 @@ fun AppScaffold(connection: PlayerConnection) {
                     transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(260)) },
                     label = "nowPlaying",
                 ) { open ->
-                    val boundsSpec = spring<Rect>(dampingRatio = 0.86f, stiffness = 360f)
+                    // A finite morph on the app's page timing: a spring this soft kept the shared transition running for most of a
+                    // second after opening, and while it ran the cover was drawn in the overlay, apart from a swipe on the sheet.
+                    val boundsSpec = tween<Rect>(400, easing = PushEasing)
                     val container = Modifier.sharedBounds(
                         rememberSharedContentState("np-container"),
                         animatedVisibilityScope = this@AnimatedContent,
@@ -666,6 +701,9 @@ private fun TabNavHost(tab: Tab, controller: NavHostController) {
         composable(com.enes.liquidtube.ui.account.SettingsRoute.GENERAL) {
             Page { com.enes.liquidtube.ui.account.GeneralSettingsScreen(onBack = { controller.popBackStack() }) }
         }
+        composable(com.enes.liquidtube.ui.account.SettingsRoute.LANGUAGE) {
+            Page { com.enes.liquidtube.ui.account.LanguageSettingsScreen(onBack = { controller.popBackStack() }) }
+        }
         composable(com.enes.liquidtube.ui.account.SettingsRoute.ABOUT) {
             Page { com.enes.liquidtube.ui.account.AboutSettingsScreen(onBack = { controller.popBackStack() }) }
         }
@@ -701,14 +739,33 @@ private fun Page(content: @Composable () -> Unit) {
 internal fun Modifier.pageBackground(): Modifier {
     val c = AppTheme.colors
     val id = com.enes.liquidtube.ui.theme.LocalWash.current
-    val wash = com.enes.liquidtube.ui.theme.Backgrounds.list.firstOrNull { it.id == id }
+    val fade = com.enes.liquidtube.ui.theme.LocalWashFade.current
+    val bg = c.background
+    val accent = c.accent
+    fun find(wid: String?) = com.enes.liquidtube.ui.theme.Backgrounds.list.firstOrNull { it.id == wid }
+    val target = find(fade?.to ?: id)
+    val before = find(fade?.from)
     // Judged by the background itself, so it follows whichever theme is showing.
-    val dark = c.background.red + c.background.green + c.background.blue < 1.5f
-    if (wash == null) return background(c.background)
-    return background(com.enes.liquidtube.ui.theme.Backgrounds.base(wash, c.background, dark))
-        // Cut off at the page's own edges: the glows are circles bigger than the screen, and a page sliding away
-        // (a back swipe) is drawn on top of the one under it, so its glow would wash over the whole screen until it left.
-        .drawBehind { clipRect { with(com.enes.liquidtube.ui.theme.Backgrounds) { paint(wash, c.accent, dark) } } }
+    val dark = bg.red + bg.green + bg.blue < 1.5f
+    fun androidx.compose.ui.graphics.drawscope.DrawScope.wash(w: com.enes.liquidtube.ui.theme.Wash?) {
+        drawRect(w?.let { com.enes.liquidtube.ui.theme.Backgrounds.base(it, bg, dark) } ?: bg)
+        if (w != null) with(com.enes.liquidtube.ui.theme.Backgrounds) { paint(w, accent, dark) }
+    }
+    // Cut off at the page's own edges: the glows are circles bigger than the screen, and a page sliding away
+    // (a back swipe) is drawn on top of the one under it, so its glow would wash over the whole screen until it left.
+    // A new background crossfades in over the old one (progress read while drawing: no recomposition per frame).
+    return drawBehind {
+        clipRect {
+            val p = fade?.progress?.invoke() ?: 1f
+            if (p >= 1f || fade == null) wash(target)
+            else {
+                wash(before)
+                drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(Offset.Zero, size), androidx.compose.ui.graphics.Paint().apply { alpha = p })
+                wash(target)
+                drawContext.canvas.restore()
+            }
+        }
+    }
 }
 
 // ----------------------------------------------------------------- chrome
@@ -753,13 +810,15 @@ private fun BottomChrome(
                     visible = hasSong,
                     enter = fadeIn() + scaleIn(initialScale = 0.9f),
                     exit = fadeOut() + scaleOut(targetScale = 0.9f),
-                    modifier = Modifier.offset(x = miniX, y = miniY),
+                    // The chrome's sizes and places are read while laying out, not composing: the minimize spring then
+                    // moves things every frame without recomposing the whole bar.
+                    modifier = Modifier.offset { IntOffset(miniX.roundToPx(), miniY.roundToPx()) },
                 ) {
                     MiniPlayer(
                         connection = connection,
                         backdrop = backdrop,
                         onExpand = onOpenPlayer,
-                        modifier = miniModifier.width(miniW).height(miniH),
+                        modifier = miniModifier.animatedSize({ miniW }, { miniH }),
                         artModifier = miniArtModifier,
                         compact = minimized,
                     )
@@ -772,7 +831,7 @@ private fun BottomChrome(
                     onSelect = onSelect,
                     onPreview = onPreview,
                     onExpand = onExpandBar,
-                    modifier = Modifier.align(Alignment.BottomStart).width(tabWidth).height(rowHeight),
+                    modifier = Modifier.align(Alignment.BottomStart).animatedSize({ tabWidth }, { rowHeight }),
                 )
 
                 GlassCircleButton(
@@ -781,7 +840,7 @@ private fun BottomChrome(
                     description = "Search",
                     selected = pagerState.targetPage == Tab.Search.ordinal,
                     onClick = { onSelect(Tab.Search.ordinal) },
-                    modifier = Modifier.align(Alignment.BottomEnd).size(rowHeight),
+                    modifier = Modifier.align(Alignment.BottomEnd).animatedSize({ rowHeight }, { rowHeight }),
                 )
             }
         }
@@ -924,8 +983,10 @@ private fun TabRow(
                     .shadow((10 * lift).dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f))
                     .clip(CircleShape)
                     .background(
-                        if (c.isDark) Color.White.copy(alpha = 0.16f + 0.08f * lift)
-                        else Color.Black.copy(alpha = 0.08f - 0.04f * lift)
+                        // A little stronger than before: over coloured pages (Radio's red) the accent label on a faint
+                        // highlight was hard to read.
+                        if (c.isDark) Color.White.copy(alpha = 0.22f + 0.08f * lift)
+                        else Color.Black.copy(alpha = 0.11f - 0.04f * lift)
                     )
                     .border((0.8f * lift).dp, Color.White.copy(alpha = 0.6f * lift), CircleShape),
             )
@@ -1194,9 +1255,19 @@ object PendingNav {
     val partySong = kotlinx.coroutines.flow.MutableStateFlow<com.enes.innertube.models.SongItem?>(null)
     /** A screen inside the link dialog that can step back on its own first (Friends' Add Friend page); true when it did. */
     var innerBack: (() -> Boolean)? = null
+    /** A Settings route to open (e.g. the YılanSoft account page), once. */
+    val settings = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     /** Which tab of the guest screen to open on (2 = Add songs), once. */
     val partyTab = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
 }
 
 /** [remember] = false for genre tiles, which record themselves rather than as a typed search. */
 data class PendingSearch(val query: String, val remember: Boolean = true)
+
+/** A fixed size given by lambdas read during layout (for animated sizes: no recomposition per frame). */
+private fun Modifier.animatedSize(width: () -> Dp, height: () -> Dp): Modifier = layout { measurable, _ ->
+    val w = width().roundToPx().coerceAtLeast(0)
+    val h = height().roundToPx().coerceAtLeast(0)
+    val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(w, h))
+    layout(w, h) { placeable.place(0, 0) }
+}

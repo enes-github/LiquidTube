@@ -50,6 +50,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -113,13 +116,13 @@ data class FriendParty(val code: String, val name: String, val state: String, va
 data class Friend(val name: String, val shares: Boolean, val now: SongItem?, val last: SongItem?, val party: FriendParty? = null)
 data class Friends(val share: Boolean, val friends: List<Friend>, val incoming: List<String>, val outgoing: List<String>)
 
-private fun JsonObject.text(key: String) = this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
-private fun JsonObject.flag(key: String) = this[key]?.jsonPrimitive?.booleanOrNull == true
+private fun JsonObject.text(key: String) = this[key]?.prim?.contentOrNull.orEmpty()
+private fun JsonObject.flag(key: String) = this[key]?.prim?.booleanOrNull == true
 private fun JsonObject.objects(key: String) = (this[key] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-private fun JsonObject.strings(key: String) = (this[key] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull }
+private fun JsonObject.strings(key: String) = (this[key] as? JsonArray).orEmpty().mapNotNull { it.prim?.contentOrNull }
 
 suspend fun ServerSync.sharedPlaylists(): List<SharedSummary> = api("/collab").objects("lists").map {
-    SharedSummary(it.text("id"), it.text("title"), it.text("by"), it.flag("mine"), it["songs"]?.jsonPrimitive?.intOrNull ?: 0, it.text("thumbnailUrl").ifEmpty { null }, it.strings("covers"), it.strings("members"), it.flag("private"), it.text("cover").ifEmpty { null })
+    SharedSummary(it.text("id"), it.text("title"), it.text("by"), it.flag("mine"), it["songs"]?.prim?.intOrNull ?: 0, it.text("thumbnailUrl").ifEmpty { null }, it.strings("covers"), it.strings("members"), it.flag("private"), it.text("cover").ifEmpty { null })
 }
 
 suspend fun ServerSync.sharedPlaylist(id: String): SharedPlaylist {
@@ -133,7 +136,7 @@ suspend fun ServerSync.sharedPlaylist(id: String): SharedPlaylist {
 suspend fun ServerSync.createShared(title: String, songs: List<SongItem>): String =
     api("/collab", buildJsonObject {
         put("title", title)
-        put("songs", JsonArray(songs.take(500).map { it.json() }))
+        put("songs", JsonArray(Outbound.songs(songs).take(500).map { it.json() }))
     }).text("id")
 
 suspend fun ServerSync.sharedAction(id: String, action: String, body: JsonObject = buildJsonObject { }) { api("/collab/$id/$action", body) }
@@ -144,16 +147,20 @@ suspend fun ServerSync.setCover(id: String, cover: String?) = sharedAction(id, "
 /** Adds a friend straight into the playlist. */
 suspend fun ServerSync.invite(id: String, username: String) = sharedAction(id, "invite", buildJsonObject { put("username", username) })
 internal fun shareLink(id: String) = "https://yilansoft.com/liquidtube/webplayer/together/$id"
-suspend fun ServerSync.addToShared(id: String, song: SongItem) = sharedAction(id, "add", buildJsonObject { put("song", song.json()) })
+suspend fun ServerSync.addToShared(id: String, song: SongItem) { if (Outbound.allowed(song.id)) sharedAction(id, "add", buildJsonObject { put("song", song.json()) }) }
 
-suspend fun ServerSync.friends(): Friends {
-    val r = api("/friends")
+suspend fun ServerSync.friends(): Friends = parseFriends(friendsRaw())
+
+/** The /friends answer as sent, so a page can keep it ([FriendsCache]) and read it with [parseFriends]. */
+suspend fun ServerSync.friendsRaw(): JsonObject = api("/friends")
+
+internal fun parseFriends(r: JsonObject): Friends {
     // "now" wraps the song with where it is; "last" is the song itself.
     fun JsonObject.songAt(key: String) = (this[key] as? JsonObject)?.let { (it["song"] as? JsonObject ?: it).song() }
     return Friends(
         r.flag("share"),
         r.objects("friends").map { f ->
-            val party = (f["party"] as? JsonObject)?.let { FriendParty(it.text("code"), it.text("name"), it.text("state"), it["listeners"]?.jsonPrimitive?.intOrNull ?: 1, it.text("mode") == "group") }
+            val party = (f["party"] as? JsonObject)?.let { FriendParty(it.text("code"), it.text("name"), it.text("state"), it["listeners"]?.prim?.intOrNull ?: 1, it.text("mode") == "group") }
             Friend(f.text("username"), f.flag("shares"), f.songAt("now"), f.songAt("last"), party)
         },
         r.strings("incoming"), r.strings("outgoing"),
@@ -251,222 +258,15 @@ private fun Field(value: String, hint: String, onChange: (String) -> Unit, onDon
     )
 }
 
-/**
- * A LiquidTube playlist, built like any other playlist page: cover, title, Play and Shuffle, then who is in it,
- * then the songs (with who added each) and suggestions from YouTube Music. Friends can be invited to add to it.
- */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-internal fun ColumnScope.SharedPlaylistPage(id: String, connection: PlayerConnection, close: () -> Unit) {
-    val sync = rememberServerSync()
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val c = AppTheme.colors
-    val overlay = LocalOverlay.current
-    val status by sync.status.collectAsStateWithLifecycle()
-    val bump by sync.together.collectAsStateWithLifecycle()
-    var list by remember(id) { mutableStateOf<SharedPlaylist?>(null) }
-    var gone by remember(id) { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    var adding by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    var found by remember { mutableStateOf(emptyList<SongItem>()) }
-    var suggestions by remember(id) { mutableStateOf<List<SongItem>?>(null) }
-    // Reading doesn't count as a change, so our own changes bump `together` and land here too.
-    val mineKey = id.takeIf { it.startsWith(MINE) }?.removePrefix(MINE)
-    val accountLists = SyncedPlaylists.accounts
-    LaunchedEffect(id, bump, status.signedIn, accountLists) {
-        if (mineKey != null) {
-            // The account's own playlist: it is right here, and goes to the web player and the other phones by itself.
-            val own = accountLists.firstOrNull { it.id == mineKey }
-            if (own == null) gone = true
-            else { list = SharedPlaylist(own.title, status.account, true, true, emptyList(), own.songs.map { it to status.account }); gone = false; problem = null }
-        } else {
-            runCatching { sync.sharedPlaylist(id) }.onSuccess { list = it; gone = false; problem = null }
-                .onFailure { if ((it as? ServerApi.HttpError)?.code == 404) gone = true else problem = failed(it) }
-        }
-    }
-    fun act(then: () -> Unit = {}, work: suspend () -> Unit) {
-        scope.launch { runCatching { work() }.onSuccess { problem = null; then() }.onFailure { problem = failed(it) } }
-    }
-
-    val shown = list
-    val songs = shown?.songs?.map { it.first }.orEmpty()
-    // Inviting: a playlist made with friends just shares its link. One on your own account is moved into a shared
-    // one first (its songs go with it), so friends can add to it; it stays among your playlists, with their pictures.
-    val collaborate = {
-        val now = shown
-        if (now != null) {
-            if (mineKey == null) share(context, "https://yilansoft.com/liquidtube/webplayer/together/$id", now.title)
-            else overlay.prompt(PromptSpec(
-                title = tr("Collaborate", "İşbirliği Yap"),
-                message = tr("Friends can add to a playlist once it is shared. This one becomes a shared playlist, with the same songs, and you get its link to send.", "Arkadaşlar, liste paylaşıldıktan sonra ekleme yapabilir. Bu liste aynı şarkılarla paylaşılan bir listeye dönüşür ve göndermeniz için bağlantısı verilir."),
-                initial = now.title, placeholder = now.title, confirm = tr("Share", "Paylaş"),
-                onConfirm = { name ->
-                    act {
-                        val made = sync.createShared(name.ifBlank { now.title }, songs)
-                        sync.deleteAccountPlaylist(mineKey)
-                        com.enes.liquidtube.ui.navigation.PendingNav.link.value = "together" to made
-                        share(context, "https://yilansoft.com/liquidtube/webplayer/together/$made", name.ifBlank { now.title })
-                    }
-                },
-            ))
-        }
-    }
-    // Suggestions come from YouTube Music and follow what is in the playlist.
-    val songKey = songs.joinToString(",") { it.id }
-    LaunchedEffect(shown?.title, songKey) {
-        if (shown != null) suggestions = runCatching { connection.suggestForPlaylist(shown.title, songs) }.getOrDefault(emptyList())
-    }
-
-    Box(Modifier.weight(1f).fillMaxWidth()) {
-        TintedBackdrop(songs.firstOrNull()?.thumbnailUrl)
-        when {
-            gone -> Status(tr("This link doesn't work any more.", "Bu bağlantı artık çalışmıyor."))
-            shown == null -> Status(problem ?: tr("Loading…", "Yükleniyor…"))
-            else -> LazyColumn(Modifier.fillMaxSize()) {
-                item(key = "header") {
-                    val people = listOf(shown.by) + shown.members
-                    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 54.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        PlaylistCover(
-                            songs.mapNotNull { it.thumbnailUrl }.distinct().take(4),
-                            Modifier.size(210.dp),
-                        )
-                        Spacer(Modifier.height(20.dp))
-                        Text(shown.title, style = AppTheme.type.title1.copy(fontSize = 26.sp, lineHeight = 31.sp), color = c.label, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 28.dp))
-                        Text(
-                            if (people.size > 1) tr("With %s", "%s ile").format(people.take(3).joinToString(", ")) else tr("By %s", "%s'in").format(shown.by),
-                            style = AppTheme.type.title3.copy(fontWeight = FontWeight.Medium), color = c.accent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 28.dp, vertical = 3.dp),
-                        )
-                        Text(
-                            tr("%d SONGS", "%d ŞARKI").format(songs.size),
-                            style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp), color = c.secondaryLabel,
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        PlayActionRow(
-                            onPlay = if (songs.isNotEmpty()) ({ connection.play(songs); close() }) else null,
-                            left = SideAction(Icons.Rounded.Shuffle, tr("Shuffle", "Karıştır"), enabled = songs.isNotEmpty()) { connection.shufflePlay(songs); close() },
-                            right = SideAction(Icons.Rounded.PersonAdd, tr("Collaborate", "İşbirliği Yap")) { collaborate() },
-                        )
-                        // Who is in it, right under Play.
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                        ) {
-                            people.forEach { who ->
-                                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(62.dp)) {
-                                    Avatar(who, 46.dp)
-                                    Text(who, style = AppTheme.type.caption, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                                }
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(62.dp).bounceClick { collaborate() }) {
-                                Box(Modifier.size(46.dp).clip(CircleShape).background(c.fill), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.PersonAdd, tr("Invite", "Davet Et"), tint = c.accent, modifier = Modifier.size(22.dp))
-                                }
-                                Text(tr("Invite", "Davet Et"), style = AppTheme.type.caption, color = c.accent, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
-                            }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        androidx.compose.foundation.layout.FlowRow(
-                            Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            if (status.signedIn) PlaylistPill(if (adding) Icons.Rounded.Check else Icons.Rounded.Add, if (adding) tr("Done", "Bitti") else tr("Add Songs", "Şarkı Ekle"), accent = !adding, active = adding) { adding = !adding }
-                            if (status.signedIn && !shown.member) PlaylistPill(Icons.Rounded.Add, tr("Save to Library", "Kitaplığa Kaydet")) { act { sync.sharedAction(id, "join") } }
-                            if (shown.mine) {
-                                PlaylistPill(Icons.Rounded.Edit, tr("Rename", "Yeniden Adlandır")) {
-                                    overlay.prompt(PromptSpec(
-                                        title = tr("Rename Playlist", "Çalma Listesini Yeniden Adlandır"), initial = shown.title, placeholder = shown.title, confirm = tr("Rename", "Yeniden Adlandır"),
-                                        onConfirm = { name ->
-                                            if (name.isNotBlank()) act {
-                                                if (mineKey != null) sync.changeAccountPlaylist(mineKey) { it.copy(title = name) }
-                                                else sync.sharedAction(id, "rename", buildJsonObject { put("title", name) })
-                                            }
-                                        },
-                                    ))
-                                }
-                                PlaylistPill(Icons.Rounded.Delete, tr("Delete", "Sil")) {
-                                    overlay.prompt(PromptSpec(
-                                        title = tr("Delete Playlist?", "Liste Silinsin mi?"), message = if (mineKey != null) tr("It is deleted from your account, on every device.", "Hesabınızdan, tüm cihazlarda silinir.") else tr("It is deleted for everyone in it.", "Listedeki herkes için silinir."),
-                                        confirm = tr("Delete", "Sil"), destructive = true,
-                                        onConfirm = { act(then = close) { if (mineKey != null) sync.deleteAccountPlaylist(mineKey) else sync.sharedAction(id, "delete") } },
-                                    ))
-                                }
-                            } else if (shown.member) PlaylistPill(Icons.Rounded.RemoveCircleOutline, tr("Leave", "Ayrıl")) { act(then = close) { sync.sharedAction(id, "leave") } }
-                        }
-                        problem?.let { Status(it) }
-                        if (!status.signedIn) Status(tr("Sign in to YılanSoft to add songs.", "Şarkı eklemek için YılanSoft hesabına giriş yapın."))
-                    }
-                }
-                if (adding) {
-                    item(key = "search") {
-                        val search = {
-                            if (query.isNotBlank()) scope.launch {
-                                runCatching { withContext(Dispatchers.IO) { InnerTube.searchSongs(query) } }.onSuccess { found = it }
-                                    .onFailure { problem = tr("Couldn't load songs", "Şarkılar yüklenemedi") }
-                            }
-                            Unit
-                        }
-                        Field(query, tr("Search for a song", "Şarkı ara"), { query = it }, search, Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth())
-                    }
-                    val there = songs.map { it.id }.toSet()
-                    items(found, key = { "f-" + it.id }) { song ->
-                        SongRow(song, onClick = { connection.play(listOf(song), 0) }, trailing = { AddCircle(song.id in there) { if (song.id !in there) act { sync.addSongsTo(id, listOf(song)) } } })
-                    }
-                }
-                if (songs.isEmpty() && !adding) item(key = "empty") { Status(tr("No songs yet. Add some, or pick from the suggestions below.", "Henüz şarkı yok. Ekleyin veya aşağıdaki önerilerden seçin.")) }
-                val seen = HashMap<String, Int>()
-                val keys = shown.songs.map { (s, _) -> "${s.id}#${seen.merge(s.id, 1, Int::plus)}" }
-                itemsIndexed(shown.songs, key = { i, _ -> keys[i] }) { i, (song, addedBy) ->
-                    val mayRemove = shown.mine || (status.signedIn && addedBy == status.account)
-                    SongRow(
-                        song, onClick = { connection.play(songs, i); close() }, showDivider = i != shown.songs.lastIndex,
-                        line = listOf(song.artists, if (addedBy.isNotBlank()) tr("Added by %s", "Ekleyen: %s").format(addedBy) else "").filter { it.isNotBlank() }.joinToString(" · "),
-                        menuExtra = if (mayRemove) listOf(MenuAction(tr("Remove from Playlist", "Çalma Listesinden Kaldır"), Icons.Rounded.RemoveCircleOutline, destructive = true) {
-                            act {
-                                if (mineKey != null) sync.changeAccountPlaylist(mineKey) { it.copy(songs = it.songs.filterNot { s -> s.id == song.id }) }
-                                else sync.sharedAction(id, "remove", buildJsonObject { put("songId", song.id) })
-                            }
-                        }) else emptyList(),
-                    )
-                }
-                if (status.signedIn) {
-                    item(key = "suggest-header") {
-                        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 18.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(tr("Suggested Songs", "Önerilen Şarkılar"), style = AppTheme.type.title3.copy(fontWeight = FontWeight.Bold), color = c.label)
-                                Text(
-                                    if (songs.isEmpty()) tr("Based on the name and what you listen to", "Ada ve dinlediklerinize göre") else tr("From YouTube Music, based on what's in it", "YouTube Music'ten, içindekilere göre"),
-                                    style = AppTheme.type.footnote, color = c.secondaryLabel,
-                                )
-                            }
-                            Box(Modifier.size(40.dp).clip(CircleShape).bounceClick { scope.launch { suggestions = null; suggestions = runCatching { connection.suggestForPlaylist(shown.title, songs) }.getOrDefault(emptyList()).shuffled() } }, contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Refresh, tr("More Suggestions", "Daha Fazla Öneri"), tint = c.accent, modifier = Modifier.size(22.dp))
-                            }
-                        }
-                    }
-                    val offer = suggestions
-                    if (offer == null) item(key = "suggest-loading") { Status(tr("Loading…", "Yükleniyor…")) }
-                    else items(offer.take(10), key = { "s-" + it.id }) { song ->
-                        SongRow(song, onClick = { connection.play(listOf(song), 0) }, trailing = {
-                            AddCircle { act { sync.addSongsTo(id, listOf(song)); suggestions = suggestions?.filterNot { it.id == song.id } } }
-                        })
-                    }
-                }
-                item { Spacer(Modifier.height(60.dp)) }
-            }
-        }
-        Box(
-            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp).size(40.dp).clip(CircleShape).background(c.fill).bounceClick { close() },
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.Close, tr("Close", "Kapat"), tint = c.label, modifier = Modifier.size(20.dp)) }
-    }
-}
-
 @Composable
 private fun Heading(text: String) =
     Text(text, style = AppTheme.type.title3.copy(fontWeight = FontWeight.ExtraBold, fontSize = 21.sp), color = AppTheme.colors.label, modifier = Modifier.padding(start = 24.dp, top = 24.dp, bottom = 10.dp))
 
 /** Approve and deny as two round buttons, so a name and a line under it have room beside them. */
+/** Asks before declining a friend request. */
+internal fun declineFriend(who: String, then: () -> Unit) =
+    com.enes.liquidtube.ui.components.Confirm.ask(tr("Decline the request from %s?", "%1\$s kullanıcısının isteği reddedilsin mi?").format(who), tr("You won’t become friends. They can send a new request later.", "Arkadaş olmazsınız. Daha sonra yeni bir istek gönderebilirler."), tr("Decline", "Reddet"), then)
+
 @Composable
 internal fun AnswerButtons(onDeny: () -> Unit, onApprove: () -> Unit) {
     GlassRound(Icons.Rounded.Close, tr("Deny", "Reddet"), size = 38.dp, onClick = onDeny)
@@ -489,9 +289,10 @@ private fun Person(who: String, actions: @Composable () -> Unit) =
 @Composable
 private fun FriendsBar(title: String, onBack: (() -> Unit)?, onAdd: (() -> Unit)?, close: () -> Unit) {
     val c = AppTheme.colors
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        GlassRound(Icons.Rounded.ChevronLeft, tr("Back", "Geri"), onClick = onBack ?: close)
-        Spacer(Modifier.width(14.dp))
+    // The same back button and title row as every other page.
+    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 20.dp, top = SocialTop, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        SocialBackButton(onBack ?: close)
+        Spacer(Modifier.width(com.enes.liquidtube.ui.components.BackTitleInset - 14.dp - 44.dp))
         Text(title, style = AppTheme.type.largeTitle, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         androidx.compose.animation.AnimatedVisibility(visible = onAdd != null, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150))) {
             GlassRound(Icons.Rounded.PersonAdd, tr("Add Friend", "Arkadaş Ekle"), tint = c.accent, onClick = { onAdd?.invoke() })
@@ -506,16 +307,24 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
     val c = AppTheme.colors
     val status by sync.status.collectAsStateWithLifecycle()
     val bump by sync.together.collectAsStateWithLifecycle()
-    var data by remember { mutableStateOf<Friends?>(null) }
+    val context = LocalContext.current
+    // What was last seen opens at once (then updates in place); with nothing saved, placeholders until it arrives.
+    var data by remember { mutableStateOf(FriendsCache.friends(context)) }
+    val startedEmpty = remember { data == null }
+    var share by remember { mutableStateOf(firstShare(data, FriendsCache.share(context))) }
     var name by remember { mutableStateOf("") }
     var note by remember { mutableStateOf<String?>(null) }
-    // Your own party, even when nobody has come or been invited yet.
-    var myParty by remember { mutableStateOf<JsonObject?>(null) }
+    // Your own party, even when nobody has come or been invited yet: known before the first frame from what this phone
+    // hosts now, or the saved answer; unknown only on a first visit (a placeholder card, never a wrong "Start").
+    var myParty by remember { mutableStateOf(firstPartyGuess(sync.hostingParty, sync.hostingGroup, FriendsCache.party(context))) }
     LaunchedEffect(status.signedIn, bump) {
         // Looked at again every little while: what friends play moves on.
         while (status.signedIn) {
-            runCatching { sync.friends() }.onSuccess { data = it }.onFailure { note = failed(it) }
-            myParty = runCatching { sync.partyMine() }.getOrNull()
+            runCatching { sync.friendsRaw() }.onSuccess { raw ->
+                FriendsCache.saveFriends(context, raw)
+                parseFriends(raw).let { data = it; share = it.share }
+            }.onFailure { note = failed(it) }
+            runCatching { sync.partyMine() }.onSuccess { myParty = it?.let { p -> PartyGuess.Hosting(p) } ?: PartyGuess.None }
             delay(15_000)
         }
     }
@@ -540,10 +349,15 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
     val radioNow = onAirNow != null || playingNow?.id?.let(com.enes.liquidtube.data.RadioLive::isLive) == true
     val radioNote = tr("Stop the radio first: they play songs, not a station", "Önce radyoyu durdurun: şarkı çalarlar, istasyon değil")
     // The system back gesture steps out of Add Friend or the requests first, then closes.
+    // Add Friend and the requests are pages a back gesture drags away (Friends showing underneath), like the app's pages.
+    val pageNow = if (adding) 1 else if (requests) 2 else 0
+    val innerPages = remember { androidx.compose.animation.core.SeekableTransitionState(pageNow) }
+    LaunchedEffect(pageNow) { if (innerPages.currentState != pageNow || innerPages.targetState != pageNow) innerPages.animateTo(pageNow) }
     androidx.compose.runtime.SideEffect {
         com.enes.liquidtube.ui.navigation.PendingNav.innerBack = if (adding || requests) ({ adding = false; requests = false; name = ""; true }) else null
+        SocialBack.inner = if (adding || requests) ({ progress -> seekBack(progress, innerPages, 0) { adding = false; requests = false; name = "" } }) else null
     }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { com.enes.liquidtube.ui.navigation.PendingNav.innerBack = null } }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { com.enes.liquidtube.ui.navigation.PendingNav.innerBack = null; SocialBack.inner = null } }
     FriendsBar(
         title = when { adding -> tr("Add Friend", "Arkadaş Ekle"); requests -> tr("Friend Requests", "Arkadaşlık İstekleri"); else -> tr("Friends", "Arkadaşlar") },
         onBack = if (adding || requests) ({ adding = false; requests = false; name = "" }) else null,
@@ -551,15 +365,29 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
         close = close,
     )
     // Add Friend and the requests are pages to the right of the friends: they slide in, and slide back out.
-    androidx.compose.animation.AnimatedContent(
-        targetState = if (adding) 1 else if (requests) 2 else 0,
-        transitionSpec = slideByOrder { p: Int -> p },
+    androidx.compose.animation.core.rememberTransition(innerPages, label = "innerPages").AnimatedContent(
+        // Add Friend and the requests are both one level above Friends (0); between them it is a sideways step.
+        transitionSpec = pageByOrder { p: Int -> if (p == 0) 0 else 1 },
         modifier = Modifier.fillMaxSize(),
-        label = "friendsPages",
     ) { page ->
       Column(Modifier.fillMaxSize()) {
             if (!status.signedIn) {
-                Status(tr("Sign in to YılanSoft in Settings to add friends.", "Arkadaş eklemek için Ayarlar'dan YılanSoft hesabına giriş yapın."))
+                // Signed out: what Friends is for, and the way in, not just a grey line.
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth().frosted().padding(horizontal = 22.dp, vertical = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(78.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF7B61FF), Color(0xFF3EC6FF)))), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Group, null, tint = Color.White, modifier = Modifier.size(38.dp))
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text(tr("Listen with friends", "Arkadaşlarla dinleyin"), style = AppTheme.type.title3.copy(fontWeight = FontWeight.Bold), color = c.label)
+                    Text(
+                        tr("Sign in to your YılanSoft account to add friends, see what they play and listen together.", "Arkadaş eklemek, ne dinlediklerini görmek ve birlikte dinlemek için YılanSoft hesabınıza giriş yapın."),
+                        style = AppTheme.type.subhead, color = c.secondaryLabel, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp),
+                    )
+                    BigAction(tr("Sign In", "Giriş Yap")) {
+                        close()
+                        com.enes.liquidtube.ui.navigation.PendingNav.settings.value = com.enes.liquidtube.ui.account.SettingsRoute.ACCOUNT
+                    }
+                }
                 return@AnimatedContent
             }
             if (page == 1) {
@@ -596,13 +424,15 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
                     if (now != null && now.incoming.isNotEmpty()) {
                         item { Heading(tr("Received", "Gelen")) }
                         items(now.incoming, key = { "r-in-$it" }) { who ->
-                            Person(who) { AnswerButtons({ act { sync.friendAction("remove", who) } }, { act { sync.friendAction("accept", who) } }) }
+                            Person(who) { AnswerButtons({ declineFriend(who) { act { sync.friendAction("remove", who) } } }, { act { sync.friendAction("accept", who) } }) }
                         }
                     }
                     if (now != null && now.outgoing.isNotEmpty()) {
                         item { Heading(tr("Sent", "Gönderilen")) }
                         items(now.outgoing, key = { "r-out-$it" }) { who ->
-                            Person(who) { Action(tr("Cancel", "İptal"), strong = false) { act { sync.friendAction("remove", who) } } }
+                            Person(who) { Action(tr("Cancel", "İptal"), strong = false) {
+                                com.enes.liquidtube.ui.components.Confirm.ask(tr("Withdraw the request to %s?", "%1\$s kullanıcısına gönderilen istek geri çekilsin mi?").format(who), tr("Your friend request is taken back. You can send a new one later.", "Arkadaşlık isteğiniz geri çekilir. Daha sonra yenisini gönderebilirsiniz."), tr("Withdraw", "Geri Çek")) { act { sync.friendAction("remove", who) } }
+                            } }
                         }
                     }
                     note?.let { item { Status(it) } }
@@ -621,39 +451,65 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
                     )
                 }
                 Spacer(Modifier.width(14.dp))
-                Switch(
-                    checked = data?.share == true, enabled = data != null,
-                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759), checkedThumbColor = Color.White),
-                    onCheckedChange = { on -> data = data?.copy(share = on); act { sync.showFriends(on) } },
-                )
+                // Never a guess shown as an answer: until the value is known (saved or from the server) it shows as loading.
+                androidx.compose.animation.Crossfade(share, animationSpec = androidx.compose.animation.core.tween(250), label = "shareSwitch") { known ->
+                    if (known == null) SwitchPlaceholder()
+                    else Switch(
+                        checked = known,
+                        colors = com.enes.liquidtube.ui.components.accentSwitchColors(),
+                        onCheckedChange = { on -> share = on; FriendsCache.saveShare(context, on); data = data?.copy(share = on); act { sync.showFriends(on) } },
+                    )
+                }
             }
             note?.let { Status(it) }
-            val shown = data ?: return@AnimatedContent
-            SocialArt(shown.friends.firstNotNullOfOrNull { (it.now ?: it.last)?.thumbnailUrl })
+            val shown = data
+            SocialArt(shown?.friends?.firstNotNullOfOrNull { (it.now ?: it.last)?.thumbnailUrl })
+            val itemFade = androidx.compose.animation.core.tween<Float>(400, easing = SocialEasing)
+            val itemMove = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(400, easing = SocialEasing)
             LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 72.dp)) {
                 item(key = "together-head") { Heading(tr("Listen together", "Birlikte dinle")) }
                 item(key = "my-party") {
-                    val mine = myParty
-                    val isGroup = mine?.get("mode")?.jsonPrimitive?.contentOrNull == "group"
+                    val guess = myParty
+                    val open = { kind: String -> com.enes.liquidtube.ui.navigation.PendingNav.partySong.value = null; com.enes.liquidtube.ui.navigation.PendingNav.link.value = kind to "" }
+                    // Loading, start or manage: one changes into the other (fade and size), never both shown at once.
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = guess,
+                        contentKey = { hostCardKind(it) },
+                        transitionSpec = {
+                            (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(400, easing = SocialEasing)) togetherWith
+                                androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)))
+                                .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> androidx.compose.animation.core.tween(400, easing = SocialEasing) })
+                        },
+                        label = "hostCard",
+                    ) { g ->
+                    val mine = (g as? PartyGuess.Hosting)?.party
+                    val isGroup = mine?.get("mode")?.prim?.contentOrNull == "group"
                     val members = (mine?.get("members") as? JsonArray).orEmpty().size
                     val asking = (mine?.get("requests") as? JsonArray).orEmpty().size
-                    val open = { kind: String -> com.enes.liquidtube.ui.navigation.PendingNav.partySong.value = null; com.enes.liquidtube.ui.navigation.PendingNav.link.value = kind to "" }
-                    if (mine != null) {
+                    if (g == PartyGuess.Unknown) HostCardPlaceholder()
+                    else if (mine != null) {
                         HostCard(
                             if (isGroup) Icons.Rounded.Group else Icons.Rounded.Celebration,
-                            mine["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: if (isGroup) tr("Your group session", "Grup oturumunuz") else tr("Your party", "Partiniz"),
+                            mine["name"]?.prim?.contentOrNull?.takeIf { it.isNotBlank() } ?: if (isGroup) tr("Your group session", "Grup oturumunuz") else tr("Your party", "Partiniz"),
                             (if (isGroup) tr("Your group session", "Grup oturumunuz") else tr("Your party", "Partiniz")) + " · " + (members + 1) + " " + tr("listening", "dinliyor"),
                             tr("Manage", "Yönet"), true, asking,
                         ) { open(if (isGroup) "grouphost" else "partyhost") }
                     } else {
-                        HostCard(Icons.Rounded.Celebration, tr("Start a party", "Parti başlat"), if (radioNow) radioNote else tr("You play, friends add songs", "Siz çalarsınız, arkadaşlar şarkı ekler"), tr("Start", "Başlat"), false, 0) { open("partyhost") }
-                        HostCard(Icons.Rounded.Group, tr("Start a group session", "Grup oturumu başlat"), if (radioNow) radioNote else tr("Everyone's phone plays the same music, in sync", "Herkesin telefonu aynı müziği eşzamanlı çalar"), tr("Start", "Başlat"), false, 0) { open("grouphost") }
+                        androidx.compose.foundation.layout.Column { HostCard(Icons.Rounded.Celebration, tr("Start a party", "Parti başlat"), if (radioNow) radioNote else tr("You play, friends add songs", "Siz çalarsınız, arkadaşlar şarkı ekler"), tr("Start", "Başlat"), false, 0) { open("partyhost") }
+                        HostCard(Icons.Rounded.Group, tr("Start a group session", "Grup oturumu başlat"), if (radioNow) radioNote else tr("Everyone's phone plays the same music, in sync", "Herkesin telefonu aynı müziği eşzamanlı çalar"), tr("Start", "Başlat"), false, 0) { open("grouphost") } }
+                      }
                     }
+                }
+                // First visit: cards shaped like the real ones until the friends arrive.
+                if (shown == null) {
+                    item(key = "friends-head") { Heading(tr("Friends", "Arkadaşlar")) }
+                    items(3, key = { "ph-$it" }) { FriendCardPlaceholder(Modifier.animateItem(itemFade, itemMove, itemFade)) }
+                    return@LazyColumn
                 }
                 if (shown.incoming.isNotEmpty() || shown.outgoing.isNotEmpty()) {
                     item(key = "requests-row") {
                         Row(
-                            Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().frosted().bounceClick { requests = true }.padding(horizontal = 14.dp, vertical = 14.dp),
+                            Modifier.animateItem(itemFade, itemMove, itemFade).padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().frosted().bounceClick { requests = true }.padding(horizontal = 14.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(Modifier.size(38.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
@@ -670,7 +526,7 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
                         }
                     }
                     items(shown.incoming.take(2), key = { "in-$it" }) { who ->
-                        Person(who) { AnswerButtons({ act { sync.friendAction("remove", who) } }, { act { sync.friendAction("accept", who) } }) }
+                        Box(Modifier.animateItem(itemFade, itemMove, itemFade)) { Person(who) { AnswerButtons({ declineFriend(who) { act { sync.friendAction("remove", who) } } }, { act { sync.friendAction("accept", who) } }) } }
                     }
                     if (shown.incoming.size > 2 || shown.outgoing.isNotEmpty()) item(key = "requests-all") {
                         Text(
@@ -693,10 +549,10 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
                         BigAction(tr("Add a friend", "Arkadaş ekle")) { adding = true; note = null }
                     }
                 }
-                items(shown.friends, key = { it.name }) { friend ->
+                itemsIndexed(shown.friends, key = { _, f -> f.name }) { index, friend ->
                     val song = friend.now ?: friend.last
                     val listening = friend.now != null
-                    Column(Modifier.animateItem().padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().frosted().padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    Column(Modifier.animateItem(itemFade, itemMove, itemFade).riseIn(index, startedEmpty).padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().frosted().padding(horizontal = 16.dp, vertical = 14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             // A ring round the face while they are listening.
                             Box(Modifier.size(56.dp).then(if (listening) Modifier.border(2.5.dp, c.accent, CircleShape) else Modifier).padding(3.dp), contentAlignment = Alignment.Center) { Avatar(friend.name, 48.dp) }
@@ -722,7 +578,9 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
                             Spacer(Modifier.width(2.dp))
                             Icon(
                                 Icons.Rounded.Close, tr("Remove Friend", "Arkadaşlıktan Çıkar"), tint = c.tertiaryLabel,
-                                modifier = Modifier.bounceClick { act { sync.friendAction("remove", friend.name) } }.padding(8.dp).size(20.dp),
+                                modifier = Modifier.bounceClick {
+                                    com.enes.liquidtube.ui.components.Confirm.ask(tr("Remove %s as a friend?", "%1\$s arkadaşlıktan çıkarılsın mı?").format(friend.name), tr("You stop seeing what each other plays and your mixes together end. You can add each other again later.", "Birbirinizin ne dinlediğini artık görmezsiniz ve ortak karışımlarınız biter. Daha sonra yeniden ekleyebilirsiniz."), tr("Remove", "Çıkar")) { act { sync.friendAction("remove", friend.name) } }
+                                }.padding(8.dp).size(20.dp),
                             )
                         }
                         // What they play: its cover, so you see it before you read it.

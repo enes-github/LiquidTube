@@ -79,7 +79,8 @@ class SilenceDetector : TeeAudioProcessor.AudioBufferSink {
 @OptIn(UnstableApi::class)
 class SkipAssist(
     private val player: () -> Player?,
-    private val local: ExoPlayer,
+    /** The active local player (it changes after each crossfade). */
+    private val localNow: () -> ExoPlayer,
     private val detector: SilenceDetector,
     private val repository: MusicRepository,
     private val scope: CoroutineScope,
@@ -127,7 +128,7 @@ class SkipAssist(
             lyricsJob?.cancel()
             lyricsJob = null
             detector.reset()
-            local.skipSilenceEnabled = false
+            localNow().skipSilenceEnabled = false
         }
         if (item == null) return offer(null, null)
         // In a podcast the quiet parts and long openings are the programme; only paid reads go.
@@ -150,7 +151,7 @@ class SkipAssist(
             return
         }
         if (excluded(item.mediaId)) {
-            local.skipSilenceEnabled = false
+            localNow().skipSilenceEnabled = false
             return offer(null, null)
         }
 
@@ -167,8 +168,8 @@ class SkipAssist(
         val position = p.currentPosition
         val segment = segments.firstOrNull { position >= it.start && position < it.end - 1_500 }
         // Silence is only heard on the phone itself, not on a cast speaker.
-        val silent = local.isPlaying && detector.silentMs >= MIN_SILENCE_MS
-        if (detector.silentMs == 0L) local.skipSilenceEnabled = false
+        val silent = localNow().isPlaying && detector.silentMs >= MIN_SILENCE_MS
+        if (detector.silentMs == 0L) localNow().skipSilenceEnabled = false
 
         when {
             segment != null && auto() && p.isPlaying && done.add(segment) -> {
@@ -178,11 +179,11 @@ class SkipAssist(
             }
             segment != null && !auto() -> offer(segment.kind) { player()?.seekTo(segment.end) }
             silent && auto() -> {
-                if (!local.skipSilenceEnabled) onAutoSkip(SkipOffer.Kind.SILENCE)
-                local.skipSilenceEnabled = true
+                if (!localNow().skipSilenceEnabled) onAutoSkip(SkipOffer.Kind.SILENCE)
+                localNow().skipSilenceEnabled = true
                 offer(null, null)
             }
-            silent && !local.skipSilenceEnabled -> offer(SkipOffer.Kind.SILENCE) { local.skipSilenceEnabled = true }
+            silent && !localNow().skipSilenceEnabled -> offer(SkipOffer.Kind.SILENCE) { localNow().skipSilenceEnabled = true }
             else -> offer(null, null)
         }
     }

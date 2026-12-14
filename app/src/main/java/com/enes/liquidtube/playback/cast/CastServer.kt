@@ -81,20 +81,32 @@ class CastServer(private val dataSources: DataSource.Factory) {
     }
 
     private fun serve(out: OutputStream, id: String, range: String?, head: Boolean) {
-        val match = range?.let { RANGE.find(it) }
-        val start = match?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-        val askedEnd = match?.groupValues?.get(2)?.toLongOrNull()
+        // "bytes=a-b", "bytes=a-" or "bytes=-n" (the last n bytes); anything else is no range at all.
+        val match = range?.let { RANGE.find(it) }?.takeIf { it.groupValues[1].isNotEmpty() || it.groupValues[2].isNotEmpty() }
+        val suffix = match != null && match.groupValues[1].isEmpty()
+        var start = if (suffix) 0L else match?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        var askedEnd = if (suffix) null else match?.groupValues?.get(2)?.toLongOrNull()
+        val lastBytes = if (suffix) match!!.groupValues[2].toLongOrNull() else null
 
-        val source = dataSources.createDataSource()
+        var source = dataSources.createDataSource()
         try {
-            val spec = DataSpec.Builder()
-                .setUri(StreamResolver.placeholderUri(id))
-                .setKey(id)
-                .setPosition(start)
-                .build()
-            val remaining = source.open(spec)
-            val total = if (remaining == C.LENGTH_UNSET.toLong()) null else start + remaining
-            if (total != null && start >= total) return status(out, 416, "Range Not Satisfiable", "Content-Range: bytes */$total\r\n")
+            fun open(at: Long): Long = source.open(DataSpec.Builder().setUri(StreamResolver.placeholderUri(id)).setKey(id).setPosition(at).build())
+            var remaining = open(start)
+            var total = if (remaining == C.LENGTH_UNSET.toLong()) null else start + remaining
+            fun unsatisfiable() = status(out, 416, "Range Not Satisfiable", total?.let { "Content-Range: bytes */$it\r\n" }.orEmpty())
+            if (askedEnd != null && askedEnd < start) return unsatisfiable()
+            if (lastBytes != null) {
+                if (lastBytes <= 0L) return unsatisfiable()
+                if (total != null && total - lastBytes > 0) {
+                    start = total - lastBytes
+                    runCatching { source.close() }
+                    source = dataSources.createDataSource()
+                    remaining = open(start)
+                    total = if (remaining == C.LENGTH_UNSET.toLong()) null else start + remaining
+                }
+                askedEnd = null
+            }
+            if (total != null && start >= total) return unsatisfiable()
 
             // Look at the first bytes to tell the speaker what kind of audio this is.
             val first = ByteArray(16 * 1024)
@@ -113,7 +125,7 @@ class CastServer(private val dataSources: DataSource.Factory) {
                 else -> total - 1
             }
             val length = end?.let { it - start + 1 }
-            val partial = range != null && total != null
+            val partial = match != null && total != null
             val header = buildString {
                 append(if (partial) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
                 append("Content-Type: $type\r\n")
@@ -182,7 +194,7 @@ class CastServer(private val dataSources: DataSource.Factory) {
     companion object {
         private const val TAG = "LiquidTube"
         private val VIDEO_ID = Regex("""[A-Za-z0-9_-]{6,20}""")
-        private val RANGE = Regex("""bytes=(\d+)-(\d*)""")
+        private val RANGE = Regex("""bytes=(\d*)-(\d*)""")
 
         /** The phone's address on the Wi-Fi (or Ethernet / hotspot) network. */
         fun lanAddress(): String? = runCatching {

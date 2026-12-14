@@ -285,7 +285,9 @@ fun SearchScreen(onShowMoreHistory: () -> Unit = {}, viewModel: SearchViewModel 
                                 tr("Clear", "Temizle"),
                                 style = AppTheme.type.subhead,
                                 color = c.accent,
-                                modifier = Modifier.clickable { viewModel.clearHistory() }.padding(6.dp),
+                                modifier = Modifier.clickable {
+                                    com.enes.liquidtube.ui.components.Confirm.ask(tr("Clear search history?", "Arama geçmişi temizlensin mi?"), tr("Everything you searched for is removed, here and on your other devices.", "Aradığınız her şey burada ve diğer cihazlarınızda silinir."), tr("Clear", "Temizle")) { viewModel.clearHistory() }
+                                }.padding(6.dp),
                             )
                         }
                     }
@@ -335,7 +337,7 @@ fun SearchScreen(onShowMoreHistory: () -> Unit = {}, viewModel: SearchViewModel 
                     }
                 }
             }
-            state.isLoading && (filtering || state.results.isEmpty) -> item { LoadingBox() }
+            state.isLoading && (filtering || state.results.isEmpty) -> item(key = "skeleton") { com.enes.liquidtube.ui.components.SkeletonRows(8) }
             state.error != null -> item {
                 EmptyState(
                     Icons.Rounded.WifiOff, tr("Couldn't search", "Arama yapılamadı"),

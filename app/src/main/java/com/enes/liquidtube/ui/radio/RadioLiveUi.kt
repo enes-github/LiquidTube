@@ -1,6 +1,8 @@
 package com.enes.liquidtube.ui.radio
 
 import androidx.compose.foundation.background
+import com.enes.liquidtube.ui.theme.capitalizedInApp
+import com.enes.liquidtube.ui.theme.upperInApp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +30,8 @@ import com.enes.liquidtube.ui.collection.SideAction
 import com.enes.liquidtube.ui.collection.PlayActionRow
 import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -91,7 +95,7 @@ internal data class OnAirLook(val name: String, val tagline: String, val colors:
 
 /** How a station looks: the server says its name, line, colours and symbol, in this phone's language. */
 internal fun onAirLook(state: OnAirState): OnAirLook = OnAirLook(
-    state.name.ifBlank { state.id.replaceFirstChar { it.uppercase() } }, state.tagline,
+    state.name.ifBlank { state.id.capitalizedInApp() }, state.tagline,
     state.colors.takeIf { it.size >= 2 }?.map { Color(it) } ?: listOf(Color(0xFF3A3A3C), Color(0xFF8E8E93)),
     when (state.icon) {
         "fire" -> Icons.Rounded.LocalFireDepartment
@@ -228,7 +232,7 @@ private fun StationCover(station: LiveStation?, icon: ImageVector, gradient: Lis
             else Icon(icon, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(84.dp))
         }
         Spacer(Modifier.height(12.dp))
-        Text(caption.uppercase(), style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp), color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp))
+        Text(caption.upperInApp(), style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp), color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp))
     }
 }
 
@@ -250,7 +254,7 @@ internal fun StationList(kind: String, connection: PlayerConnection, close: () -
     val title = when (kind) {
         "fav" -> tr("Your Stations", "İstasyonlarınız")
         "search" -> tr("Live Radio", "Canlı Radyo")
-        else -> genres.firstOrNull { it.second == kind }?.first ?: kind.replaceFirstChar { it.uppercase() }
+        else -> genres.firstOrNull { it.second == kind }?.first ?: kind.capitalizedInApp()
     }
     var query by remember { mutableStateOf("") }
     val saved by RadioLive.favorites.collectAsStateWithLifecycle()
@@ -273,24 +277,32 @@ internal fun StationList(kind: String, connection: PlayerConnection, close: () -
     val current by connection.current.collectAsStateWithLifecycle()
     val (icon, gradient) = when (kind) {
         "fav" -> Icons.Rounded.Favorite to listOf(Color(0xFFFA2D48), Color(0xFFFF6477))
-        "search" -> Icons.Rounded.Search to listOf(Color(0xFF3B5BDB), Color(0xFF5FD4F4))
+        "search" -> Icons.Rounded.Public to listOf(Color(0xFF3B5BDB), Color(0xFF5FD4F4))   // the world's radio, not a search box
         else -> Icons.Rounded.Sensors to gradientFor(title)
     }
     ScreenScaffold(title, onBack = close, backdropUrl = list.firstOrNull { it.favicon.isNotBlank() }?.favicon, backdropGlow = true) {
         item(key = "cover") { StationCover(null, icon, gradient, if (kind == "fav") tr("Saved on this phone", "Bu telefonda kayıtlı") else tr("Live radio from all over the world", "Dünyanın dört bir yanından canlı radyo")) }
-        if (list.isNotEmpty()) item(key = "actions") {
-            PlayActionRow(
-                onPlay = { connection.playLive(list.first(), list) },
-                left = SideAction(Icons.Rounded.Shuffle, tr("Random station", "Rastgele istasyon")) { connection.playLive(list.random(), list) },
-                right = null,
+        // The buttons' place is kept while the stations load (nothing below jumps), and they grow in once there are some.
+        val loading = kind != "fav" && found == null && !failed
+        if (list.isNotEmpty() || loading) item(key = "actions") {
+            val ready = list.isNotEmpty()
+            val shown by androidx.compose.animation.core.animateFloatAsState(
+                if (ready) 1f else 0f, androidx.compose.animation.core.tween(400, easing = com.enes.liquidtube.sync.SocialEasing), label = "liveActions",
             )
+            Box(Modifier.graphicsLayer { alpha = shown; val s = 0.8f + 0.2f * shown; scaleX = s; scaleY = s }) {
+                PlayActionRow(
+                    onPlay = if (ready) ({ connection.playLive(list.first(), list) }) else null,
+                    left = if (ready) SideAction(Icons.Rounded.Shuffle, tr("Random station", "Rastgele istasyon")) { connection.playLive(list.random(), list) } else null,
+                    right = null,
+                )
+            }
         }
         if (kind == "search") item(key = "find") { FindField(query, tr("Station name", "İstasyon adı")) { query = it.take(60) } }
         if (list.isEmpty()) item(key = "empty") {
             when {
                 kind == "fav" -> EmptyState(Icons.Rounded.Favorite, tr("No saved stations yet", "Henüz kayıtlı istasyon yok"), tr("Stations you save appear here.", "Kaydettiğiniz istasyonlar burada görünür."))
                 failed -> EmptyState(Icons.Rounded.Sensors, tr("Couldn’t load stations", "İstasyonlar yüklenemedi"), tr("Try again in a moment.", "Biraz sonra tekrar deneyin."))
-                found == null -> EmptyState(Icons.Rounded.Sensors, tr("Loading…", "Yükleniyor…"), "")
+                found == null -> com.enes.liquidtube.ui.components.SkeletonRows()
                 else -> EmptyState(Icons.Rounded.Search, tr("No stations found.", "İstasyon bulunamadı."), "")
             }
         }

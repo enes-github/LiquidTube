@@ -269,7 +269,7 @@ fun LiquidPlaylistScreen(id: String, onBack: () -> Unit) {
                 },
                 buildList {
                     if (now.mine) add(MenuAction(tr("Delete Playlist", "Listeyi Sil"), Icons.Rounded.Delete, destructive = true) { delete() })
-                    else if (now.member) add(MenuAction(tr("Leave Playlist", "Listeden Ayrıl"), Icons.Rounded.RemoveCircleOutline, destructive = true) { act(then = onBack) { sync.sharedAction(id, "leave") } })
+                    else if (now.member) add(MenuAction(tr("Leave Playlist", "Listeden Ayrıl"), Icons.Rounded.RemoveCircleOutline, destructive = true) { com.enes.liquidtube.ui.components.Confirm.leavePlaylist(now.title) { act(then = onBack) { sync.sharedAction(id, "leave") } } })
                 },
             ).filter { it.isNotEmpty() },
         )
@@ -285,11 +285,12 @@ fun LiquidPlaylistScreen(id: String, onBack: () -> Unit) {
             }
             when {
                 gone -> Text(tr("This playlist isn't available any more.", "Bu liste artık mevcut değil."), style = AppTheme.type.subhead, color = c.secondaryLabel,
-                    modifier = Modifier.statusBarsPadding().padding(top = NavBarHeight + 24.dp, start = 24.dp, end = 24.dp))
+                    modifier = Modifier.statusBarsPadding().padding(top = com.enes.liquidtube.ui.components.HeroTop + 16.dp, start = 24.dp, end = 24.dp))
                 shown == null -> Text(problem ?: tr("Loading…", "Yükleniyor…"), style = AppTheme.type.subhead, color = c.secondaryLabel,
-                    modifier = Modifier.statusBarsPadding().padding(top = NavBarHeight + 24.dp, start = 24.dp, end = 24.dp))
+                    modifier = Modifier.statusBarsPadding().padding(top = com.enes.liquidtube.ui.components.HeroTop + 16.dp, start = 24.dp, end = 24.dp))
                 else -> LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = LocalBottomInset.current + 40.dp)) {
-                    item(key = "top-space") { Spacer(Modifier.statusBarsPadding().height(NavBarHeight + 8.dp)) }
+                    // The cover starts below the floating buttons, which moved down with the shared top gap.
+                    item(key = "top-space") { Spacer(Modifier.statusBarsPadding().height(com.enes.liquidtube.ui.components.HeroTop)) }
                     item(key = "header") {
                         val people = listOf(shown.by) + shown.members
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -411,11 +412,11 @@ fun LiquidPlaylistScreen(id: String, onBack: () -> Unit) {
                             SongRow(
                                 song, onClick = { connection.play(songs, i) }, showDivider = i != shown.songs.lastIndex,
                                 line = listOf(song.artists, if (addedBy.isNotBlank() && !(mineKey != null)) tr("Added by %s", "Ekleyen: %s").format(addedBy) else "").filter { it.isNotBlank() }.joinToString(" · "),
-                                menuExtra = if (mayRemove) listOf(MenuAction(tr("Remove from Playlist", "Çalma Listesinden Kaldır"), Icons.Rounded.RemoveCircleOutline, destructive = true) { removeIt() }) else emptyList(),
+                                menuExtra = if (mayRemove) listOf(MenuAction(tr("Remove from Playlist", "Çalma Listesinden Kaldır"), Icons.Rounded.RemoveCircleOutline, destructive = true) { com.enes.liquidtube.ui.components.Confirm.removeFromPlaylist(song.title) { removeIt() } }) else emptyList(),
                                 // Edit mode: a red minus removes the song, as on a YouTube Music playlist.
                                 leading = if (editing && mayRemove) {
                                     {
-                                        Box(Modifier.size(46.dp).clip(CircleShape).clickable { removeIt() }, contentAlignment = Alignment.Center) {
+                                        Box(Modifier.size(46.dp).clip(CircleShape).clickable { com.enes.liquidtube.ui.components.Confirm.removeFromPlaylist(song.title) { removeIt() } }, contentAlignment = Alignment.Center) {
                                             Box(Modifier.size(24.dp).clip(CircleShape).background(Color(0xFFFF3B30)), contentAlignment = Alignment.Center) {
                                                 Box(Modifier.size(width = 11.dp, height = 2.5.dp).clip(RoundedCornerShape(2.dp)).background(Color.White))
                                             }
@@ -457,8 +458,8 @@ fun LiquidPlaylistScreen(id: String, onBack: () -> Unit) {
             shown?.title.orEmpty(), visible = collapsed, backdrop = backdrop, scrolled = scrolled,
             tint = AppTheme.colors.background.copy(alpha = 0.3f), buttons = PaddingValues(start = 70.dp, end = 130.dp),
         )
-        GlassIconButton(backdrop, Icons.Rounded.ChevronLeft, tr("Back", "Geri"), onBack, Modifier.statusBarsPadding().padding(start = 14.dp, top = 5.dp))
-        Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 14.dp, top = 5.dp)) {
+        GlassIconButton(backdrop, Icons.Rounded.ChevronLeft, tr("Back", "Geri"), onBack, Modifier.statusBarsPadding().padding(start = 14.dp, top = com.enes.liquidtube.ui.components.BackButtonTop))
+        Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 14.dp, top = com.enes.liquidtube.ui.components.BackButtonTop)) {
             GlassActionsCapsule(backdrop, c.label, onShare = { collaborate() }, menu = menu)
         }
     }

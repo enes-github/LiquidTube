@@ -1,0 +1,35 @@
+{
+  "contents": {"singleColumnBrowseResultsRenderer": {"tabs": [{"tabRenderer": {"content": {"sectionListRenderer": {"contents": [
+    {"musicCarouselShelfRenderer": {
+      "header": {"musicCarouselShelfBasicHeaderRenderer": {
+        "title": {"runs": [{"text": "Quick picks"}]},
+        "moreContentButton": {"buttonRenderer": {"navigationEndpoint": {"browseEndpoint": {"browseId": "FEmusic_more", "params": "a%3Db"}}}}}},
+      "contents": [
+        {"musicTwoRowItemRenderer": {
+          "title": {"runs": [{"text": "Mix One"}]},
+          "subtitle": {"runs": [{"text": "Playlist"}, {"text": " • "}, {"text": "YouTube Music"}]},
+          "thumbnailRenderer": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [{"url": "https://i.ytimg.com/vi/x/default.jpg"}]}}},
+          "navigationEndpoint": {"browseEndpoint": {"browseId": "VLRDmix1", "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_PLAYLIST"}}}}}},
+        {"musicTwoRowItemRenderer": {
+          "title": {"runs": [{"text": "Single A"}]},
+          "subtitle": {"runs": [{"text": "Single"}, {"text": " • "}, {"text": "Artist"}]},
+          "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREsingleA", "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_ALBUM"}}}}}},
+        {"musicTwoRowItemRenderer": {
+          "title": {"runs": [{"text": "Single A"}]},
+          "subtitle": {"runs": [{"text": "Single"}, {"text": " • "}, {"text": "Artist"}]},
+          "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREsingleA_soundtrack", "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_ALBUM"}}}}}},
+        {"musicTwoRowItemRenderer": {
+          "title": {"runs": [{"text": "A Song"}]},
+          "subtitle": {"runs": [{"text": "Song"}, {"text": " • "}, {"text": "Singer", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCsinger", "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_ARTIST"}}}}}]},
+          "navigationEndpoint": {"watchEndpoint": {"videoId": "songVideo01"}}}},
+        {"musicTwoRowItemRenderer": {
+          "title": {"runs": [{"text": "Unknown kind"}]},
+          "navigationEndpoint": {"browseEndpoint": {"browseId": "FEsomething"}}}},
+        {"musicTwoRowItemRenderer": {"subtitle": {"runs": [{"text": "no title"}]}}},
+        "not an object",
+        {"somethingElse": {}}
+      ]}},
+    {"musicCarouselShelfRenderer": {"header": {"musicCarouselShelfBasicHeaderRenderer": {"title": {"runs": [{"text": "Empty shelf"}]}}}, "contents": []}},
+    {"musicCarouselShelfRenderer": {"contents": [{"musicTwoRowItemRenderer": {"title": {"runs": [{"text": "headerless"}]}, "navigationEndpoint": {"watchEndpoint": {"videoId": "x"}}}}]}}
+  ]}}}}]}}
+}

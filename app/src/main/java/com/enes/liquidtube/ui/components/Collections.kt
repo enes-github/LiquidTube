@@ -1,6 +1,7 @@
 package com.enes.liquidtube.ui.components
 
 import com.enes.liquidtube.ui.theme.tr
+import com.enes.liquidtube.ui.theme.upperInApp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
@@ -134,11 +135,12 @@ fun CollectionShelf(title: String, items: List<CollectionItem>, onHeaderClick: (
     val nav = LocalNavActions.current
     Column {
         SectionHeader(title, onClick = onHeaderClick)
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        ListWidthBox(Modifier.fillMaxWidth()) { maxWidth ->
             val cardWidth = (phoneWidth(maxWidth) - Gutter - 12.dp * 2) / 2.2f
             val state = rememberLazyListState()
             LazyRow(
                 state = state,
+                modifier = Modifier.edgeFade(state),
                 contentPadding = PaddingValues(horizontal = Gutter),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start),
@@ -156,7 +158,7 @@ fun CollectionShelf(title: String, items: List<CollectionItem>, onHeaderClick: (
 fun QuickPicksShelf(title: String, songs: List<SongItem>, onPlay: (List<SongItem>, Int) -> Unit, onHeaderClick: (() -> Unit)? = null) {
     Column {
         SectionHeader(title, onClick = onHeaderClick)
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        ListWidthBox(Modifier.fillMaxWidth()) { maxWidth ->
             val itemWidth = phoneWidth(maxWidth) - Gutter * 2 - 28.dp
             val state = rememberLazyGridState()
             LazyHorizontalGrid(
@@ -167,8 +169,14 @@ fun QuickPicksShelf(title: String, songs: List<SongItem>, onPlay: (List<SongItem
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 val songKeys = songs.uniqueKeys { it.id }
+                // Swipe right to queue, but only on the first page: further on, a rightward drag scrolls the grid back.
+                // Likewise Play Next (right to left) only on the last page, where a leftward drag has nothing to scroll.
+                val canQueue = !state.canScrollBackward
+                val canPlayNext = !state.canScrollForward
                 itemsIndexed(songs, key = { i, _ -> songKeys[i] }) { i, song ->
-                    CompactSongRow(song, Modifier.width(itemWidth)) { onPlay(songs, i) }
+                    SwipeToQueue(song, Modifier.width(itemWidth), enabled = canQueue || canPlayNext, playNextEnabled = canPlayNext, enqueueEnabled = canQueue) {
+                        CompactSongRow(song, Modifier) { onPlay(songs, i) }
+                    }
                 }
             }
         }
@@ -219,6 +227,7 @@ fun LazyListScope.feedShelves(
         }
         mixes.mapIndexed { i, m -> if (i == 0) m.copy(title = tr("Made for You", "Sizin İçin")) else m } + rest
     } else shelves
+    // Each kind of shelf has its own content type, so a shelf scrolling in reuses one of its kind that scrolled out.
     ordered.forEachIndexed { index, shelf ->
         val key = "shelf-$index-${shelf.title}"
         val songsOnly = shelf.songs.isNotEmpty() && shelf.collections.isEmpty()
@@ -226,7 +235,7 @@ fun LazyListScope.feedShelves(
         when {
             collectionsOnly && !featureUsed && shelf.collections.none { it.type == CollectionType.ARTIST } -> {
                 featureUsed = true
-                item(key = key) {
+                item(key = key, contentType = "feature") {
                     Box(Modifier.appear(index)) {
                         if (style == FeedStyle.New) FeatureShelf(shelf.title, shelf.collections)
                         else TopPicksShelf(shelf.title, shelf.collections)
@@ -234,15 +243,15 @@ fun LazyListScope.feedShelves(
                 }
             }
             songsOnly && shelf.songs.size >= 8 && index < 3 ->
-                item(key = key) { Box(Modifier.appear(index)) { QuickPicksShelf(shelf.title, shelf.songs, onPlay) } }
+                item(key = key, contentType = "quick") { Box(Modifier.appear(index)) { QuickPicksShelf(shelf.title, shelf.songs, onPlay) } }
             songsOnly && !heroUsed -> {
                 heroUsed = true
-                item(key = key) { Box(Modifier.appear(index)) { HeroShelf(shelf.title, shelf.songs, onPlay) } }
+                item(key = key, contentType = "hero") { Box(Modifier.appear(index)) { HeroShelf(shelf.title, shelf.songs, onPlay) } }
             }
-            songsOnly -> item(key = key) { Box(Modifier.appear(index)) { SongShelf(shelf.title, shelf.songs, onPlay) } }
-            shelf.songs.isNotEmpty() -> item(key = key) { Box(Modifier.appear(index)) { MixedShelf(shelf, onPlay) } }
+            songsOnly -> item(key = key, contentType = "songs") { Box(Modifier.appear(index)) { SongShelf(shelf.title, shelf.songs, onPlay) } }
+            shelf.songs.isNotEmpty() -> item(key = key, contentType = "mixed") { Box(Modifier.appear(index)) { MixedShelf(shelf, onPlay) } }
             shelf.collections.isNotEmpty() ->
-                item(key = key) { Box(Modifier.appear(index)) { CollectionShelf(shelf.title, shelf.collections) } }
+                item(key = key, contentType = "collections") { Box(Modifier.appear(index)) { CollectionShelf(shelf.title, shelf.collections) } }
         }
     }
 }
@@ -254,11 +263,12 @@ fun TopPicksShelf(title: String, items: List<CollectionItem>) {
     val menus = LocalMenus.current
     Column {
         SectionHeader(title)
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        ListWidthBox(Modifier.fillMaxWidth()) { maxWidth ->
             val cardWidth = (phoneWidth(maxWidth) - Gutter * 2 - 12.dp) / 1.45f
             val state = rememberLazyListState()
             LazyRow(
                 state = state,
+                modifier = Modifier.edgeFade(state),
                 contentPadding = PaddingValues(horizontal = Gutter),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start),
@@ -322,7 +332,7 @@ private fun TopPickCard(item: CollectionItem, modifier: Modifier) {
         Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
             item.subtitle?.substringBefore(" · ")?.let {
                 Text(
-                    it.uppercase(),
+                    it.upperInApp(),
                     style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
                     color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.72f),
                     maxLines = 1,
@@ -345,11 +355,12 @@ fun FeatureShelf(title: String, items: List<CollectionItem>) {
     val nav = LocalNavActions.current
     val menus = LocalMenus.current
     val c = AppTheme.colors
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+    ListWidthBox(Modifier.fillMaxWidth().padding(top = 8.dp)) { maxWidth ->
         val cardWidth = phoneWidth(maxWidth) - Gutter * 2 - 20.dp
         val state = rememberLazyListState()
         LazyRow(
             state = state,
+            modifier = Modifier.edgeFade(state),
             contentPadding = PaddingValues(horizontal = Gutter),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start),
@@ -362,7 +373,7 @@ fun FeatureShelf(title: String, items: List<CollectionItem>) {
                         .pressMenu(onClick = { nav.openCollection(item.browseId) }, menu = { menus?.collection(item) }),
                 ) {
                     Text(
-                        "NEW ${kind.uppercase()}",
+                        "NEW ${kind.upperInApp()}",
                         style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
                         color = c.secondaryLabel,
                     )
@@ -425,11 +436,12 @@ fun MixedShelf(shelf: FeedShelf, onPlay: (List<SongItem>, Int) -> Unit, onHeader
     val nav = LocalNavActions.current
     Column {
         SectionHeader(shelf.title, onClick = onHeaderClick)
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        ListWidthBox(Modifier.fillMaxWidth()) { maxWidth ->
             val cardWidth = (phoneWidth(maxWidth) - Gutter - 12.dp * 2) / 2.2f
             val state = rememberLazyListState()
             LazyRow(
                 state = state,
+                modifier = Modifier.edgeFade(state),
                 contentPadding = PaddingValues(horizontal = Gutter),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start),

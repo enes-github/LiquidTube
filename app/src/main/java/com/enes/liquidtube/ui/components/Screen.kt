@@ -81,7 +81,7 @@ fun ScreenScaffold(
 ) {
     val backdrop = rememberGlassBackdrop()
     val threshold = with(LocalDensity.current) { 50.dp.toPx() }
-    val titleIndex = if (onBack != null) 1 else 0
+    val titleIndex = 0
     val collapsed by remember {
         derivedStateOf {
             state.firstVisibleItemIndex > titleIndex ||
@@ -98,14 +98,19 @@ fun ScreenScaffold(
                     if (state.firstVisibleItemIndex == 0) state.firstVisibleItemScrollOffset.toFloat() else 2000f
                 }
             }
+            // The list's width, measured once here for every shelf in it (see ListWidthBox).
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalListWidth provides maxWidth) {
             LazyColumn(
                 state = state,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = LocalBottomInset.current),
             ) {
-                if (onBack != null) item(key = "nav-space") { Spacer(Modifier.statusBarsPadding().height(NavBarHeight + 6.dp)) }
-                item(key = "large-title") { LargeTitle(title, withStatusBar = onBack == null, trailing = trailing) }
+                // A pushed page: the large title on the back button's row (the small title shares it once scrolled).
+                item(key = "large-title") { LargeTitle(title, withStatusBar = true, trailing = trailing, besideBack = onBack != null) }
                 content()
+            }
+            }
             }
         }
         InlineTitleBar(
@@ -115,7 +120,7 @@ fun ScreenScaffold(
         if (onBack != null) {
             GlassIconButton(
                 backdrop, Icons.Rounded.ChevronLeft, tr("Back", "Geri"), onBack,
-                Modifier.statusBarsPadding().padding(start = 14.dp, top = 5.dp),
+                Modifier.statusBarsPadding().padding(start = 14.dp, top = BackButtonTop),
             )
         }
     }
@@ -143,7 +148,8 @@ fun InlineTitleBar(
             .graphicsLayer { alpha = edge }
             .scrollEdge(backdrop, tint ?: c.background.copy(alpha = if (c.isDark) 0.62f else 0.72f), blur = 24.dp, fade = 26.dp)
             .statusBarsPadding()
-            .padding(bottom = 26.dp)
+            // The small title on the back button's row (both moved down by the shared top gap).
+            .padding(top = PageTopGap, bottom = 26.dp)
             .height(NavBarHeight),
         contentAlignment = Alignment.Center,
     ) {

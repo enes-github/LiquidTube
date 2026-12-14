@@ -1,6 +1,8 @@
 package com.enes.liquidtube.ui.collection
 
+import com.enes.liquidtube.ui.components.BackButtonTop
 import com.enes.liquidtube.ui.components.SwipeToEnqueue
+import com.enes.liquidtube.ui.theme.upperInApp
 import com.enes.liquidtube.ui.components.uniqueKeys
 import com.enes.liquidtube.ui.theme.tr
 import androidx.compose.animation.core.VisibilityThreshold
@@ -336,10 +338,10 @@ fun CollectionScreen(onBack: () -> Unit, viewModel: CollectionViewModel = hiltVi
             when {
                 page != null && artist != null -> ArtistPage(page, title, artist)
                 page != null -> AlbumPage(page, title, viewModel::loadMore, viewModel::load, viewModel)
-                state.isLoading -> LoadingBox(Modifier.statusBarsPadding().padding(top = 80.dp))
+                state.isLoading -> LoadingBox(Modifier.statusBarsPadding().padding(top = com.enes.liquidtube.ui.components.HeroTop + 20.dp))
                 else -> EmptyState(
                     Icons.Rounded.WifiOff, tr("Couldn't load", "Yüklenemedi"), tr("Check your connection and try again.", "Bağlantınızı kontrol edip tekrar deneyin."),
-                    modifier = Modifier.statusBarsPadding().padding(top = 60.dp),
+                    modifier = Modifier.statusBarsPadding().padding(top = com.enes.liquidtube.ui.components.HeroTop),
                     action = tr("Try Again", "Tekrar Dene") to viewModel::load,
                 )
             }
@@ -372,7 +374,7 @@ private fun Toolbar(page: BrowsePage?, title: TitleState, artist: ArtistState?, 
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(horizontal = 14.dp)
-            .padding(top = 5.dp),
+            .padding(top = BackButtonTop),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GlassIconButton(backdrop, Icons.Rounded.ChevronLeft, tr("Back", "Geri"), onBack, tint = tint, iconSize = 30.dp)
@@ -403,7 +405,7 @@ private fun AlbumPage(page: BrowsePage, title: TitleState, onLoadMore: () -> Uni
     var descriptionExpanded by rememberSaveable { mutableStateOf(false) }
     val density = LocalDensity.current
     val barBottom = with(density) {
-        (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + NavBarHeight).toPx()
+        (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + com.enes.liquidtube.ui.components.HeroBarHeight).toPx()
     }
     val loggedIn by connection.auth.isLoggedIn.collectAsStateWithLifecycle()
     val downloads by connection.downloads.downloads.collectAsStateWithLifecycle()
@@ -501,7 +503,7 @@ private fun AlbumPage(page: BrowsePage, title: TitleState, onLoadMore: () -> Uni
                     }
                     page.subtitle?.let {
                         Text(
-                            it.uppercase(),
+                            it.upperInApp(),
                             style = AppTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
                             color = c.secondaryLabel,
                             textAlign = TextAlign.Center,
@@ -571,7 +573,7 @@ private fun AlbumPage(page: BrowsePage, title: TitleState, onLoadMore: () -> Uni
         TintedBackdrop(page.thumbnailUrl) {
             if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else 2000f
         }
-        val topBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + NavBarHeight
+        val topBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + com.enes.liquidtube.ui.components.HeroBarHeight
         val pane = if (landscape) (maxWidth * 0.4f).coerceIn(260.dp, 400.dp) else 0.dp
         val fullHeight = maxHeight
         if (landscape) {
@@ -591,7 +593,8 @@ private fun AlbumPage(page: BrowsePage, title: TitleState, onLoadMore: () -> Uni
             contentPadding = PaddingValues(top = if (landscape) topBar else 0.dp, bottom = LocalBottomInset.current),
         ) {
             if (!landscape) item(key = "header") {
-                BoxWithConstraints(Modifier.fillMaxWidth().statusBarsPadding().padding(top = NavBarHeight + 8.dp)) {
+                // The cover starts below the floating buttons (they moved down with the shared top gap; so does it).
+                BoxWithConstraints(Modifier.fillMaxWidth().statusBarsPadding().padding(top = com.enes.liquidtube.ui.components.HeroTop)) {
                     header(maxWidth * 0.7f)
                 }
             }
@@ -619,6 +622,7 @@ private fun AlbumPage(page: BrowsePage, title: TitleState, onLoadMore: () -> Uni
                     // Not while editing, so it never fights the reorder/remove controls.
                     enabled = !editing,
                     onEnqueue = { com.enes.liquidtube.ui.components.addForSwipe(connection, song) },
+                    onPlayNext = { com.enes.liquidtube.ui.components.playNextForSwipe(connection, song) },
                 ) {
                 SongRow(
                     song,
@@ -627,7 +631,7 @@ private fun AlbumPage(page: BrowsePage, title: TitleState, onLoadMore: () -> Uni
                     showDuration = isAlbum,
                     menuExtra = if (page.editable && page.playlistId != null && song.setVideoId != null) listOf(
                         MenuAction(tr("Remove from Playlist", "Çalma Listesinden Kaldır"), Icons.Rounded.RemoveCircleOutline, destructive = true) {
-                            connection.removeFromPlaylist(page.playlistId!!, song, onReload)
+                            com.enes.liquidtube.ui.components.Confirm.removeFromPlaylist(song.title) { connection.removeFromPlaylist(page.playlistId!!, song, onReload) }
                         },
                     ) else emptyList(),
                     leading = if (editing && ownId != null && song.setVideoId != null) {
@@ -637,7 +641,7 @@ private fun AlbumPage(page: BrowsePage, title: TitleState, onLoadMore: () -> Uni
                                 Modifier
                                     .size(46.dp)
                                     .clip(CircleShape)
-                                    .clickable { viewModel.removeSong(ownId, song, connection) },
+                                    .clickable { com.enes.liquidtube.ui.components.Confirm.removeFromPlaylist(song.title) { viewModel.removeSong(ownId, song, connection) } },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Box(
@@ -820,7 +824,7 @@ private fun PageActions(page: BrowsePage, backdrop: GlassBackdrop, tint: Color, 
             if (page.songs.isNotEmpty()) {
                 add(MenuAction(tr("Play", "Çal"), Icons.Rounded.PlayArrow) { connection.play(page.songs) })
                 add(MenuAction(tr("Shuffle", "Karıştır"), Icons.Rounded.Shuffle) { connection.shufflePlay(page.songs) })
-                add(MenuAction(tr("Play Last", "Sona Ekle"), Icons.AutoMirrored.Rounded.PlaylistAdd) { page.songs.forEach(connection::addToQueue) })
+                add(MenuAction(tr("Add to Queue", "Sıraya Ekle"), Icons.AutoMirrored.Rounded.PlaylistAdd) { page.songs.forEach(connection::addToQueue) })
             }
             add(MenuAction(tr("Share", "Paylaş"), Icons.Rounded.Share) {
                 val url = if (page.type == CollectionType.ALBUM) "https://music.youtube.com/browse/${page.browseId}"

@@ -51,7 +51,7 @@ class SearchViewModel @Inject constructor(
     /** A genre tile or history entry that isn't a typed search: remember it. */
     fun record(entry: com.enes.liquidtube.data.SearchEntry) {
         com.enes.liquidtube.data.Usage.feature("search")
-        searchHistory.add(entry)
+        searchHistory.reuse(entry)
     }
 
     private val _state = MutableStateFlow(SearchUiState())

@@ -12,8 +12,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import com.enes.liquidtube.ui.theme.AppTheme
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,16 +46,19 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * iOS-style leading swipe action: dragging a song row to the right reveals a green
- * "add to queue" strip; past the trigger it commits (with a haptic) and the row springs
- * back where it was. Taps and vertical scrolling pass straight through, same as the
- * Now Playing queue's swipe-to-remove.
+ * iOS-style swipe actions on a song row: dragging it to the right reveals a green "Add to Queue" strip, to the left an
+ * orange "Play Next" one; past the trigger it commits (with a haptic) and the row springs back where it was. Taps and
+ * vertical scrolling pass straight through, same as the Now Playing queue's swipe-to-remove.
  */
 @Composable
 fun SwipeToEnqueue(
     enabled: Boolean,
     onEnqueue: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Right-to-left: play next. Null leaves leftward drags alone (to whatever scrolls). */
+    onPlayNext: (() -> Unit)? = null,
+    /** False leaves rightward drags alone (a grid that can scroll back). */
+    enqueueEnabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -58,6 +68,7 @@ fun SwipeToEnqueue(
     val maxPx = with(density) { 124.dp.toPx() }
     var armed by remember { mutableStateOf(false) }
     val enqueue by rememberUpdatedState(onEnqueue)
+    val playNext by rememberUpdatedState(onPlayNext)
     val haptic = LocalHapticFeedback.current
     val iconScale by animateFloatAsState(if (armed) 1.2f else 1f, spring(dampingRatio = 0.42f, stiffness = 420f), label = "qscale")
 
@@ -68,12 +79,16 @@ fun SwipeToEnqueue(
                 if (!enabled) return@pointerInput
                 detectHorizontalDragGestures(
                     onDragEnd = {
-                        val commit = offset.value >= triggerPx
-                        if (commit) enqueue()
+                        val action = SwipeAction.at(offset.value, triggerPx)
+                        when (action) {
+                            SwipeAction.Enqueue -> enqueue()
+                            SwipeAction.PlayNext -> playNext?.invoke()
+                            SwipeAction.None -> Unit
+                        }
                         scope.launch {
-                            if (commit) {
+                            if (action != SwipeAction.None) {
                                 // Confirm: nudge to full, hold a beat, then ease home with a soft bounce.
-                                offset.animateTo(maxPx, tween(120))
+                                offset.animateTo(if (action == SwipeAction.Enqueue) maxPx else -maxPx, tween(120))
                                 offset.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 170f))
                             } else {
                                 offset.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 260f))
@@ -86,40 +101,50 @@ fun SwipeToEnqueue(
                         scope.launch { offset.animateTo(0f) }
                     },
                 ) { change, dragAmount ->
-                    // Only claim rightward drags; a left/neutral drag leaves scrolling alone.
-                    if (dragAmount < 0 && offset.value <= 0f) return@detectHorizontalDragGestures
+                    val next = SwipeAction.drag(offset.value, dragAmount, maxPx, leftAllowed = playNext != null, rightAllowed = enqueueEnabled) ?: return@detectHorizontalDragGestures
                     change.consume()
-                    val next = (offset.value + dragAmount).coerceIn(0f, maxPx)
-                    if (next >= triggerPx && !armed) {
-                        armed = true
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    } else if (next < triggerPx && armed) {
-                        armed = false
-                    }
+                    val nowArmed = SwipeAction.at(next, triggerPx) != SwipeAction.None
+                    if (nowArmed && !armed) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    armed = nowArmed
                     scope.launch { offset.snapTo(next) }
                 }
             },
     ) {
         val revealed = offset.value
-        if (revealed > 0.5f) {
+        if (kotlin.math.abs(revealed) > 0.5f) {
+            val right = revealed > 0
             // matchParentSize pins this layer to the row's real height (the list measures
             // rows with unbounded height, so a bare fillMaxHeight would collapse to a sliver).
             Box(Modifier.matchParentSize()) {
                 Box(
                     Modifier
-                        .align(Alignment.CenterStart)
+                        .align(if (right) Alignment.CenterStart else Alignment.CenterEnd)
                         .fillMaxHeight()
-                        .width(with(density) { revealed.toDp() })
-                        .background(Color(0xFF30D158).copy(alpha = if (armed) 1f else 0.78f)),
+                        .width(with(density) { kotlin.math.abs(revealed).toDp() })
+                        .background((if (right) Color(0xFF30D158) else Color(0xFFFF9F0A)).copy(alpha = if (armed) 1f else 0.78f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (revealed > triggerPx * 0.45f) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.PlaylistAdd,
-                            tr("Add to queue", "Sıraya ekle"),
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp).graphicsLayer { scaleX = iconScale; scaleY = iconScale },
-                        )
+                    if (kotlin.math.abs(revealed) > triggerPx * 0.45f) {
+                        // Short labels (their own strings; menus keep the full wording). Shown beside the icon only when
+                        // they fit the strip on one line at this font size; otherwise the icon alone, the words read out.
+                        val label = SwipeLabel.text(right)
+                        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                        val style = SwipeLabel.style()
+                        val textPx = remember(label, style, density) { measurer.measure(label, style, maxLines = 1, softWrap = false).size.width }
+                        val fits = SwipeLabel.fits(textPx, with(density) { SwipeLabel.ICON.toPx() }, with(density) { SwipeLabel.GAP.toPx() }, with(density) { SwipeLabel.PAD.toPx() }, maxPx)
+                        val showText = fits && kotlin.math.abs(revealed) >= textPx + with(density) { (SwipeLabel.ICON + SwipeLabel.GAP + SwipeLabel.PAD * 2).toPx() }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = label }) {
+                            Icon(
+                                if (right) Icons.AutoMirrored.Rounded.PlaylistAdd else Icons.AutoMirrored.Rounded.QueueMusic,
+                                null,
+                                tint = Color.White,
+                                modifier = Modifier.size(SwipeLabel.ICON).graphicsLayer { scaleX = iconScale; scaleY = iconScale },
+                            )
+                            if (showText) {
+                                Spacer(Modifier.width(SwipeLabel.GAP))
+                                Text(label, style = style, color = Color.White, maxLines = 1, softWrap = false)
+                            }
+                        }
                     }
                 }
             }
@@ -128,11 +153,62 @@ fun SwipeToEnqueue(
     }
 }
 
+/** The label behind a swiped row: short wording, and whether it fits beside the icon. */
+object SwipeLabel {
+    val ICON = 22.dp
+    val GAP = 5.dp
+    val PAD = 8.dp
+    /** The widest the strip opens (see SwipeToQueue). */
+    val MAX = 124.dp
+
+    fun text(enqueue: Boolean): String =
+        if (enqueue) com.enes.liquidtube.ui.theme.trKey("swipe.addToQueue", "Add to Queue", "Sıraya Ekle")
+        else com.enes.liquidtube.ui.theme.trKey("swipe.playNext", "Play Next", "Sıradaki")
+
+    @Composable
+    fun style() = AppTheme.type.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)   // 12 sp: "Add to Queue" and "Als Nächstes" fit at normal size
+
+    /** Icon, gap and text inside the open strip with its padding on both sides. */
+    fun fits(textPx: Int, iconPx: Float, gapPx: Float, padPx: Float, stripPx: Float): Boolean = textPx + iconPx + gapPx + padPx * 2 <= stripPx
+}
+
+/** The swipe's decisions, apart from the gesture so they can be tested. */
+enum class SwipeAction {
+    None, Enqueue, PlayNext;
+
+    companion object {
+        /** What letting go at [offset] does: right past the trigger adds to the queue, left past it plays next. */
+        fun at(offset: Float, trigger: Float): SwipeAction = when {
+            offset >= trigger -> Enqueue
+            offset <= -trigger -> PlayNext
+            else -> None
+        }
+
+        /** The new offset for a drag step, or null when the drag isn't the row's (a leftward drag without Play Next). */
+        fun drag(offset: Float, amount: Float, max: Float, leftAllowed: Boolean, rightAllowed: Boolean = true): Float? {
+            if (!leftAllowed && amount < 0 && offset <= 0f) return null
+            if (!rightAllowed && amount > 0 && offset >= 0f) return null
+            return (offset + amount).coerceIn(if (leftAllowed) -max else 0f, if (rightAllowed) max else 0f)
+        }
+    }
+}
+
 /** [SwipeToEnqueue] for a song row: swiping it right adds the song to the queue. */
 @Composable
-fun SwipeToQueue(song: SongItem, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun SwipeToQueue(song: SongItem, modifier: Modifier = Modifier, enabled: Boolean = true, playNextEnabled: Boolean = true, enqueueEnabled: Boolean = true, content: @Composable () -> Unit) {
     val connection = LocalPlayerConnection.current
-    SwipeToEnqueue(enabled = connection != null, onEnqueue = { addForSwipe(connection, song) }, modifier = modifier, content = content)
+    SwipeToEnqueue(
+        enabled = enabled && connection != null, onEnqueue = { addForSwipe(connection, song) }, modifier = modifier, enqueueEnabled = enqueueEnabled,
+        onPlayNext = if (playNextEnabled) ({ playNextForSwipe(connection, song) }) else null, content = content,
+    )
+}
+
+/** Swiped right to left: plays next. In a party or group session it goes to the session's queue, like the other way. */
+fun playNextForSwipe(connection: com.enes.liquidtube.playback.PlayerConnection?, song: SongItem) {
+    when (com.enes.liquidtube.sync.PartyState.swipeTarget(song, com.enes.liquidtube.data.LocalMusic.isLocal(song.id))) {
+        com.enes.liquidtube.sync.SwipeTarget.Session -> com.enes.liquidtube.sync.PartyState.addAsync(song)
+        com.enes.liquidtube.sync.SwipeTarget.OwnQueue -> connection?.playNext(song)
+    }
 }
 
 /**

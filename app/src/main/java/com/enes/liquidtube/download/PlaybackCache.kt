@@ -55,6 +55,10 @@ class PlaybackCache @Inject constructor(
     /** Songs that are fully in the cache (playable offline), most recent first. */
     val cached: StateFlow<List<SongItem>> = _cached.asStateFlow()
 
+    private val _cachedIds = MutableStateFlow<Set<String>>(emptySet())
+    /** The same songs' ids, for quick "is it offline?" checks (every row of a list asks). */
+    val cachedIds: StateFlow<Set<String>> = _cachedIds.asStateFlow()
+
     private val _bytes = MutableStateFlow(0L)
     /** How much space the cache is using. */
     val bytesUsed: StateFlow<Long> = _bytes.asStateFlow()
@@ -74,7 +78,7 @@ class PlaybackCache @Inject constructor(
         }
     }
 
-    fun isCached(id: String) = _cached.value.any { it.id == id }
+    fun isCached(id: String) = id in _cachedIds.value
 
     /** Re-scan which songs are complete. Cheap; called as songs play. */
     fun refresh() {
@@ -87,6 +91,7 @@ class PlaybackCache @Inject constructor(
             }.getOrDefault(emptySet())
             val songs = synchronized(known) { known.values.reversed().filter { it.id in complete } }
             _cached.value = songs
+            _cachedIds.value = songs.mapTo(HashSet()) { it.id }
             _bytes.value = runCatching { cache.cacheSpace }.getOrDefault(0L)
         }
     }

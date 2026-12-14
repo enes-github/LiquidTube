@@ -42,18 +42,25 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
     @Inject lateinit var playCache: com.enes.liquidtube.download.PlaybackCache
     @Inject lateinit var quality: com.enes.liquidtube.premium.QualityStore
 
-    private val fx = AudioFx()
+    private val fx = AudioFx()          // effects of player A
+    private val spareFx = AudioFx()     // effects of player B
     private var skipAssist: SkipAssist? = null
     private var preloader: NextPreloader? = null
+    private var spareLoader: NextPreloader? = null
+    private lateinit var playerA: ExoPlayer
+    private lateinit var playerB: ExoPlayer
+    private lateinit var engine: CrossfadeEngine
+    private val musicAttributes = AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).setUsage(C.USAGE_MEDIA).build()
+    private fun fxOf(p: Player): AudioFx = if (p === playerB) spareFx else fx
     private lateinit var preloadSource: CacheDataSource.Factory
     @Inject lateinit var network: com.enes.liquidtube.data.NetworkMonitor
     private val serviceScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
 
-    /** EQ preset + Sound Check gain for whatever is playing now. */
+    /** EQ preset + Sound Check gain for whatever [player] plays now (each of the two players has its own effects). */
     private fun applyFx(player: Player) {
         val id = player.currentMediaItem?.mediaId
         val gain = if (settings.soundCheck.value && id != null) AudioFx.soundCheckGain(quality.loudness(id)) else 0f
-        fx.set(settings.eqPreset.value, gain)
+        fxOf(player).set(settings.eqPreset.value, gain)
     }
 
     private var mediaSession: MediaLibrarySession? = null
@@ -98,41 +105,48 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
                 .setAudioProcessors(arrayOf(androidx.media3.exoplayer.audio.TeeAudioProcessor(silence)))
                 .build()
         }
-        val player = ExoPlayer.Builder(this, renderers)
+        // Two players with the same setup. One is active (the session's); the other is the spare a crossfade starts the
+        // next song in. They swap roles after each crossfade (see CrossfadeEngine): the playing song is never moved.
+        fun build(focus: Boolean) = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(sourceFactory)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .setUsage(C.USAGE_MEDIA)
-                    .build(),
-                /* handleAudioFocus = */ true,
-            )
+            .setAudioAttributes(musicAttributes, /* handleAudioFocus = */ focus)
             // We handle "becoming noisy" ourselves (see noisyReceiver) so a flaky USB/AUX
             // adapter that blips the audio output for a moment doesn't bounce playback.
             .setHandleAudioBecomingNoisy(false)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
-
-        player.addListener(RecoveryListener(player))
+        playerA = build(focus = true)
+        playerB = build(focus = false)
+        val player = playerA
         registerNoisyHandling(player)
-        fx.attach(player.audioSessionId)
-        player.addListener(object : Player.Listener {
-            override fun onAudioSessionIdChanged(audioSessionId: Int) { fx.attach(audioSessionId); applyFx(player) }
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = applyFx(player)
-        })
-        serviceScope.launch {
-            kotlinx.coroutines.flow.combine(settings.eqPreset, settings.soundCheck) { _, _ -> }.collect { applyFx(player) }
+        for (p in listOf(playerA, playerB)) {
+            p.addListener(RecoveryListener(p))
+            fxOf(p).attach(p.audioSessionId)
+            p.addListener(object : Player.Listener {
+                override fun onAudioSessionIdChanged(audioSessionId: Int) { fxOf(p).attach(audioSessionId); applyFx(p) }
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = applyFx(p)
+            })
         }
-        startCrossfade(player)
+        serviceScope.launch {
+            kotlinx.coroutines.flow.combine(settings.eqPreset, settings.soundCheck) { _, _ -> }.collect { applyFx(playerA); applyFx(playerB) }
+        }
+        val isSaved = { id: String -> com.enes.liquidtube.data.LocalMusic.isLocal(id) || downloads.downloads.value[id]?.isDone == true || playCache.isCached(id) }
         preloader = NextPreloader(
-            player, preloadSource, resolver, serviceScope,
-            isSaved = { com.enes.liquidtube.data.LocalMusic.isLocal(it) || downloads.downloads.value[it]?.isDone == true || playCache.isCached(it) },
+            playerA, preloadSource, resolver, serviceScope,
+            isSaved = isSaved,
             wholeSong = { network.isUnmetered() && !settings.dataSaver.value },
             evict = playCache::evict,
             onSaved = playCache::refresh,
-        ).also { player.addListener(it) }
+        ).also { playerA.addListener(it) }
+        spareLoader = NextPreloader(
+            playerB, preloadSource, resolver, serviceScope,
+            isSaved = isSaved,
+            wholeSong = { network.isUnmetered() && !settings.dataSaver.value },
+            evict = playCache::evict,
+            onSaved = playCache::refresh,
+        ).also { playerB.addListener(it) }
         skipAssist = SkipAssist(
-            { mediaSession?.player }, player, silence, repository, serviceScope,
+            { mediaSession?.player }, { localPlayer }, silence, repository, serviceScope,
             auto = { settings.autoSkip.value },
             excluded = { it in settings.noSkipSongs.value },
             onAutoSkip = connection::announceSkip,
@@ -144,34 +158,51 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        // The session sees the player through the lock-screen lyrics layer.
-        val sessionPlayer = LyricsMetadataPlayer(player)
+        // The session sees the player through the lock-screen lyrics layer (one wrapper per player; it follows the active one).
+        val sessionPlayer = LyricsMetadataPlayer(playerA)
+        wrapperB = LyricsMetadataPlayer(playerB)
+        wrapperA = sessionPlayer
         localPlayer = player
         localSessionPlayer = sessionPlayer
         LockScreenLyrics.player = sessionPlayer
         mediaSession = MediaLibrarySession.Builder(this, sessionPlayer, SessionCallback())
             .setSessionActivity(openApp)
+            // Covers come through Coil (the app's own image loader and caches) at full size, never a placeholder.
+            .setBitmapLoader(CoverBitmapLoader(this))
             .build()
+        // LiquidTube's own icon in the status bar, like its other notifications (not Media3's play triangle).
+        setMediaNotificationProvider(
+            androidx.media3.session.DefaultMediaNotificationProvider.Builder(this).build()
+                .apply { setSmallIcon(com.enes.liquidtube.R.drawable.ic_launcher_monochrome) },
+        )
         // Lock screen / notification: a ★ button next to the transport controls.
-        player.addListener(object : Player.Listener {
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                refreshFavoriteButton()
-                playCache.refresh() // the song that just finished is now complete in the cache
-            }
+        for (p in listOf(playerA, playerB)) {
+            p.addListener(object : Player.Listener {
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    if (p === localPlayer) refreshFavoriteButton()
+                    playCache.refresh() // the song that just finished is now complete in the cache
+                }
 
-            override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED || state == Player.STATE_READY) playCache.refresh()
-            }
-        })
+                override fun onPlaybackStateChanged(state: Int) {
+                    if (state == Player.STATE_ENDED || state == Player.STATE_READY) playCache.refresh()
+                }
+
+                override fun onRepeatModeChanged(repeatMode: Int) { if (p === localPlayer) refreshFavoriteButton() }
+            })
+        }
+        startCrossfade()
         connection.favoriteChanged = { handler.post { refreshFavoriteButton() } }
         refreshFavoriteButton()
-        runCatching { setUpCast(player, dataSourceFactory) }.onFailure { Log.w(TAG, "Cast setup failed", it) }
+        runCatching { setUpCast(dataSourceFactory) }.onFailure { Log.w(TAG, "Cast setup failed", it) }
     }
 
     // ------------------------------------------------------------- cast (beta)
 
     private lateinit var localPlayer: ExoPlayer
     private lateinit var localSessionPlayer: LyricsMetadataPlayer
+    private lateinit var wrapperA: LyricsMetadataPlayer
+    private lateinit var wrapperB: LyricsMetadataPlayer
+    private var casting = false
     private var castPlayer: androidx.media3.cast.CastPlayer? = null
     private var castSessionPlayer: LyricsMetadataPlayer? = null
     private var castServer: com.enes.liquidtube.playback.cast.CastServer? = null
@@ -182,7 +213,7 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
     private var castPosition = 0L
     private var castPlaying = false
 
-    private fun setUpCast(local: ExoPlayer, dataSources: androidx.media3.datasource.DataSource.Factory) {
+    private fun setUpCast(dataSources: androidx.media3.datasource.DataSource.Factory) {
         val castContext = com.enes.liquidtube.playback.cast.Cast.castContext(this) ?: return
         val server = com.enes.liquidtube.playback.cast.CastServer(dataSources)
         castServer = server
@@ -192,11 +223,11 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refreshFavoriteButton()
         })
         cp.setSessionAvailabilityListener(object : androidx.media3.cast.SessionAvailabilityListener {
-            override fun onCastSessionAvailable() = toCast(local, cp, server)
-            override fun onCastSessionUnavailable() = toPhone(local, cp, server)
+            override fun onCastSessionAvailable() = toCast(localPlayer, cp, server)
+            override fun onCastSessionUnavailable() = toPhone(localPlayer, cp, server)
         })
         com.enes.liquidtube.playback.cast.Cast.startDiscovery(this)
-        if (cp.isCastSessionAvailable) toCast(local, cp, server)
+        if (cp.isCastSessionAvailable) toCast(localPlayer, cp, server)
     }
 
     private fun castDeviceName(): String? =
@@ -207,7 +238,8 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
         if (com.enes.liquidtube.playback.cast.CastServer.lanAddress() == null) {
             android.widget.Toast.makeText(this, com.enes.liquidtube.ui.theme.tr("Connect to Wi-Fi to cast", "Yayınlamak için Wi-Fi'a bağlanın"), android.widget.Toast.LENGTH_LONG).show()
         }
-        releaseTail()
+        engine.cancel()
+        casting = true
         val count = local.mediaItemCount
         if (count > 0) {
             // A window around the current song: a speaker takes a limited queue in one go.
@@ -258,6 +290,7 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
         local.playWhenReady = false
         LockScreenLyrics.player = localSessionPlayer
         mediaSession?.player = localSessionPlayer
+        casting = false
         server.stop()
         castQueue = emptyList()
         com.enes.liquidtube.playback.cast.Cast.sessionEnded()
@@ -321,16 +354,29 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
 
     private val favoriteCommand = androidx.media3.session.SessionCommand(ACTION_FAVORITE, android.os.Bundle.EMPTY)
 
+    private val repeatCommand = androidx.media3.session.SessionCommand(ACTION_REPEAT, android.os.Bundle.EMPTY)
+
+    /**
+     * The two buttons beside prev / play / next: Repeat on one side and ★ on the other, so play sits in the middle of
+     * the row (Android 13+ media controls and the lock screen). Both follow their state.
+     */
     private fun refreshFavoriteButton() {
         val session = mediaSession ?: return
         val id = session.player.currentMediaItem?.mediaId
         val fav = id != null && connection.isFavorite(id)
-        val button = androidx.media3.session.CommandButton.Builder()
+        val repeat = MediaButtons.repeat(session.player.repeatMode)
+        val repeatButton = androidx.media3.session.CommandButton.Builder()
+            .setDisplayName(repeat.label)
+            .setIconResId(if (repeat.one) com.enes.liquidtube.R.drawable.ic_w_repeat_one else com.enes.liquidtube.R.drawable.ic_w_repeat)
+            .setSessionCommand(repeatCommand)
+            .setEnabled(true)
+            .build()
+        val favButton = androidx.media3.session.CommandButton.Builder()
             .setDisplayName(if (fav) "Unfavorite" else "Favorite")
             .setIconResId(if (fav) com.enes.liquidtube.R.drawable.ic_w_star else com.enes.liquidtube.R.drawable.ic_w_star_outline)
             .setSessionCommand(favoriteCommand)
             .build()
-        session.setCustomLayout(com.google.common.collect.ImmutableList.of(button))
+        session.setCustomLayout(com.google.common.collect.ImmutableList.of(repeatButton, favButton))
     }
 
     /** Session callbacks: the lock-screen ★, plus the browsable library for Android Auto. */
@@ -361,7 +407,7 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
         ) = car.resolve(mediaItems, startIndex, startPositionMs)
 
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(favoriteCommand).build()
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(favoriteCommand).add(repeatCommand).build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
                 .build()
@@ -373,6 +419,10 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
             customCommand: androidx.media3.session.SessionCommand,
             args: android.os.Bundle,
         ): com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.SessionResult> {
+            if (customCommand.customAction == ACTION_REPEAT) {
+                session.player.repeatMode = MediaButtons.nextRepeat(session.player.repeatMode)
+                refreshFavoriteButton()
+            }
             if (customCommand.customAction == ACTION_FAVORITE) {
                 session.player.currentMediaItem?.let { item ->
                     with(PlayerConnection) { connection.toggleFavorite(item.toSong()) }
@@ -448,215 +498,90 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
 
     /**
-     * Real crossfade (AutoMix-style): near the end of a song a second "tail" player picks
-     * up its last seconds and fades them out, while the session's player has already
-     * moved on to the next song and fades it in, so the two overlap. Off (0) leaves
-     * ExoPlayer's gapless playback untouched.
+     * Crossfade with two players that swap roles (CrossfadeEngine): the song playing is never moved, the next one starts
+     * in the spare player and the session follows it. Off (0) leaves ExoPlayer's gapless playback untouched.
      */
-    private var tail: ExoPlayer? = null
-    private var tailStartMs = -1L          // position in the ending song where the overlap starts
-    private var tailWarmStart = -1L        // slightly before that, where the muted warm-up begins
-    private var tailWarmed = false         // the tail is already playing (muted) and warm
-    private var swapAt = 0L                // uptime when the tail started taking over from the main player; 0 = none
-    private var waitingNew = false         // the main player has moved on and is still starting the next song
-    private var waitingSince = 0L
-    private var handoffAt = 0L             // uptime when the next song became audible and the fade began; 0 = none
-    private var fadeLen = 1L               // how long that fade lasts
-    private var ourTransition = false
-    private var lastDriftFix = 0L         // uptime of the last tail realignment
-    private var softStartAt = 0L           // manual skips fade in briefly
-
-    private fun startCrossfade(player: ExoPlayer) {
-        player.addListener(object : Player.Listener {
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                if (ourTransition) { ourTransition = false; return }
-                // Any other change (skip, new queue) cancels an overlap in progress.
-                releaseTail()
-                if (settings.crossfadeSeconds.value > 0 && reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
-                    softStartAt = android.os.SystemClock.uptimeMillis()
-                    player.volume = 0f
-                } else {
-                    player.volume = 1f
-                }
-            }
-
-            // Follow the user's pause/resume, not "isPlaying": when the main player jumps to the
-            // next song it buffers for a moment (isPlaying=false), and pausing the tail then
-            // is exactly the little stop you'd hear in the middle of the crossfade.
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                val t = tail ?: return
-                if (handoffAt > 0 || tailWarmed) { if (playWhenReady) t.play() else t.pause() }
-            }
-        })
-
+    private fun startCrossfade() {
+        engine = CrossfadeEngine(
+            playerA, playerB,
+            fadeMsFor = { p ->
+                val episode = p.currentMediaItem?.mediaMetadata?.extras?.getBoolean(PlayerConnection.KEY_EPISODE) == true
+                Crossfade.fadeMs(settings.crossfadeSeconds.value, episode)
+            },
+            gainsFor = { outId, inId -> Crossfade.matchGains(outId?.let(quality::loudness), inId?.let(quality::loudness), settings.soundCheck.value) },
+            // The spare plays the next song through the same EQ, with that song's Sound Check level.
+            onPrepareSpare = { p, item ->
+                fxOf(p).set(settings.eqPreset.value, if (settings.soundCheck.value) AudioFx.soundCheckGain(quality.loudness(item.mediaId)) else 0f)
+            },
+            onFlip = { new, old -> flipTo(new as ExoPlayer, old as ExoPlayer) },
+            // Every step of an overlap, both players' real numbers: `adb logcat -s CrossfadeLevels`.
+            log = { Log.i("CrossfadeLevels", it) },
+        )
         val tick = object : Runnable {
             override fun run() {
-                runCatching { crossfadeTick(player) }.onFailure { Log.w(TAG, "crossfade", it); releaseTail(); player.volume = 1f }
-                // Finer steps while two players are in play: a 40 ms volume step is audible as a flutter.
-                handler.postDelayed(this, if (tail != null) 16 else 40)
+                val next = if (casting) 500L else runCatching { engine.tick() }.getOrElse { Log.w(TAG, "crossfade", it); engine.cancel(); 40L }
+                handler.postDelayed(this, next)
             }
         }
         handler.post(tick)
+        handler.post(stallTick)
     }
 
-    private fun crossfadeTick(player: ExoPlayer) {
-        val episode = player.currentMediaItem?.mediaMetadata?.extras?.getBoolean(PlayerConnection.KEY_EPISODE) == true
-        val fade = if (episode) 0L else settings.crossfadeSeconds.value * 1000L
-        val now = android.os.SystemClock.uptimeMillis()
-        val curve = { x: Float -> kotlin.math.sin(x.coerceIn(0f, 1f) * (Math.PI / 2)).toFloat() }
+    private val stallWatch = StallWatch()
 
-        // 0. The tail is taking over the ending from the main player: a very short equal-power
-        //    swap of two copies of the same audio (already lined up), so nothing jumps. Only then
-        //    does the main player move on to the next song.
-        if (swapAt > 0) {
-            val x = (now - swapAt).toFloat() / SWAP_MS
-            tail?.volume = curve(x)
-            player.volume = curve(1f - x)
-            if (x >= 1f) {
-                swapAt = 0
-                ourTransition = true
-                player.volume = 0f
-                player.seekToNextMediaItem()
-                waitingNew = true
-                waitingSince = now
-            }
-            return
-        }
-        // 1. The next song is starting (silently). The ending keeps playing at full volume
-        //    meanwhile; the fade only begins once the new song is really audible, so a slow
-        //    start never leaves a hole between the two.
-        if (waitingNew) {
-            val t = tail
-            if (t == null) { waitingNew = false; softStartAt = now; return }
-            if (player.isPlaying) {
-                val left = if (t.duration == C.TIME_UNSET) fade else (t.duration - t.currentPosition)
-                fadeLen = left.coerceIn(MIN_FADE_MS, fade.coerceAtLeast(MIN_FADE_MS))
-                handoffAt = now
-                waitingNew = false
-                Log.i(TAG, "Crossfade: next song audible after ${now - waitingSince}ms, fading over ${fadeLen}ms")
-            } else if (t.playbackState == Player.STATE_ENDED || now - waitingSince > 5_000) {
-                // The next song didn't come in time: let it in gently on its own.
-                releaseTail()
-                softStartAt = now
-            }
-            return
-        }
-        // 1b. An overlap in progress: tail fades out, the new song fades in.
-        if (handoffAt > 0) {
-            val t = (now - handoffAt).toFloat() / fadeLen
-            tail?.volume = curve(1f - t)
-            player.volume = curve(t)
-            if (t >= 1f) { releaseTail(); player.volume = 1f }
-            return
-        }
-        // 2. Soft start after a manual skip.
-        if (softStartAt > 0) {
-            val t = (now - softStartAt) / 450f
-            player.volume = curve(t)
-            if (t >= 1f) softStartAt = 0
-        }
-        if (fade <= 0 || !player.isPlaying) return
-
-        val duration = player.duration
-        if (duration == C.TIME_UNSET || duration < fade * 3) return
-        if (!player.hasNextMediaItem() || player.repeatMode == Player.REPEAT_MODE_ONE) return
-        val pos = player.currentPosition
-        val start = duration - fade
-
-        // 3. Well before the overlap, get the tail ready at the overlap point. The lead is
-        //    generous so a streaming tail has time to buffer and be READY by the handoff;
-        //    a tail that loads late is the main cause of a missing or abrupt crossfade.
-        if (tail == null && pos >= start - 8000 && pos < start) {
-            val item = player.currentMediaItem ?: return
-            tailStartMs = start
-            // Prepared a touch before the overlap so the warm-up can start aligned with the
-            // main player (it plays the same stretch) rather than a seek-back later.
-            // Long enough that the muted tail can be nudged into sync before it matters.
-            tailWarmStart = (start - 3000).coerceAtLeast(0L)
-            tail = ExoPlayer.Builder(this)
-                .setMediaSourceFactory(sourceFactory)
-                .setAudioAttributes(
-                    AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).setUsage(C.USAGE_MEDIA).build(),
-                    false,
-                )
-                .build().apply {
-                    setMediaItem(item, tailWarmStart)
-                    volume = 0f
-                    playWhenReady = false
-                    prepare()
-                }
-            Log.i(TAG, "Crossfade: preparing tail at ${tailWarmStart}ms of ${item.mediaId}")
-        }
-
-        // 3b. Just before the overlap, start the tail muted and (near-)aligned so its audio
-        //     pipeline is already running. Taking it over at the handoff is then a volume
-        //     flip, not an AudioTrack cold start — which is what caused the little cut-off.
-        val warm = tail
-        if (warm != null && !tailWarmed && tailWarmStart >= 0 && pos >= tailWarmStart && pos < tailStartMs) {
-            if (warm.playbackState == Player.STATE_READY) {
-                warm.volume = 0f
-                warm.seekTo(pos + TAIL_START_LAG_MS) // it needs a moment to start; aim ahead of that
-                warm.play()
-                tailWarmed = true
-                lastDriftFix = now
-            }
-        }
-
-        // 3c. While the tail is still silent, keep it locked to the main player. Any offset
-        //     here would be heard at the swap as a skip or an echo, so it's fixed (inaudibly,
-        //     it's muted) rather than discovered afterwards.
-        val syncing = tail
-        if (syncing != null && tailWarmed && syncing.isPlaying && pos < tailStartMs && now - lastDriftFix > 600) {
-            val drift = syncing.currentPosition - pos
-            if (kotlin.math.abs(drift) > DRIFT_TOLERANCE_MS) {
-                syncing.seekTo(pos + TAIL_START_LAG_MS)
-                lastDriftFix = now
-                Log.i(TAG, "Crossfade: tail was ${drift}ms off, realigned")
-            }
-        }
-
-        // 4. Overlap point reached: once the muted tail is lined up with the main player, it
-        //    takes over the ending and the player moves on. Not lined up (a streamed seek can
-        //    land a little off) means waiting and re-aiming, never unmuting a section that
-        //    would be heard twice.
-        val t = tail
-        if (t != null && pos >= tailStartMs) {
-            if (t.playbackState == Player.STATE_READY) {
-                if (!tailWarmed) {
-                    t.seekTo(pos + TAIL_START_LAG_MS)
-                    t.play()
-                    tailWarmed = true
-                    lastDriftFix = now
-                } else {
-                    val drift = t.currentPosition - pos
-                    if (t.isPlaying && kotlin.math.abs(drift) <= SWAP_TOLERANCE_MS) {
-                        swapAt = now
-                        Log.i(TAG, "Crossfade: overlap started (${fade}ms, drift ${drift}ms)")
-                    } else if (now - lastDriftFix > 250) {
-                        t.seekTo(pos + TAIL_START_LAG_MS)
-                        lastDriftFix = now
-                        Log.i(TAG, "Crossfade: tail was ${drift}ms off at the handoff, realigned")
-                    }
+    /** Once a second: a song stuck loading (0:00, the pause button showing) is restarted fresh, then skipped. */
+    private val stallTick = object : Runnable {
+        override fun run() {
+            val p = if (::localPlayer.isInitialized && !casting) localPlayer else null
+            if (p != null) {
+                when (stallWatch.check(android.os.SystemClock.uptimeMillis(), p.currentMediaItem?.mediaId, p.playWhenReady, p.playbackState, p.currentPosition)) {
+                    StallWatch.Action.RECOVER -> restartStuck(p)
+                    StallWatch.Action.SKIP -> skipStuck(p)
+                    StallWatch.Action.NONE -> Unit
                 }
             }
-            if (swapAt == 0L && pos > tailStartMs + 2_500) {
-                // Couldn't line the tail up (or load it) in time: plain fade-out of this song.
-                releaseTail()
-            }
-        } else if (t == null && pos >= start) {
-            player.volume = curve((duration - pos).toFloat() / fade)
+            handler.postDelayed(this, 1_000)
         }
     }
 
-    private fun releaseTail() {
-        tail?.release()
-        tail = null
-        tailStartMs = -1L
-        tailWarmStart = -1L
-        tailWarmed = false
-        swapAt = 0L
-        waitingNew = false
-        handoffAt = 0L
+    /** A fresh start of the same song: a new stream, the half-saved cache copy dropped, Premium set aside for it. */
+    private fun restartStuck(p: ExoPlayer) {
+        val id = p.currentMediaItem?.mediaId ?: return
+        Log.w(TAG, "Stuck loading $id for ${StallWatch.LIMIT_MS / 1000}s: starting it again on a fresh stream")
+        resolver.invalidate(id)
+        // Stuck even though it may be "complete" in the listening cache: that copy is not helping (it can be the wrong
+        // format after a Premium stream died), so it goes, and the song streams again cleanly.
+        playCache.evict(id)
+        if (quality.isPremium(id)) resolver.demotePremium(id)
+        val at = p.currentPosition
+        p.stop()
+        p.seekTo(p.currentMediaItemIndex, at)
+        p.prepare()
+        p.play()
+    }
+
+    /** Still stuck: say so and go on with the next song (nothing after it: stop waiting, paused). */
+    private fun skipStuck(p: ExoPlayer) {
+        val title = p.currentMediaItem?.mediaMetadata?.title?.toString().orEmpty()
+        Log.w(TAG, "Still stuck after a fresh start: skipping ${p.currentMediaItem?.mediaId}")
+        android.widget.Toast.makeText(this, com.enes.liquidtube.ui.theme.tr("Couldn’t play “%s”", "“%1\$s” çalınamadı").format(title), android.widget.Toast.LENGTH_SHORT).show()
+        if (p.hasNextMediaItem()) { p.seekToNextMediaItem(); p.prepare(); p.play() } else p.pause()
+    }
+
+    /** The spare took over: focus, the session (notification, lock screen, controllers) and noisy handling follow it. */
+    private fun flipTo(new: ExoPlayer, old: ExoPlayer) {
+        // Focus moves without a gap: the old one lets go first (it keeps playing, fading out), the new one takes it.
+        old.setAudioAttributes(musicAttributes, false)
+        new.setAudioAttributes(musicAttributes, true)
+        val wrapper = if (new === playerB) wrapperB else wrapperA
+        localPlayer = new
+        localSessionPlayer = wrapper
+        noisyPlayer = new
+        if (!casting) {
+            LockScreenLyrics.player = wrapper
+            mediaSession?.player = wrapper
+        }
+        refreshFavoriteButton()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
@@ -673,16 +598,19 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
         handler.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(noisyReceiver) }
         noisyPlayer = null
-        releaseTail()
+        if (::engine.isInitialized) engine.cancel()
         skipAssist?.release()
         preloader?.release()
+        spareLoader?.release()
         fx.release()
+        spareFx.release()
         LockScreenLyrics.player = null
         serviceScope.cancel()
         castPlayer?.setSessionAvailabilityListener(null)
         castPlayer?.release()
         castServer?.stop()
-        if (::localPlayer.isInitialized) localPlayer.release()
+        if (::playerA.isInitialized) playerA.release()
+        if (::playerB.isInitialized) playerB.release()
         mediaSession?.release()
         mediaSession = null
         super.onDestroy()
@@ -691,14 +619,8 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
     companion object {
         const val TAG = "LiquidTube"
         const val ACTION_FAVORITE = "com.enes.liquidtube.FAVORITE"
+        const val ACTION_REPEAT = "com.enes.liquidtube.REPEAT"
         private const val NOISY_GRACE_MS = 1200L
-        /** How far ahead a freshly started tail is aimed: its audio output takes about this long to begin. */
-        private const val TAIL_START_LAG_MS = 90L
-        private const val DRIFT_TOLERANCE_MS = 40L
-        /** The tail may take over only when this close to the main player (an offset any bigger is heard as an echo). */
-        private const val SWAP_TOLERANCE_MS = 45L
-        private const val SWAP_MS = 60f
-        private const val MIN_FADE_MS = 800L
         private val LISTENING_OUTPUTS = intArrayOf(
             android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
             android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,

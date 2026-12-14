@@ -201,7 +201,7 @@ fun RadioScreen() {
         }
         if (favorites.isNotEmpty() || recents.isNotEmpty()) {
             val made = buildList {
-                if (favorites.isNotEmpty()) add(Station(tr("Favorites Mix", "Favoriler Karması"), "", "", listOf(Color(0xFFFA2D48), Color(0xFFFF6477)), Icons.Rounded.LocalFireDepartment))
+                if (favorites.isNotEmpty()) add(Station(tr("Favorites Mix", "Favoriler Karışımı"), "", "", listOf(Color(0xFFFA2D48), Color(0xFFFF6477)), Icons.Rounded.LocalFireDepartment))
                 if (recents.isNotEmpty()) add(Station(tr("Recents Mix", "Son Dinlenenler"), "", "", listOf(Color(0xFF3B5BDB), Color(0xFF5FD4F4)), Icons.Rounded.Headphones))
             }
             item(key = "made-header") { Box(Modifier.appear(3)) { SectionHeader(tr("Made for You", "Sizin İçin")) } }
@@ -229,7 +229,7 @@ fun RadioScreen() {
             }
         }
 
-        item(key = "decades-header") { Box(Modifier.appear(3)) { SectionHeader(tr("Decades", "On Yıllar")) } }
+        item(key = "decades-header") { Box(Modifier.appear(3)) { SectionHeader(tr("Decades", "Dönemler")) } }
         tileRows("decades", decades, gridAcross) { connection.playFromQuery(it.query) }
         item(key = "moods-header") { Box(Modifier.appear(3)) { SectionHeader(tr("Moods", "Ruh Halleri")) } }
         tileRows("moods", moods, gridAcross) { connection.playFromQuery(it.query) }

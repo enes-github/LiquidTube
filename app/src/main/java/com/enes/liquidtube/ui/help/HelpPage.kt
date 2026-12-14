@@ -71,6 +71,14 @@ private fun issue(context: Context, title: String, label: String) {
 }
 
 private fun listening() = listOf(
+    tr("How does crossfade work?", "Geçiş nasıl çalışır?") to
+        tr("Set a length in Settings → Playback. Near the end of a song the next one starts beside it and the two blend; the song playing is never interrupted. Off plays albums gaplessly.", "Ayarlar → Oynatma’dan bir süre seçin. Şarkının sonuna doğru sıradaki yanında başlar ve ikisi karışır; çalan şarkı hiç kesilmez. Kapalıyken albümler boşluksuz çalar."),
+    tr("Why does a song show a different cover than its video?", "Bir şarkı neden videosundan farklı bir kapak gösteriyor?") to
+        tr("Music videos and uploads only come with a frame of the video, so LiquidTube shows the song’s album cover instead, as the web player does. When there is no album cover, the video frame stays.", "Müzik videoları ve yüklemeler yalnızca videodan bir kare getirir; bu yüzden LiquidTube, web oynatıcı gibi şarkının albüm kapağını gösterir. Albüm kapağı yoksa video karesi kalır."),
+    tr("How do I jump through a long song list?", "Uzun bir şarkı listesinde nasıl atlarım?") to
+        tr("Scroll it: an A–Z index appears at the right edge. Slide along the letters to jump; sorted by Recently Added it is a thumb you drag.", "Kaydırın: sağ kenarda bir A–Z dizini çıkar. Atlamak için harflerin üzerinde kaydırın; Son Eklenenler sıralamasında sürüklediğiniz bir tutamaçtır."),
+    tr("What if a song won’t start or a download failed?", "Bir şarkı başlamazsa ya da indirme başarısız olursa?") to
+        tr("A song stuck at 0:00 is restarted on a fresh stream after a few seconds, and skipped with a message if it still won’t play. A failed download is tried again when the app opens, and its ••• menu offers Download again.", "0:00’da takılan bir şarkı birkaç saniye sonra yeni bir akışla yeniden başlatılır, yine çalmazsa bir mesajla atlanır. Başarısız indirme uygulama açılınca yeniden denenir ve ••• menüsünde yine İndir çıkar."),
     tr("How do podcasts work?", "Podcast’ler nasıl çalışır?") to
         tr("The Podcasts tab suggests shows from the start, with topic chips; the Search button finds any other. Tap Follow on a show. Episodes carry on where you stopped, and the player's side buttons go back 15 or forward 30 seconds.",
             "Podcast sekmesi baştan öneriler ve konu etiketleri gösterir; diğerlerini Ara tuşu bulur. Bir programda Takip Et’e dokunun. Bölümler kaldığınız yerden sürer; oynatıcının yan tuşları 15 saniye geri, 30 saniye ileri alır."),
@@ -114,7 +122,7 @@ private fun questions() = listOf(
         tr("No. It stays on this phone. Only song lists and your library are copied.", "Hayır. Telefonda kalır. Yalnızca şarkı listeleri ve kitaplığınız kopyalanır."),
     tr("Why does the web sound different from the app?", "Web neden uygulamadan farklı ses veriyor?") to
         tr("The web uses YouTube's own player: no 256 kbps, crossfade, equalizer or downloads there, and phone browsers stop when the screen locks.",
-            "Web, YouTube'un kendi oynatıcısını kullanır: 256 kbps, geçiş, ekolayzer ve indirme yoktur; telefon tarayıcısı ekran kilitlenince durur."),
+            "Web, YouTube'un kendi oynatıcısını kullanır: 256 kbps, geçiş, ekolayzır ve indirme yoktur; telefon tarayıcısı ekran kilitlenince durur."),
 )
 
 @Composable
@@ -139,7 +147,6 @@ fun ColumnScope.HelpPage(onGuide: () -> Unit, onTour: () -> Unit) {
     val scope = rememberCoroutineScope()
     var crash by remember { mutableStateOf(ProblemReport.lastProblem(context)) }
     var showCrash by remember { mutableStateOf(false) }
-    var confirmReset by remember { mutableStateOf(false) }
     val go = Icons.AutoMirrored.Rounded.KeyboardArrowRight
     val out = Icons.AutoMirrored.Rounded.OpenInNew
 
@@ -187,8 +194,10 @@ fun ColumnScope.HelpPage(onGuide: () -> Unit, onTour: () -> Unit) {
             }
             RowDivider()
             ActionRow(tr("Clear Crash Log", "Çökme Kaydını Sil"), Icons.Rounded.Close, destructive = true) {
-                ProblemReport.clearAll(context)
-                crash = null
+                com.enes.liquidtube.ui.components.Confirm.ask(tr("Clear the crash log?", "Çökme kaydı silinsin mi?"), tr("The saved crash details are deleted and can no longer be sent.", "Kaydedilen çökme ayrıntıları silinir ve artık gönderilemez."), tr("Clear", "Sil")) {
+                    ProblemReport.clearAll(context)
+                    crash = null
+                }
             }
         }
     }
@@ -214,9 +223,8 @@ fun ColumnScope.HelpPage(onGuide: () -> Unit, onTour: () -> Unit) {
             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         RowDivider()
-        ActionRow(if (confirmReset) tr("Tap again to reset all settings", "Sıfırlamak için tekrar dokunun") else tr("Reset All Settings", "Tüm Ayarları Sıfırla"), null, destructive = true) {
-            if (!confirmReset) confirmReset = true
-            else {
+        ActionRow(tr("Reset All Settings", "Tüm Ayarları Sıfırla"), null, destructive = true) {
+            com.enes.liquidtube.ui.components.Confirm.ask(tr("Reset all settings?", "Tüm ayarlar sıfırlansın mı?"), tr("Every setting goes back to how it was at first. Your library, downloads and accounts stay. LiquidTube restarts.", "Tüm ayarlar ilk hâline döner. Kitaplığınız, indirmeler ve hesaplar kalır. LiquidTube yeniden başlar."), tr("Reset", "Sıfırla")) {
                 context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().putBoolean("onboarding_seen", true).commit()
                 Backup.restart(context)
             }

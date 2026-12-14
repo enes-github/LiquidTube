@@ -58,10 +58,10 @@ object SocialAlerts {
         // look (just signed in) still shows what happened in the last half hour, so nothing fresh is missed.
         val last = prefs.getString("last", null)
         val reply = sync.notices(last ?: "0")
-        val seen = reply["last"]?.jsonPrimitive?.content ?: last ?: "0"
+        val seen = reply["last"]?.prim?.content ?: last ?: "0"
         val freshSince = System.currentTimeMillis() - 30 * 60_000
         val notices = (reply["notices"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-            .filter { last != null || (it["at"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L) > freshSince }
+            .filter { last != null || (it["at"]?.prim?.content?.toLongOrNull() ?: 0L) > freshSince }
         prefs.edit().putString("last", seen).apply()
         if (!entry.settings().socialAlerts.value) return 0
         var shown = 0
@@ -76,9 +76,9 @@ object SocialAlerts {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return false
-        val id = n["id"]?.jsonPrimitive?.intOrNull ?: return false
-        val kind = n["kind"]?.jsonPrimitive?.content ?: return false
-        val text = Words.text(AppLanguage.effective, kind, n["by"]?.jsonPrimitive?.content.orEmpty(), n["title"]?.jsonPrimitive?.content.orEmpty(), n["n"]?.jsonPrimitive?.intOrNull ?: 1) ?: return false
+        val id = n["id"]?.prim?.intOrNull ?: return false
+        val kind = n["kind"]?.prim?.content ?: return false
+        val text = Words.text(AppLanguage.effective, kind, n["by"]?.prim?.content.orEmpty(), n["title"]?.prim?.content.orEmpty(), n["n"]?.prim?.intOrNull ?: 1) ?: return false
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, Words.channel(AppLanguage.effective), NotificationManager.IMPORTANCE_DEFAULT))
         val open = Intent(context, MainActivity::class.java)
@@ -118,7 +118,7 @@ object Words {
             "friend_accepted" -> "$by arkadaşlık isteğini kabul etti"
             "collab_invited" -> "$by seni “$title” listesine davet etti"
             "collab_joined" -> "$by, “$title” listesine katıldı"
-            "collab_added" -> if (n > 1) "$by, “$title” listesine $n şarkı ekledi" else "$by, “$title” listesine bir şarkı ekledi"
+            "collab_added" -> if (n > 1) "$by, “$title” listesine $n şarkı ekledi" else if (n == 1) "$by, “$title” listesine bir şarkı ekledi" else "$by, “$title” listesine şarkılar ekledi"
             "party_invited" -> "$by seni “$title” partisine davet etti"
             "party_request" -> "$by, “$title” partine katılmak istiyor"
             "party_accepted" -> "$by onayladı: “$title” partisindesin"
@@ -132,7 +132,7 @@ object Words {
             "friend_accepted" -> "$by hat deine Anfrage angenommen"
             "collab_invited" -> "$by hat dich zu „$title“ eingeladen"
             "collab_joined" -> "$by ist „$title“ beigetreten"
-            "collab_added" -> if (n > 1) "$by hat $n Songs zu „$title“ hinzugefügt" else "$by hat einen Song zu „$title“ hinzugefügt"
+            "collab_added" -> if (n > 1) "$by hat $n Songs zu „$title“ hinzugefügt" else if (n == 1) "$by hat einen Song zu „$title“ hinzugefügt" else "$by hat Songs zu „$title“ hinzugefügt"
             "party_invited" -> "$by hat dich zur Party „$title“ eingeladen"
             "party_request" -> "$by möchte deiner Party „$title“ beitreten"
             "party_accepted" -> "$by hat zugesagt: Du bist in „$title“"
@@ -146,7 +146,7 @@ object Words {
             "friend_accepted" -> "$by aceptó tu solicitud"
             "collab_invited" -> "$by te invitó a “$title”"
             "collab_joined" -> "$by se unió a “$title”"
-            "collab_added" -> if (n > 1) "$by añadió $n canciones a “$title”" else "$by añadió una canción a “$title”"
+            "collab_added" -> if (n > 1) "$by añadió $n canciones a “$title”" else if (n == 1) "$by añadió una canción a “$title”" else "$by añadió canciones a “$title”"
             "party_invited" -> "$by te invitó a su fiesta “$title”"
             "party_request" -> "$by quiere unirse a tu fiesta “$title”"
             "party_accepted" -> "$by dijo que sí: estás en “$title”"
@@ -160,7 +160,7 @@ object Words {
             "friend_accepted" -> "$by accepted your friend request"
             "collab_invited" -> "$by invited you to “$title”"
             "collab_joined" -> "$by joined “$title”"
-            "collab_added" -> if (n > 1) "$by added $n songs to “$title”" else "$by added a song to “$title”"
+            "collab_added" -> if (n > 1) "$by added $n songs to “$title”" else if (n == 1) "$by added a song to “$title”" else "$by added songs to “$title”"
             "party_invited" -> "$by invited you to their party “$title”"
             "party_request" -> "$by asked to join your party “$title”"
             "party_accepted" -> "$by said yes: you're in “$title”"
@@ -174,7 +174,7 @@ object Words {
 
 /** Asks the server for notices: "latest" says where things stand, a number asks for what came after it. */
 internal suspend fun ServerSync.notices(since: String): JsonObject = api("/notices?since=$since")
-private fun JsonObject.last(): Long = this["last"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
+private fun JsonObject.last(): Long = this["last"]?.prim?.content?.toLongOrNull() ?: 0L
 
 class SocialWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {

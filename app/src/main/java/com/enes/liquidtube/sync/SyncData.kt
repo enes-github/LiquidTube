@@ -14,6 +14,8 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -35,13 +37,21 @@ internal val syncJson = Json { ignoreUnknownKeys = true; encodeDefaults = true; 
 
 private val COUNTERS = setOf("playcount", "listening", "daypart")
 
-fun JsonElement.long(name: String): Long = (this as? JsonObject)?.get(name)?.jsonPrimitive?.longOrNull ?: 0L
+/** Safe readers for what other clients wrote: a value of another shape reads as missing instead of throwing. */
+internal val JsonElement.prim: JsonPrimitive? get() = this as? JsonPrimitive
+internal val JsonElement.obj: JsonObject? get() = this as? JsonObject
+
+fun JsonElement.long(name: String): Long =
+    (this as? JsonObject)?.get(name)?.prim?.let { it.longOrNull ?: it.doubleOrNull?.toLong() } ?: 0L
+
+/** A counter's amount, read like merge.ts reads it (Number(n)): fractions count. */
+private fun JsonElement.amount(): Double = (this as? JsonObject)?.get("n")?.prim?.doubleOrNull ?: 0.0
 
 /** The record to keep, or null when [incoming] changes nothing. */
 fun merge(current: SyncRecord?, incoming: SyncRecord): SyncRecord? = when {
     current == null -> incoming
     incoming.kind in COUNTERS ->
-        if (incoming.value.long("n") > current.value.long("n")) {
+        if (incoming.value.amount() > current.value.amount()) {
             incoming.copy(updatedAt = maxOf(incoming.updatedAt, current.updatedAt))
         } else null
     incoming.updatedAt > current.updatedAt -> incoming

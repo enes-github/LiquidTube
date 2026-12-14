@@ -1,6 +1,7 @@
 package com.enes.liquidtube.ui.components
 
 import androidx.compose.foundation.background
+import com.enes.liquidtube.ui.theme.upperInApp
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,7 +45,7 @@ private val AvatarColors = listOf(
 fun Avatar(name: String, size: Dp, modifier: Modifier = Modifier) {
     val colors = remember(name) { AvatarColors[(name.lowercase().hashCode() and 0x7fffffff) % AvatarColors.size] }
     Box(modifier.size(size).clip(CircleShape).background(Brush.linearGradient(colors)), contentAlignment = Alignment.Center) {
-        Text(name.trim().firstOrNull()?.uppercase() ?: "?", color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.46f).sp)
+        Text(name.trim().firstOrNull()?.toString()?.upperInApp() ?: "?", color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.46f).sp)
     }
 }
 

@@ -1,6 +1,7 @@
 package com.enes.liquidtube.sync
 
 import androidx.compose.animation.togetherWith
+import com.enes.liquidtube.ui.theme.upperInApp
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.width
@@ -76,9 +77,12 @@ internal fun SocialPage(key: Any) {
     androidx.compose.runtime.SideEffect { holder?.value = key }
 }
 
+/** The first row's distance below the frame's own top padding (8 dp), so it lands where other pages' back button does. */
+internal val SocialTop = com.enes.liquidtube.ui.components.BackButtonTop - 8.dp
+
 /** The app's page motion (the same curve and length as opening a page), used by every move on these screens. */
-internal val SocialEasing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0.9f, 0.1f, 1f)
-internal const val SocialMillis = 400
+internal val SocialEasing = com.enes.liquidtube.ui.theme.Motion.PushEasing
+internal const val SocialMillis = com.enes.liquidtube.ui.theme.Motion.PAGE
 
 /** Moves between pages sideways by their order: a page further right comes in from the right. Nothing fades or flashes. */
 @OptIn(androidx.compose.animation.ExperimentalAnimationApi::class)
@@ -87,6 +91,16 @@ internal fun <T> slideByOrder(order: (T) -> Int): androidx.compose.animation.Ani
     val spec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(SocialMillis, easing = SocialEasing)
     (androidx.compose.animation.slideInHorizontally(spec) { it * dir } togetherWith androidx.compose.animation.slideOutHorizontally(spec) { -it * dir })
         .using(androidx.compose.animation.SizeTransform(clip = true))
+}
+
+/**
+ * Pages one above another (Friends, then Add Friend): a deeper page comes in from the right over the one before, which
+ * moves a quarter to the left; going back is the reverse, the page underneath kept below. The app's NavHost motion.
+ */
+internal fun <T> pageByOrder(order: (T) -> Int): androidx.compose.animation.AnimatedContentTransitionScope<T>.() -> androidx.compose.animation.ContentTransform = {
+    val spec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(SocialMillis, easing = SocialEasing)
+    if (order(targetState) >= order(initialState)) androidx.compose.animation.slideInHorizontally(spec) { it } togetherWith androidx.compose.animation.slideOutHorizontally(spec) { -it / 4 }
+    else (androidx.compose.animation.slideInHorizontally(spec) { -it / 4 } togetherWith androidx.compose.animation.slideOutHorizontally(spec) { it }).apply { targetContentZIndex = -1f }
 }
 
 /** What the frosted blocks of the screen blur: the page behind them (not the blocks themselves), recorded like the tab bar's. */
@@ -181,6 +195,13 @@ internal fun Modifier.accentCapsule(): Modifier {
 }
 
 /** A small round button of glass with a symbol in it. */
+/** The app's back button (same look, size and place as on every other page), on the social pages' glass. */
+@Composable
+internal fun SocialBackButton(onClick: () -> Unit) {
+    val backdrop = LocalSocialBackdrop.current ?: com.enes.liquidtube.ui.glass.rememberGlassBackdrop()
+    com.enes.liquidtube.ui.components.GlassIconButton(backdrop, androidx.compose.material.icons.Icons.Rounded.ChevronLeft, com.enes.liquidtube.ui.theme.tr("Back", "Geri"), onClick)
+}
+
 @Composable
 internal fun GlassRound(icon: ImageVector, description: String, size: Dp = 46.dp, tint: Color? = null, onClick: () -> Unit) {
     Box(Modifier.size(size).bounceClick(onClick = onClick).frosted(CircleShape, strong = true), contentAlignment = Alignment.Center) {
@@ -238,10 +259,10 @@ internal fun GlassTabPill(items: List<Pair<ImageVector, String>>, selected: Int,
 @Composable
 internal fun SessionBar(label: String, onBack: () -> Unit, onClose: () -> Unit) {
     val c = AppTheme.colors
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        GlassRound(androidx.compose.material.icons.Icons.Rounded.ChevronLeft, com.enes.liquidtube.ui.theme.tr("Back", "Geri"), onClick = onBack)
+    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 20.dp, top = SocialTop, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        SocialBackButton(onBack)
         Text(
-            label.uppercase(), style = AppTheme.type.caption.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp), color = c.secondaryLabel,
+            label.upperInApp(), style = AppTheme.type.caption.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp), color = c.secondaryLabel,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
         )
         GlassRound(androidx.compose.material.icons.Icons.Rounded.Close, com.enes.liquidtube.ui.theme.tr("Close", "Kapat"), onClick = onClose)

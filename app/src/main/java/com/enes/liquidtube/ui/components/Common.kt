@@ -48,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -62,6 +63,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -165,12 +168,15 @@ fun LargeTitle(
     modifier: Modifier = Modifier,
     withStatusBar: Boolean = true,
     trailing: (@Composable RowScope.() -> Unit)? = null,
+    /** A pushed page: the title sits on the back button's row, to its right and centred with it. */
+    besideBack: Boolean = false,
 ) {
     Row(
         modifier
             .fillMaxWidth()
             .then(if (withStatusBar) Modifier.statusBarsPadding() else Modifier)
-            .padding(start = Gutter, end = Gutter, top = 24.dp, bottom = 8.dp),
+            // The title's box starts at the first row (beside a back button: centred with it).
+            .padding(start = if (besideBack) BackTitleInset else Gutter, end = Gutter, top = if (besideBack) FirstRowTop + 1.dp else FirstRowTop, bottom = 8.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         Text(
@@ -184,6 +190,34 @@ fun LargeTitle(
         trailing?.invoke(this)
     }
 }
+
+/** Where a title beside the back button starts: the button (14 dp in, 44 dp wide) and a gap. */
+val BackTitleInset = 68.dp
+
+/**
+ * The room between the status bar and a page's first row (back button and title, a large title), the same on every
+ * page: Home, Library, Radio, Podcasts, settings, Friends, What's New. Defined once so they all match.
+ */
+val PageTopGap = 30.dp
+
+/**
+ * The top of every page's first row under the status bar: the back button (and the title beside it), a tab's large
+ * title, a hero page's buttons. One value, so a pushed page and a tab start at the same height.
+ */
+val FirstRowTop = 4.dp + PageTopGap
+
+/** Where the back button sits under the status bar (and the small title's row with it). */
+val BackButtonTop = FirstRowTop
+
+/**
+ * Where a hero page's content (cover, title) starts under the status bar: below the floating button row (back, share,
+ * •••, 44 dp tall) with the same small gap as before, so the buttons never sit on the cover and everything moved down
+ * together with the shared top gap.
+ */
+val HeroTop = BackButtonTop + 44.dp + 11.dp
+
+/** The part of a hero page the floating buttons' frosted bar covers (for when the cover has scrolled under it). */
+val HeroBarHeight = HeroTop - 8.dp
 
 @Composable
 fun SectionHeader(title: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
@@ -225,13 +259,24 @@ fun SongRow(
     val c = AppTheme.colors
     val menus = LocalMenus.current
     val connection = LocalPlayerConnection.current
-    val current = connection?.current?.collectAsStateWithLifecycle()?.value
-    val isCurrent = current?.id == song.id
-    val online = connection?.network?.online?.collectAsStateWithLifecycle()?.value ?: true
-    val cachedList = connection?.playCache?.cached?.collectAsStateWithLifecycle()?.value.orEmpty()
-    val downloaded = connection?.downloads?.downloads?.collectAsStateWithLifecycle()?.value?.get(song.id)?.isDone == true ||
-        cachedList.any { it.id == song.id }
-    val unavailable = (!online && !downloaded) || status != null
+    val shared = LocalRowStates.current
+    val isCurrent: Boolean
+    val unavailable: Boolean
+    if (shared != null) {
+        // Each row recomposes only when ITS answer changes (it became / stopped being the song playing, it went on or
+        // off the phone), not on every change anywhere in the app.
+        val current by remember(song.id, shared) { androidx.compose.runtime.derivedStateOf { shared.currentId.value == song.id } }
+        val away by remember(song.id, shared, status) { androidx.compose.runtime.derivedStateOf { (!shared.online.value && song.id !in shared.onPhone.value) || status != null } }
+        isCurrent = current; unavailable = away
+    } else {
+        val current = connection?.current?.collectAsStateWithLifecycle()?.value
+        isCurrent = current?.id == song.id
+        val online = connection?.network?.online?.collectAsStateWithLifecycle()?.value ?: true
+        val cachedIds = connection?.playCache?.cachedIds?.collectAsStateWithLifecycle()?.value.orEmpty()
+        val downloaded = connection?.downloads?.downloads?.collectAsStateWithLifecycle()?.value?.get(song.id)?.isDone == true ||
+            song.id in cachedIds
+        unavailable = (!online && !downloaded) || status != null
+    }
 
     Row(
         modifier
@@ -329,7 +374,7 @@ fun SongShelf(
 ) {
     Column {
         SectionHeader(title, onClick = onHeaderClick)
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        ListWidthBox(Modifier.fillMaxWidth()) { maxWidth ->
             val cardWidth = (phoneWidth(maxWidth) - Gutter - 12.dp * 2) / 2.2f
             val state = rememberLazyListState()
             // A song added at the front (Recently Played) would otherwise leave the row anchored
@@ -362,7 +407,7 @@ fun HeroShelf(
 ) {
     Column {
         SectionHeader(title)
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        ListWidthBox(Modifier.fillMaxWidth()) { maxWidth ->
             val cardWidth = phoneWidth(maxWidth) - Gutter * 2 - 36.dp
             val state = rememberLazyListState()
             LazyRow(
@@ -514,9 +559,33 @@ fun DownloadBadge(info: com.enes.liquidtube.download.DownloadInfo) {
     }
 }
 
-/** Apple's animated "now playing" bars. */
+/**
+ * False for content that is composed but not seen: a tab page beside the open one, the pages under Now Playing. Endless
+ * animations there stand still, so a still screen asks for no frames (and the glass over it is not re-blurred).
+ */
+val LocalPageActive = androidx.compose.runtime.compositionLocalOf { true }
+
+/** Whether an endless animation here may run: its page is the one on screen and the app is in front. */
+@Composable
+fun animationsAllowed(): Boolean {
+    val active = LocalPageActive.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val state by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    return active && !com.enes.liquidtube.ui.theme.Motion.reduced && state.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+}
+
+/** The bars' resting heights (paused, or not on screen). */
+internal val EqualizerStill = listOf(0.45f, 0.8f, 0.6f)
+
+/** Apple's animated "now playing" bars. They move only while playing on a page that is on screen. */
 @Composable
 fun Equalizer(playing: Boolean, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+    if (playing && animationsAllowed()) MovingEqualizer(color, modifier)
+    else Box(modifier.drawBehind { drawBars(color) { EqualizerStill[it] } })
+}
+
+@Composable
+private fun MovingEqualizer(color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
     val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "eq")
     val heights = listOf(520, 380, 610).mapIndexed { i, ms ->
         transition.animateFloat(
@@ -529,17 +598,18 @@ fun Equalizer(playing: Boolean, color: androidx.compose.ui.graphics.Color, modif
             label = "bar$i",
         )
     }
-    val still = listOf(0.45f, 0.8f, 0.6f)
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
-        heights.forEachIndexed { i, h ->
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight(if (playing) h.value else still[i])
-                    .clip(RoundedCornerShape(1.5.dp))
-                    .background(color),
-            )
-        }
+    // Drawn, not laid out: the bars move every frame, and reading them only while drawing means no recomposition or
+    // layout of the row around them (three bars, 2 dp apart, rounded 1.5 dp, from the bottom: the same as before).
+    Box(modifier.drawBehind { drawBars(color) { heights[it].value } })
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBars(color: androidx.compose.ui.graphics.Color, height: (Int) -> Float) {
+    val gap = 2.dp.toPx()
+    val w = (size.width - gap * 2) / 3f
+    val corner = androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx())
+    for (i in 0 until 3) {
+        val h = size.height * height(i)
+        drawRoundRect(color, topLeft = androidx.compose.ui.geometry.Offset(i * (w + gap), size.height - h), size = androidx.compose.ui.geometry.Size(w, h), cornerRadius = corner)
     }
 }
 
@@ -547,8 +617,11 @@ fun Equalizer(playing: Boolean, color: androidx.compose.ui.graphics.Color, modif
 @Composable
 fun NowPlayingBadge(songId: String, modifier: Modifier = Modifier) {
     val connection = LocalPlayerConnection.current ?: return
-    val current by connection.current.collectAsStateWithLifecycle()
-    if (current?.id != songId) return
+    val shared = LocalRowStates.current
+    // Every card on Home has one of these: with the shared state only the card of the song playing recomposes.
+    val isCurrent = if (shared != null) remember(songId, shared) { androidx.compose.runtime.derivedStateOf { shared.currentId.value == songId } }.value
+        else connection.current.collectAsStateWithLifecycle().value?.id == songId
+    if (!isCurrent) return
     val playing by connection.isPlaying.collectAsStateWithLifecycle()
     Box(
         modifier
@@ -572,4 +645,62 @@ fun <T> List<T>.uniqueKeys(key: (T) -> String): List<String> {
         val n = seen.merge(k, 1, Int::plus)!!
         if (n == 1) k else "$k#$n"
     }
+}
+
+/**
+ * Size and spacing for [count] round swatches in [width]: 34 dp apart by 12 dp when there is room, else smaller (down to
+ * 26 dp) and closer (down to 6 dp) so the last one is never cut at the card's edge.
+ */
+fun swatchFit(width: androidx.compose.ui.unit.Dp, count: Int): Pair<androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp> {
+    if (count <= 1) return 34.dp to 12.dp
+    val n = count.toFloat()
+    val w = width.value.coerceAtLeast(0f)
+    if (34f * n + 12f * (n - 1) <= w) return 34.dp to 12.dp
+    val gap = ((w - 34f * n) / (n - 1)).coerceIn(6f, 12f)
+    val size = ((w - gap * (n - 1)) / n).coerceIn(26f, 34f)
+    return size.dp to gap.dp
+}
+
+/** A switch that is on shows the accent colour (the same in LiquidTube and LiquidSurf), with a white thumb. */
+@Composable
+fun accentSwitchColors() = androidx.compose.material3.SwitchDefaults.colors(
+    checkedTrackColor = AppTheme.colors.accent, checkedThumbColor = androidx.compose.ui.graphics.Color.White,
+)
+
+/** The width of the list a shelf sits in, measured once per screen (see ScreenScaffold); null outside one. */
+val LocalListWidth = androidx.compose.runtime.compositionLocalOf<Dp?> { null }
+
+/**
+ * A full-width box that knows its width. Inside a [ScreenScaffold] list it takes the width measured once for the whole
+ * screen: a BoxWithConstraints per shelf composed each shelf in the layout pass as it scrolled in (subcomposition), a
+ * cost paid in the frames of a fast scroll. Elsewhere it measures itself as before.
+ */
+@Composable
+fun ListWidthBox(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.BoxScope.(Dp) -> Unit) {
+    val known = LocalListWidth.current
+    if (known != null) Box(modifier) { content(known) }
+    else BoxWithConstraints(modifier) { content(maxWidth) }
+}
+
+/**
+ * What every song row asks (the song playing, online, which songs are on the phone), collected once for the whole app
+ * instead of four collectors per row. Download progress no longer recomposes rows: only the set of finished songs is
+ * passed on, and only when it changes.
+ */
+class RowStates(val currentId: androidx.compose.runtime.State<String?>, val online: androidx.compose.runtime.State<Boolean>, val onPhone: androidx.compose.runtime.State<Set<String>>)
+
+val LocalRowStates = androidx.compose.runtime.staticCompositionLocalOf<RowStates?> { null }
+
+/** The ids that play without the network: finished downloads and songs saved while playing. */
+fun onPhoneIds(downloads: Map<String, com.enes.liquidtube.download.DownloadInfo>, cached: Set<String>): Set<String> =
+    if (downloads.isEmpty()) cached else downloads.entries.filter { it.value.isDone }.mapTo(HashSet(cached)) { it.key }
+
+@Composable
+fun rememberRowStates(connection: com.enes.liquidtube.playback.PlayerConnection): RowStates {
+    val currentId = remember(connection) { connection.current.map { it?.id }.distinctUntilChanged() }.collectAsStateWithLifecycle(connection.current.value?.id)
+    val online = connection.network.online.collectAsStateWithLifecycle()
+    val onPhone = remember(connection) {
+        kotlinx.coroutines.flow.combine(connection.downloads.downloads, connection.playCache.cachedIds, ::onPhoneIds).distinctUntilChanged()
+    }.collectAsStateWithLifecycle(onPhoneIds(connection.downloads.downloads.value, connection.playCache.cachedIds.value))
+    return remember(connection) { RowStates(currentId, online, onPhone) }
 }

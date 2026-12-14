@@ -34,7 +34,10 @@ import com.enes.liquidtube.ui.theme.AppTheme
 fun DriftingPictures(@DrawableRes images: List<Int>, modifier: Modifier = Modifier, height: Dp = 380.dp) {
     val state = rememberLazyListState()
     val speed = with(LocalDensity.current) { 34.dp.toPx() }
-    LaunchedEffect(Unit) {
+    // Drifts only while it can be seen (the app in front, its page on screen): a still screen asks for no frames.
+    val allowed = com.enes.liquidtube.ui.components.animationsAllowed()
+    LaunchedEffect(allowed) {
+        if (!allowed) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
