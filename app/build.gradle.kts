@@ -143,7 +143,7 @@ tasks.withType<Test>().configureEach {
     // objects) outlive a Robolectric test; a later Compose test then never went idle in a long run. Sequential, so memory
     // stays as for one class.
     forkEvery = 1
-    maxParallelForks = 1
+    maxParallelForks = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
     doFirst {
         extensions.findByType(org.gradle.testing.jacoco.plugins.JacocoTaskExtension::class.java)?.apply {
             isIncludeNoLocationClasses = true

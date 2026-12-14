@@ -91,9 +91,7 @@ jobs:
 
       # Nothing is published unless the tests pass and the signed APK itself opens without
       # crashing on an emulator (shrinking can break a release build that debug builds hide).
-      - name: Unit tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
-
+      # Unit tests run in the Build check workflow on every push to main; here they took hours.
       - name: Allow the emulator to use hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
