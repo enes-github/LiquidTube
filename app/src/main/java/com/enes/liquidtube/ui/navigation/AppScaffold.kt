@@ -353,6 +353,52 @@ fun AppScaffold(connection: PlayerConnection) {
     val account = com.enes.liquidtube.sync.rememberServerSync()
     val menus = remember(navActions, overlay) { MenuFactory(connection, navActions, overlay) { account.status.value.signedIn } }
 
+    // "Play in LiquidTube" (a link from LiquidSurf): songs and episodes play now, a station plays live,
+    // the rest open their page. Waits here from a cold start until the app is up.
+    val linkContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) {
+        PendingNav.play.collect { link ->
+            if (link == null) return@collect
+            PendingNav.play.value = null
+            val page = link.browseId
+            if (page != null) {
+                nowPlayingOpen = false
+                navActions.openCollection(page)
+                return@collect
+            }
+            val start = {
+                scope.launch {
+                    val ok = when (link.kind) {
+                        com.enes.liquidtube.data.PlayLink.Kind.STATION -> {
+                            val station = com.enes.liquidtube.data.RadioLive.favorites.value.firstOrNull { it.id == link.id }
+                                ?: com.enes.liquidtube.data.RadioApi.station(link.id)
+                            station?.let { connection.playLive(it) } != null
+                        }
+                        else -> {
+                            val song = connection.songForLink(link.id, episode = link.kind == com.enes.liquidtube.data.PlayLink.Kind.EPISODE)
+                            song?.let { connection.playNow(it) } != null
+                        }
+                    }
+                    android.widget.Toast.makeText(
+                        linkContext,
+                        if (ok) tr("Playing from LiquidSurf", "LiquidSurf'ten çalınıyor")
+                        else tr("Couldn't play this link", "Bu bağlantı çalınamadı"),
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                Unit
+            }
+            // Never take someone out of a group session they follow without asking.
+            if (account.group.value?.status == "following") {
+                com.enes.liquidtube.ui.components.Confirm.ask(
+                    tr("Leave the group session?", "Grup oturumundan ayrılınsın mı?"),
+                    tr("Leave the group session to play this?", "Bunu çalmak için grup oturumundan ayrılınsın mı?"),
+                    tr("Leave and Play", "Ayrıl ve Çal"),
+                ) { start() }
+            } else start()
+        }
+    }
+
     // Each tab's NavHost gets its own back dispatcher. The system back gesture is forwarded
     // (with its progress) to the visible tab only, so the page follows your finger.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -1249,6 +1295,8 @@ object PendingNav {
     val search = kotlinx.coroutines.flow.MutableStateFlow<PendingSearch?>(null)
     /** A party or shared playlist link that opened the app: "party" or "share", and its code. */
     val link = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
+    /** A "Play in LiquidTube" link (from LiquidSurf): plays or opens once the app is up. */
+    val play = kotlinx.coroutines.flow.MutableStateFlow<com.enes.liquidtube.data.PlayLink.Link?>(null)
     /** A playlist that was just made shared: its page opens with the invite sheet (link and friends) up. */
     val invite = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     /** The song Party Mode was opened from (it plays next when the party starts). */

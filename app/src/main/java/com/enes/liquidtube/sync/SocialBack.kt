@@ -42,6 +42,18 @@ object SocialBack {
         return (left * SocialMillis).toInt().coerceIn(120, SocialMillis)
     }
 
+    /** Size and place of the background a sliding page paints behind itself. */
+    data class Backdrop(val width: Int, val height: Int, val x: Int, val y: Int)
+
+    /**
+     * The screen's background behind a page sliding inside it: the screen's size ([frameW] x [frameH]), placed so it lines
+     * up with the screen's own (the sliding area sits at [offX], [offY] in the screen). Until the screen is measured, the
+     * page's own size at its own place: opaque either way, so the page underneath never shows through.
+     */
+    fun pageBackdrop(frameW: Int, frameH: Int, offX: Int, offY: Int, pageW: Int, pageH: Int): Backdrop =
+        if (frameW <= 0 || frameH <= 0) Backdrop(pageW.coerceAtLeast(0), pageH.coerceAtLeast(0), 0, 0)
+        else Backdrop(maxOf(frameW, pageW + offX.coerceAtLeast(0)), maxOf(frameH, pageH + offY.coerceAtLeast(0)), -offX, -offY)
+
     /** The underneath page's shift in pixels for a page [width] (a quarter to the left at most). */
     fun underShift(width: Float, under: Float): Float = -width / 4f * under.coerceIn(0f, 1f)
 }

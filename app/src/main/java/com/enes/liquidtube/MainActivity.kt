@@ -41,6 +41,15 @@ class MainActivity : ComponentActivity() {
                 intent.data = null
                 return
             }
+            // yilansoft.com/liquidtube/webplayer/play/<kind>/<id>: "Play in LiquidTube" from LiquidSurf.
+            if (path.size >= 3 && path[2] == "play") {
+                com.enes.liquidtube.data.PlayLink.parse(intent.data?.encodedPath)?.let {
+                    com.enes.liquidtube.ui.navigation.PendingNav.play.value = it
+                    com.enes.liquidtube.data.Usage.feature("link_open")
+                }
+                intent.data = null
+                return
+            }
         }
         if (intent?.action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
             val query = intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty().trim()

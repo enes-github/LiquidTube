@@ -803,6 +803,42 @@ class PlayerConnection @Inject constructor(
         toast(tr("Playing next", "Sıradaki olarak çalacak"))
     }
 
+    /**
+     * Play [song] now and keep the queue: it goes in right after the song playing and starts, so Previous
+     * goes back to what was playing and the rest of the queue follows. ("Play in LiquidTube" links.)
+     * A live station or an empty player starts fresh instead, with the song's radio after it.
+     */
+    fun playNow(song: SongItem) {
+        val wasOnAir = onAirFollowing   // an On Air station's queue is the station's, not yours to keep
+        leaveGroupForOwnMusic()
+        withController { c ->
+            val cur = c.currentMediaItem?.mediaId
+            if (wasOnAir || c.mediaItemCount == 0 || cur == null || com.enes.liquidtube.data.RadioLive.isLive(cur) || cur == song.id) {
+                if (!wasOnAir && cur == song.id && c.mediaItemCount > 0) { c.play(); return@withController }
+                play(listOf(song), radio = !song.episode)
+                return@withController
+            }
+            if (!network.online.value && !isOffline(song)) {
+                toast(tr("You’re offline — only downloaded songs can play", "Çevrimdışısınız — yalnızca indirilen şarkılar çalabilir"))
+                return@withController
+            }
+            if (c.isPlaying) keepSlot(c)
+            val at = c.currentMediaItemIndex + 1
+            c.addMediaItem(at, song.toPickedMediaItem())
+            c.seekToDefaultPosition(at)
+            if (c.playbackState == Player.STATE_IDLE) c.prepare()
+            c.play()
+        }
+    }
+
+    /** The song behind a link's id: one this phone already knows (downloads, favorites), else YouTube Music's details. */
+    suspend fun songForLink(id: String, episode: Boolean): SongItem? {
+        downloads.downloads.value[id]?.song?.let { return it }
+        library.favorites.value.firstOrNull { it.id == id }?.let { return it }
+        current.value?.takeIf { it.id == id }?.let { return it }
+        return runCatching { com.enes.innertube.InnerTube.songInfo(id) }.getOrNull()?.let { if (episode) it.copy(episode = true) else it }
+    }
+
     fun addToQueue(song: SongItem) = withController { c ->
         if (onAirFollowing && !groupApplying) { toast(tr("Live radio can't be queued", "Canlı radyo sıraya eklenemez")); return@withController }
         if (groupFollowing && !groupApplying) { onGroupAdd?.invoke(song); return@withController }

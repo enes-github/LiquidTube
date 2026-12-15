@@ -56,6 +56,7 @@
                 <data android:pathPrefix="/liquidtube/webplayer/party/" />
                 <data android:pathPrefix="/liquidtube/webplayer/share/" />
                 <data android:pathPrefix="/liquidtube/webplayer/together/" />
+                <data android:pathPrefix="/liquidtube/webplayer/play/" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />

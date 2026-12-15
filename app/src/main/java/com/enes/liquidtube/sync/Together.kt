@@ -286,6 +286,13 @@ private fun Person(who: String, actions: @Composable () -> Unit) =
     }
 
 /** Friends' title row: back on the Add Friend page, the + that opens it, and close. */
+/** The title of a page of Friends: 0 the friends, 1 Add Friend, 2 the requests. */
+internal fun friendsTitle(page: Int): String = when (page) {
+    1 -> tr("Add Friend", "Arkadaş Ekle")
+    2 -> tr("Friend Requests", "Arkadaşlık İstekleri")
+    else -> tr("Friends", "Arkadaşlar")
+}
+
 @Composable
 private fun FriendsBar(title: String, onBack: (() -> Unit)?, onAdd: (() -> Unit)?, close: () -> Unit) {
     val c = AppTheme.colors
@@ -358,19 +365,23 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
         SocialBack.inner = if (adding || requests) ({ progress -> seekBack(progress, innerPages, 0) { adding = false; requests = false; name = "" } }) else null
     }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { com.enes.liquidtube.ui.navigation.PendingNav.innerBack = null; SocialBack.inner = null } }
-    FriendsBar(
-        title = when { adding -> tr("Add Friend", "Arkadaş Ekle"); requests -> tr("Friend Requests", "Arkadaşlık İstekleri"); else -> tr("Friends", "Arkadaşlar") },
-        onBack = if (adding || requests) ({ adding = false; requests = false; name = "" }) else null,
-        onAdd = if (!adding && !requests && status.signedIn) ({ adding = true; note = null }) else null,
-        close = close,
-    )
     // Add Friend and the requests are pages to the right of the friends: they slide in, and slide back out.
+    // Each page is whole and opaque (its own title row and the screen's background), like the app's pages, so in a back
+    // swipe the page leaving covers the one underneath instead of the two pages' text showing through each other.
+    val (slideArea, slideAreaModifier) = rememberSlideArea()
     androidx.compose.animation.core.rememberTransition(innerPages, label = "innerPages").AnimatedContent(
         // Add Friend and the requests are both one level above Friends (0); between them it is a sideways step.
         transitionSpec = pageByOrder { p: Int -> if (p == 0) 0 else 1 },
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().then(slideAreaModifier),
     ) { page ->
-      Column(Modifier.fillMaxSize()) {
+      SocialSlidePage(slideArea) {
+            // The title row belongs to its page (it moves with it): read from the page, not from what is open now.
+            FriendsBar(
+                title = friendsTitle(page),
+                onBack = if (page != 0) ({ adding = false; requests = false; name = "" }) else null,
+                onAdd = if (page == 0 && status.signedIn) ({ adding = true; note = null }) else null,
+                close = close,
+            )
             if (!status.signedIn) {
                 // Signed out: what Friends is for, and the way in, not just a grey line.
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth().frosted().padding(horizontal = 22.dp, vertical = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -388,7 +399,7 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
                         com.enes.liquidtube.ui.navigation.PendingNav.settings.value = com.enes.liquidtube.ui.account.SettingsRoute.ACCOUNT
                     }
                 }
-                return@AnimatedContent
+                return@SocialSlidePage
             }
             if (page == 1) {
                 // Its own page: type a name, pick from names that look alike, and read how it works.
@@ -414,7 +425,7 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
                 }
             }
                 note?.let { Status(it) }
-                return@AnimatedContent
+                return@SocialSlidePage
             }
             if (page == 2) {
                 // Every request: accept or decline each one, and cancel the ones you sent.
@@ -437,7 +448,7 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
                     }
                     note?.let { item { Status(it) } }
                 }
-                return@AnimatedContent
+                return@SocialSlidePage
             }
             Row(
                 Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth().frosted().padding(horizontal = 16.dp, vertical = 14.dp),

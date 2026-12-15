@@ -4,6 +4,9 @@ import androidx.compose.animation.togetherWith
 import com.enes.liquidtube.ui.theme.upperInApp
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.offset
 import com.enes.liquidtube.ui.navigation.pageBackground
@@ -106,6 +109,51 @@ internal fun <T> pageByOrder(order: (T) -> Int): androidx.compose.animation.Anim
 /** What the frosted blocks of the screen blur: the page behind them (not the blocks themselves), recorded like the tab bar's. */
 internal val LocalSocialBackdrop = compositionLocalOf<GlassBackdrop?> { null }
 
+/** Where the screen's own background is drawn (its place and size), so a page sliding inside it can paint the same one. */
+internal class SocialFrameArea(val themeBackground: Boolean) {
+    var coords: androidx.compose.ui.layout.LayoutCoordinates? = null
+}
+internal val LocalSocialFrame = compositionLocalOf<SocialFrameArea?> { null }
+
+/**
+ * A page that slides inside a social screen (Friends' Add Friend and requests): opaque, with the screen's own background
+ * behind it, lined up with the screen's so it shows no seam, and moving with the page. Without it a page sliding over the
+ * one underneath is see-through and the two pages' text is drawn on top of each other. [area] is where the sliding area
+ * sits in the screen (see [rememberSlideArea]).
+ */
+@Composable
+internal fun SocialSlidePage(area: androidx.compose.runtime.State<androidx.compose.ui.unit.IntOffset>, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val frame = LocalSocialFrame.current
+    val c = AppTheme.colors
+    Box(Modifier.fillMaxSize().clipToBounds()) {
+        Box(
+            Modifier
+                .layout { m, cons ->
+                    val size = frame?.coords?.takeIf { it.isAttached }?.size
+                    val b = SocialBack.pageBackdrop(size?.width ?: 0, size?.height ?: 0, area.value.x, area.value.y, cons.maxWidth, cons.maxHeight)
+                    val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(b.width, b.height))
+                    layout(cons.maxWidth, cons.maxHeight) { p.place(b.x, b.y) }
+                }
+                .then(if (frame?.themeBackground != false) Modifier.pageBackground() else Modifier.background(c.background)),
+        )
+        Column(Modifier.fillMaxSize()) { content() }
+    }
+}
+
+/** Where a sliding area sits in its social screen, kept up to date by the returned modifier (put it on the area). */
+@Composable
+internal fun rememberSlideArea(): Pair<androidx.compose.runtime.State<androidx.compose.ui.unit.IntOffset>, Modifier> {
+    val frame = LocalSocialFrame.current
+    val at = remember { mutableStateOf(androidx.compose.ui.unit.IntOffset.Zero) }
+    val mod = Modifier.onPlaced { coords ->
+        val f = frame?.coords?.takeIf { it.isAttached } ?: return@onPlaced
+        val o = f.localPositionOf(coords, androidx.compose.ui.geometry.Offset.Zero)
+        val r = androidx.compose.ui.unit.IntOffset(o.x.toInt(), o.y.toInt())
+        if (r != at.value) at.value = r
+    }
+    return at to mod
+}
+
 /**
  * Full-screen page, then the content below the status bar. The backdrop is the artwork's colour, or with [themeBackground]
  * the app's own background (the colour and wash chosen in Appearance), like the other pages.
@@ -116,8 +164,9 @@ internal fun SocialFrame(themeBackground: Boolean = true, bottomInset: Dp = 0.dp
     val c = AppTheme.colors
     val backdrop = rememberGlassBackdrop()
     val page = remember { mutableStateOf<Any?>(null) }
-    CompositionLocalProvider(LocalSocialArt provides art, LocalSocialBackdrop provides backdrop, LocalSocialPage provides page) {
-        Box(Modifier.fillMaxSize()) {
+    val area = remember(themeBackground) { SocialFrameArea(themeBackground) }
+    CompositionLocalProvider(LocalSocialArt provides art, LocalSocialBackdrop provides backdrop, LocalSocialPage provides page, LocalSocialFrame provides area) {
+        Box(Modifier.fillMaxSize().onPlaced { area.coords = it }) {
             // Only the background is recorded for the glass, so a block never blurs its own text.
             Box(Modifier.fillMaxSize().glassSource(backdrop, c.background).then(if (themeBackground) Modifier.pageBackground() else Modifier.background(c.background))) {
                 if (!themeBackground) {

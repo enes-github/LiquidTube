@@ -1246,5 +1246,9 @@
   "What if a song won’t start or a download failed?": "¿Y si una canción no empieza o una descarga falla?",
   "A song stuck at 0:00 is restarted on a fresh stream after a few seconds, and skipped with a message if it still won’t play. A failed download is tried again when the app opens, and its ••• menu offers Download again.": "Una canción atascada en 0:00 se reinicia con una transmisión nueva a los pocos segundos y, si sigue sin sonar, se salta con un aviso. Una descarga fallida se reintenta al abrir la app y su menú ••• vuelve a ofrecer Descargar.",
   "Swipe a song right or left": "Desliza una canción a la derecha o a la izquierda",
-  "Right adds it to the queue, left plays it next. In a party or group session it goes to the session’s queue.": "A la derecha la añade a la cola, a la izquierda suena a continuación. En una fiesta o sesión de grupo va a la cola de la sesión."
+  "Right adds it to the queue, left plays it next. In a party or group session it goes to the session’s queue.": "A la derecha la añade a la cola, a la izquierda suena a continuación. En una fiesta o sesión de grupo va a la cola de la sesión.",
+  "Playing from LiquidSurf": "Reproduciendo desde LiquidSurf",
+  "Couldn't play this link": "No se pudo reproducir este enlace",
+  "Leave the group session to play this?": "¿Salir de la sesión de grupo para reproducir esto?",
+  "Leave and Play": "Salir y reproducir"
 }
