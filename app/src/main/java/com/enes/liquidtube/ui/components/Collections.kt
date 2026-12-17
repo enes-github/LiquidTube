@@ -161,6 +161,7 @@ fun QuickPicksShelf(title: String, songs: List<SongItem>, onPlay: (List<SongItem
         ListWidthBox(Modifier.fillMaxWidth()) { maxWidth ->
             val itemWidth = phoneWidth(maxWidth) - Gutter * 2 - 28.dp
             val state = rememberLazyGridState()
+            val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
             LazyHorizontalGrid(
                 rows = GridCells.Fixed(4),
                 state = state,
@@ -171,8 +172,9 @@ fun QuickPicksShelf(title: String, songs: List<SongItem>, onPlay: (List<SongItem
                 val songKeys = songs.uniqueKeys { it.id }
                 // Swipe right to queue, but only on the first page: further on, a rightward drag scrolls the grid back.
                 // Likewise Play Next (right to left) only on the last page, where a leftward drag has nothing to scroll.
-                val canQueue = !state.canScrollBackward
-                val canPlayNext = !state.canScrollForward
+                // Right to left (an Arabic or Hebrew phone) the pages run the other way: page one is free leftward.
+                val canQueue = if (rtl) !state.canScrollForward else !state.canScrollBackward
+                val canPlayNext = if (rtl) !state.canScrollBackward else !state.canScrollForward
                 itemsIndexed(songs, key = { i, _ -> songKeys[i] }) { i, song ->
                     SwipeToQueue(song, Modifier.width(itemWidth), enabled = canQueue || canPlayNext, playNextEnabled = canPlayNext, enqueueEnabled = canQueue) {
                         CompactSongRow(song, Modifier) { onPlay(songs, i) }
