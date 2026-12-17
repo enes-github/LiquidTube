@@ -17,7 +17,7 @@ class SettingsStore @Inject constructor(
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val appContext = context.applicationContext
 
-    private val _appLanguage = MutableStateFlow(prefs.getString(KEY_APP_LANGUAGE, "") ?: "")
+    private val _appLanguage = MutableStateFlow(prefs.safeGetString(KEY_APP_LANGUAGE, "") ?: "")
     /** Selected app language code ("" = System Default, "tr" = Turkish, "en" = English, etc.). */
     val appLanguage: StateFlow<String> = _appLanguage.asStateFlow()
 
@@ -49,7 +49,7 @@ class SettingsStore @Inject constructor(
         }
     }
 
-    private val _dataSaver = MutableStateFlow(prefs.getBoolean(KEY_DATA_SAVER, false))
+    private val _dataSaver = MutableStateFlow(prefs.safeGetBoolean(KEY_DATA_SAVER, false))
     /** Prefer the lowest-bitrate stream (saves mobile data). */
     val dataSaver: StateFlow<Boolean> = _dataSaver.asStateFlow()
 
@@ -58,7 +58,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_DATA_SAVER, enabled).apply()
     }
 
-    private val _boxyNowPlaying = MutableStateFlow(prefs.getBoolean(KEY_BOXY_NOW_PLAYING, false))
+    private val _boxyNowPlaying = MutableStateFlow(prefs.safeGetBoolean(KEY_BOXY_NOW_PLAYING, false))
     /** Portrait Now Playing: a smaller square "boxy" cover over a blurred backdrop
      *  (the landscape look) instead of the full-bleed cropped artwork. */
     val boxyNowPlaying: StateFlow<Boolean> = _boxyNowPlaying.asStateFlow()
@@ -68,11 +68,11 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_BOXY_NOW_PLAYING, enabled).apply()
     }
 
-    private val _autoplay = MutableStateFlow(prefs.getBoolean(KEY_AUTOPLAY, true))
+    private val _autoplay = MutableStateFlow(prefs.safeGetBoolean(KEY_AUTOPLAY, true))
     /** Keep the music going with similar songs when the queue runs out (the ∞ button). */
     val autoplay: StateFlow<Boolean> = _autoplay.asStateFlow()
 
-    private val _countPlays = MutableStateFlow(prefs.getBoolean("countPlays", true))
+    private val _countPlays = MutableStateFlow(prefs.safeGetBoolean("countPlays", true))
     /** While signed out, add played songs to the server's anonymous totals. */
     val countPlays: StateFlow<Boolean> = _countPlays.asStateFlow()
 
@@ -86,7 +86,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_AUTOPLAY, enabled).apply()
     }
 
-    private val _crossfade = MutableStateFlow(prefs.getInt(KEY_CROSSFADE, 0))
+    private val _crossfade = MutableStateFlow(prefs.safeGetInt(KEY_CROSSFADE, 0))
     /** Seconds to fade out the ending song and fade in the next one; 0 = off (gapless). */
     val crossfadeSeconds: StateFlow<Int> = _crossfade.asStateFlow()
 
@@ -95,7 +95,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putInt(KEY_CROSSFADE, seconds).apply()
     }
 
-    private val _autoSkip = MutableStateFlow(prefs.getBoolean(KEY_AUTO_SKIP, false))
+    private val _autoSkip = MutableStateFlow(prefs.safeGetBoolean(KEY_AUTO_SKIP, false))
     /** Skip long intros, instrumental breaks and silence without asking. */
     val autoSkip: StateFlow<Boolean> = _autoSkip.asStateFlow()
 
@@ -104,7 +104,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_AUTO_SKIP, enabled).apply()
     }
 
-    private val _themeMode = MutableStateFlow(prefs.getString("theme_mode", "system") ?: "system")
+    private val _themeMode = MutableStateFlow(prefs.safeGetString("theme_mode", "system") ?: "system")
     /** "system", "light" or "dark". */
     val themeMode: StateFlow<String> = _themeMode.asStateFlow()
 
@@ -113,7 +113,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putString("theme_mode", mode).apply()
     }
 
-    private val _skipSponsors = MutableStateFlow(prefs.getBoolean("skip_sponsors", true))
+    private val _skipSponsors = MutableStateFlow(prefs.safeGetBoolean("skip_sponsors", true))
     /** Jump over paid reads in podcasts (timings from SponsorBlock). */
     val skipSponsors: StateFlow<Boolean> = _skipSponsors.asStateFlow()
 
@@ -122,7 +122,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean("skip_sponsors", enabled).apply()
     }
 
-    private val _noSkip = MutableStateFlow(prefs.getStringSet(KEY_NO_SKIP, emptySet()).orEmpty().toSet())
+    private val _noSkip = MutableStateFlow(prefs.safeGetStringSet(KEY_NO_SKIP, emptySet()).orEmpty().toSet())
     /** Songs where nothing is skipped or offered for skipping. */
     val noSkipSongs: StateFlow<Set<String>> = _noSkip.asStateFlow()
 
@@ -132,7 +132,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putStringSet(KEY_NO_SKIP, next).apply()
     }
 
-    private val _accent = MutableStateFlow(prefs.getInt(KEY_ACCENT, 0))
+    private val _accent = MutableStateFlow(prefs.safeGetInt(KEY_ACCENT, 0))
     /** Index into the accent palette (0 = Apple red). */
     val accent: StateFlow<Int> = _accent.asStateFlow()
 
@@ -141,7 +141,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putInt(KEY_ACCENT, index).apply()
     }
 
-    private val _background = MutableStateFlow(prefs.getString(KEY_BACKGROUND, "none") ?: "none")
+    private val _background = MutableStateFlow(prefs.safeGetString(KEY_BACKGROUND, "none") ?: "none")
     /** The account's background wash: "none" or a name from [com.enes.liquidtube.ui.theme.Washes]. */
     val background: StateFlow<String> = _background.asStateFlow()
 
@@ -150,7 +150,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putString(KEY_BACKGROUND, name).apply()
     }
 
-    private val _glassRefraction = MutableStateFlow(prefs.getBoolean(KEY_GLASS, true))
+    private val _glassRefraction = MutableStateFlow(prefs.safeGetBoolean(KEY_GLASS, true))
     /** Liquid Glass lens refraction; off = plain frosted glass (lighter on the GPU). */
     val glassRefraction: StateFlow<Boolean> = _glassRefraction.asStateFlow()
 
@@ -159,7 +159,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_GLASS, enabled).apply()
     }
 
-    private val _smart = MutableStateFlow(prefs.getBoolean(KEY_SMART, true))
+    private val _smart = MutableStateFlow(prefs.safeGetBoolean(KEY_SMART, true))
     /** Automatically keep a smart Offline Mix of your music downloaded. */
     val smartDownloads: StateFlow<Boolean> = _smart.asStateFlow()
 
@@ -168,7 +168,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_SMART, enabled).apply()
     }
 
-    private val _smartSize = MutableStateFlow(prefs.getInt(KEY_SMART_SIZE, 50))
+    private val _smartSize = MutableStateFlow(prefs.safeGetInt(KEY_SMART_SIZE, 50))
     /** How many songs the Offline Mix keeps. */
     val smartSize: StateFlow<Int> = _smartSize.asStateFlow()
 
@@ -177,7 +177,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putInt(KEY_SMART_SIZE, size).apply()
     }
 
-    private val _smartCellular = MutableStateFlow(prefs.getBoolean(KEY_SMART_CELL, false))
+    private val _smartCellular = MutableStateFlow(prefs.safeGetBoolean(KEY_SMART_CELL, false))
     /** Allow Offline Mix downloads on mobile data (default: Wi-Fi only). */
     val smartOnCellular: StateFlow<Boolean> = _smartCellular.asStateFlow()
 
@@ -186,7 +186,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_SMART_CELL, enabled).apply()
     }
 
-    private val _cacheSize = MutableStateFlow(prefs.getInt(KEY_CACHE_MB, 2048))
+    private val _cacheSize = MutableStateFlow(prefs.safeGetInt(KEY_CACHE_MB, 2048))
     /** Listening cache limit in MB (songs you play are kept here for offline). */
     val cacheSizeMb: StateFlow<Int> = _cacheSize.asStateFlow()
 
@@ -195,7 +195,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putInt(KEY_CACHE_MB, mb).apply()
     }
 
-    private val _premium = MutableStateFlow(prefs.getBoolean(KEY_PREMIUM, true))
+    private val _premium = MutableStateFlow(prefs.safeGetBoolean(KEY_PREMIUM, true))
     /** Try YouTube Music Premium's 256kbps streams (signed-in Premium accounts). */
     val premiumAudio: StateFlow<Boolean> = _premium.asStateFlow()
 
@@ -204,7 +204,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_PREMIUM, enabled).apply()
     }
 
-    private val _eq = MutableStateFlow(prefs.getString(KEY_EQ, "off") ?: "off")
+    private val _eq = MutableStateFlow(prefs.safeGetString(KEY_EQ, "off") ?: "off")
     /** Equalizer preset id (see AudioFx.PRESETS). */
     val eqPreset: StateFlow<String> = _eq.asStateFlow()
 
@@ -213,7 +213,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putString(KEY_EQ, id).apply()
     }
 
-    private val _soundCheck = MutableStateFlow(prefs.getBoolean(KEY_SOUNDCHECK, false))
+    private val _soundCheck = MutableStateFlow(prefs.safeGetBoolean(KEY_SOUNDCHECK, false))
     /** Even out volume between songs (YouTube loudness data). */
     val soundCheck: StateFlow<Boolean> = _soundCheck.asStateFlow()
 
@@ -222,7 +222,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_SOUNDCHECK, enabled).apply()
     }
 
-    private val _translate = MutableStateFlow(prefs.getBoolean(KEY_TRANSLATE, false))
+    private val _translate = MutableStateFlow(prefs.safeGetBoolean(KEY_TRANSLATE, false))
     /** Show a translation under each lyric line. */
     val translateLyrics: StateFlow<Boolean> = _translate.asStateFlow()
 
@@ -231,7 +231,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_TRANSLATE, enabled).apply()
     }
 
-    private val _translateTo = MutableStateFlow(prefs.getString(KEY_TRANSLATE_TO, "") ?: "")
+    private val _translateTo = MutableStateFlow(prefs.safeGetString(KEY_TRANSLATE_TO, "") ?: "")
     /** Language code to translate lyrics into ("" = the phone's language). */
     val translateTo: StateFlow<String> = _translateTo.asStateFlow()
 
@@ -240,7 +240,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putString(KEY_TRANSLATE_TO, code).apply()
     }
 
-    private val _lockLyrics = MutableStateFlow(prefs.getBoolean(KEY_LOCK_LYRICS, true))
+    private val _lockLyrics = MutableStateFlow(prefs.safeGetBoolean(KEY_LOCK_LYRICS, true))
     /** Show the line being sung in the media notification / lock screen. */
     val lockScreenLyrics: StateFlow<Boolean> = _lockLyrics.asStateFlow()
 
@@ -249,7 +249,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_LOCK_LYRICS, enabled).apply()
     }
 
-    private val _autoResume = MutableStateFlow(prefs.getBoolean(KEY_AUTO_RESUME, true))
+    private val _autoResume = MutableStateFlow(prefs.safeGetBoolean(KEY_AUTO_RESUME, true))
     /** Pick up where you left off when headphones or a car connect. */
     val autoResume: StateFlow<Boolean> = _autoResume.asStateFlow()
 
@@ -258,7 +258,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_AUTO_RESUME, enabled).apply()
     }
 
-    private val _releaseAlerts = MutableStateFlow(prefs.getBoolean(KEY_RELEASES, true))
+    private val _releaseAlerts = MutableStateFlow(prefs.safeGetBoolean(KEY_RELEASES, true))
     /** Notify about new releases from artists you follow. */
     val releaseAlerts: StateFlow<Boolean> = _releaseAlerts.asStateFlow()
 
@@ -267,7 +267,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_RELEASES, enabled).apply()
     }
 
-    private val _socialAlerts = MutableStateFlow(prefs.getBoolean(KEY_SOCIAL, true))
+    private val _socialAlerts = MutableStateFlow(prefs.safeGetBoolean(KEY_SOCIAL, true))
     /** Notify about friend requests and changes to playlists shared with friends. */
     val socialAlerts: StateFlow<Boolean> = _socialAlerts.asStateFlow()
 
@@ -276,7 +276,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_SOCIAL, enabled).apply()
     }
 
-    private val _autoUpdate = MutableStateFlow(prefs.getBoolean(AppUpdater.KEY_AUTO_CHECK, true))
+    private val _autoUpdate = MutableStateFlow(prefs.safeGetBoolean(AppUpdater.KEY_AUTO_CHECK, true))
     /** Check GitHub for a newer LiquidTube and offer to install it. */
     val autoUpdateCheck: StateFlow<Boolean> = _autoUpdate.asStateFlow()
 
@@ -285,7 +285,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putBoolean(AppUpdater.KEY_AUTO_CHECK, enabled).apply()
     }
 
-    private val _station = MutableStateFlow(prefs.getString(KEY_STATION, "balanced") ?: "balanced")
+    private val _station = MutableStateFlow(prefs.safeGetString(KEY_STATION, "balanced") ?: "balanced")
     /** Station style: "familiar", "balanced" or "discovery". */
     val stationStyle: StateFlow<String> = _station.asStateFlow()
 
@@ -294,7 +294,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putString(KEY_STATION, style).apply()
     }
 
-    private val _songOrders = MutableStateFlow(SORT_SCREENS.associateWith { prefs.getString("sort_$it", SongOrder.Added.key) ?: SongOrder.Added.key })
+    private val _songOrders = MutableStateFlow(SORT_SCREENS.associateWith { prefs.safeGetString("sort_$it", SongOrder.Added.key) ?: SongOrder.Added.key })
     /** The sort pill's choice per screen ("library", "local", "add"), remembered. */
     val songOrders: StateFlow<Map<String, String>> = _songOrders.asStateFlow()
 
@@ -305,7 +305,7 @@ class SettingsStore @Inject constructor(
         prefs.edit().putString("sort_$screen", order.key).apply()
     }
 
-    private val _onboardingSeen = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDING, false))
+    private val _onboardingSeen = MutableStateFlow(prefs.safeGetBoolean(KEY_ONBOARDING, false))
     /** Whether the first-launch walkthrough has been shown (once per install). */
     val onboardingSeen: StateFlow<Boolean> = _onboardingSeen.asStateFlow()
 

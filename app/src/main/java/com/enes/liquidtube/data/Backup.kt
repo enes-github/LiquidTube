@@ -124,36 +124,53 @@ object Backup {
         return out
     }
 
-    /** Replaces the current data with the backup's. The app restarts afterwards. */
+    /**
+     * Replaces the current data with the backup's. The app restarts afterwards. Everything is read and checked
+     * first: a damaged backup fails without changing anything (it used to replace the stores before the broken one).
+     */
     suspend fun restore(context: Context, uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val text = context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
             val root = json.parseToJsonElement(text).jsonObject
             // "AppleTube": backups made before the app was renamed.
             require(root["app"]?.jsonPrimitive?.content in setOf("LiquidTube", "AppleTube")) { "Not a LiquidTube backup" }
+            val lyrics = root["lyrics"]?.jsonObject?.mapValues { (_, v) -> v.toString() }
+            val stores = requireNotNull(root["stores"]) { "No stores in the backup" }.jsonObject
+            // Read every value before writing any.
+            val staged = stores.filterKeys { it in STORES }.mapValues { (_, entries) ->
+                entries.jsonObject.mapNotNull { (key, typed) ->
+                    val o = typed.jsonObject
+                    val v = o["v"] ?: return@mapNotNull null
+                    val value: Any = when (o["t"]?.jsonPrimitive?.content) {
+                        "s" -> v.jsonPrimitive.content
+                        "i" -> v.jsonPrimitive.content.toInt()
+                        "l" -> v.jsonPrimitive.content.toLong()
+                        "f" -> v.jsonPrimitive.content.toFloat()
+                        "b" -> v.jsonPrimitive.booleanOrNull ?: false
+                        "set" -> v.jsonArray.map { it.jsonPrimitive.content }.toSet()
+                        else -> return@mapNotNull null
+                    }
+                    key to value
+                }
+            }
             // Downloads to fetch again: handed to the download manager on the next start.
             context.getSharedPreferences("downloads_meta", Context.MODE_PRIVATE).edit().apply {
                 root["downloads"]?.let { putString("restore_queue", it.toString()) }
                 root["mixDownloads"]?.let { putString("restore_mix", it.toString()) }
             }.commit()
-            root["lyrics"]?.jsonObject?.let { saved ->
-                LyricsStore.importRaw(saved.mapValues { (_, v) -> v.toString() })
-            }
-            val stores = root["stores"]!!.jsonObject
+            lyrics?.let { LyricsStore.importRaw(it) }
             java.io.File(context.filesDir, "server_sync.json").delete()
-            for ((name, entries) in stores) {
-                if (name !in STORES) continue
+            for ((name, entries) in staged) {
                 val editor = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
-                for ((key, typed) in entries.jsonObject) {
-                    val o = typed.jsonObject
-                    val v = o["v"] ?: continue
-                    when (o["t"]?.jsonPrimitive?.content) {
-                        "s" -> editor.putString(key, v.jsonPrimitive.content)
-                        "i" -> editor.putInt(key, v.jsonPrimitive.content.toInt())
-                        "l" -> editor.putLong(key, v.jsonPrimitive.content.toLong())
-                        "f" -> editor.putFloat(key, v.jsonPrimitive.content.toFloat())
-                        "b" -> editor.putBoolean(key, v.jsonPrimitive.booleanOrNull ?: false)
-                        "set" -> editor.putStringSet(key, v.jsonArray.map { it.jsonPrimitive.content }.toSet())
+                for ((key, value) in entries) {
+                    @Suppress("UNCHECKED_CAST")
+                    when (value) {
+                        is String -> editor.putString(key, value)
+                        is Int -> editor.putInt(key, value)
+                        is Long -> editor.putLong(key, value)
+                        is Float -> editor.putFloat(key, value)
+                        is Boolean -> editor.putBoolean(key, value)
+                        is Set<*> -> editor.putStringSet(key, value as Set<String>)
                     }
                 }
                 editor.commit()

@@ -36,7 +36,7 @@ class LibraryStore @Inject constructor(
         String.serializer(), Int.serializer(),
     )
     private val _playCounts = MutableStateFlow(
-        prefs.getString(KEY_COUNTS, null)?.let { runCatching { json.decodeFromString(countSerializer, it) }.getOrNull() }.orEmpty()
+        prefs.safeGetString(KEY_COUNTS, null)?.let { runCatching { json.decodeFromString(countSerializer, it) }.getOrNull() }.orEmpty()
     )
     /** How often each song was played (by video id): feeds the smart offline mix. */
     val playCounts: StateFlow<Map<String, Int>> = _playCounts.asStateFlow()
@@ -47,7 +47,7 @@ class LibraryStore @Inject constructor(
 
     private val timeSerializer = kotlinx.serialization.builtins.MapSerializer(String.serializer(), Long.serializer())
     private val _lastPlayed = MutableStateFlow(
-        prefs.getString(KEY_LAST, null)?.let { runCatching { json.decodeFromString(timeSerializer, it) }.getOrNull() }.orEmpty()
+        prefs.safeGetString(KEY_LAST, null)?.let { runCatching { json.decodeFromString(timeSerializer, it) }.getOrNull() }.orEmpty()
     )
     /** When each song was last played (video id → epoch ms): smart playlists use it. */
     val lastPlayed: StateFlow<Map<String, Long>> = _lastPlayed.asStateFlow()
@@ -78,7 +78,7 @@ class LibraryStore @Inject constructor(
         String.serializer(), kotlinx.serialization.builtins.MapSerializer(String.serializer(), Long.serializer()),
     )
     private val _listening = MutableStateFlow(
-        prefs.getString(KEY_LISTEN, null)?.let { runCatching { json.decodeFromString(statSerializer, it) }.getOrNull() }.orEmpty()
+        prefs.safeGetString(KEY_LISTEN, null)?.let { runCatching { json.decodeFromString(statSerializer, it) }.getOrNull() }.orEmpty()
     )
     /** Listening time: month ("2026-11") → video id → milliseconds. */
     val listening: StateFlow<Map<String, Map<String, Long>>> = _listening.asStateFlow()
@@ -90,7 +90,7 @@ class LibraryStore @Inject constructor(
     fun songFor(id: String): SongItem? = synchronized(songMeta) { songMeta[id] }
 
     private val _dayparts = MutableStateFlow(
-        prefs.getString(KEY_PARTS, null)?.let { runCatching { json.decodeFromString(statSerializer, it) }.getOrNull() }.orEmpty()
+        prefs.safeGetString(KEY_PARTS, null)?.let { runCatching { json.decodeFromString(statSerializer, it) }.getOrNull() }.orEmpty()
     )
     /** Listening time by part of the day ("morning", "afternoon", "evening", "night") → id → ms. */
     val dayparts: StateFlow<Map<String, Map<String, Long>>> = _dayparts.asStateFlow()
@@ -182,7 +182,7 @@ class LibraryStore @Inject constructor(
     }
 
     private fun load(key: String): List<SongItem> =
-        prefs.getString(key, null)
+        prefs.safeGetString(key, null)
             ?.let { runCatching { json.decodeFromString(serializer, it) }.getOrNull() }
             .orEmpty()
             .map(com.enes.innertube.InnerTube::repaired)

@@ -77,7 +77,7 @@ object NewReleases {
 
     private fun load(context: Context): List<Release> {
         val cutoff = System.currentTimeMillis() - 42L * 24 * 3_600_000
-        return prefs(context).getString("recent", null)
+        return prefs(context).safeGetString("recent", null)
             ?.let { runCatching { json.decodeFromString(listSerializer, it) }.getOrNull() }
             .orEmpty()
             .filter { it.foundAt >= cutoff }
@@ -85,7 +85,7 @@ object NewReleases {
 
     /** Checks now if the last check is older than [maxAgeMs] (the New tab calls this). */
     suspend fun checkIfStale(context: Context, maxAgeMs: Long = 12 * 3_600_000L) {
-        val last = prefs(context).getLong("last_check", 0L)
+        val last = prefs(context).safeGetLong("last_check", 0L)
         if (System.currentTimeMillis() - last >= maxAgeMs) check(context)
     }
 
@@ -105,7 +105,7 @@ object NewReleases {
                         val page = entry.repository().podcast(show.browseId).getOrNull() ?: return@withPermit null
                         val newest = page.episodes.take(10).map { it.id }
                         if (newest.isEmpty()) return@withPermit null
-                        val seen = prefs.getStringSet("episodes:" + show.browseId, null)
+                        val seen = prefs.safeGetStringSet("episodes:" + show.browseId, null)
                         prefs.edit().putStringSet("episodes:" + show.browseId, (newest + seen.orEmpty()).take(60).toSet()).apply()
                         if (seen == null) null else page.episodes.take(3).firstOrNull { it.id !in seen }?.let { show to it }
                     }
@@ -147,7 +147,7 @@ object NewReleases {
         if (!entry.auth().isLoggedIn.value) return@withContext 0
         val prefs = prefs(context)
         val firstRun = !prefs.contains("seen")
-        val seen = prefs.getStringSet("seen", emptySet()).orEmpty().toMutableSet()
+        val seen = prefs.safeGetStringSet("seen", emptySet()).orEmpty().toMutableSet()
 
         // The artists you follow (subscriptions), else the artists in your library.
         val artists = (repository.library("FEmusic_library_corpus_artists").getOrNull().orEmpty()

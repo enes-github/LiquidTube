@@ -53,11 +53,11 @@ class SearchHistory @Inject constructor(@ApplicationContext context: Context) {
     val entries: StateFlow<List<SearchEntry>> = _entries.asStateFlow()
 
     private fun load(): List<SearchEntry> {
-        prefs.getString(KEY, null)?.let { raw ->
+        prefs.safeGetString(KEY, null)?.let { raw ->
             runCatching { json.decodeFromString(serializer, raw) }.getOrNull()?.let { return it }
         }
         // Before typed entries, history was just newline-separated queries.
-        return prefs.getString("history", null)?.split("\n")?.filter { it.isNotBlank() }
+        return prefs.safeGetString("history", null)?.split("\n")?.filter { it.isNotBlank() }
             ?.map { SearchEntry.Query(it) }.orEmpty()
     }
 
@@ -80,7 +80,7 @@ class SearchHistory @Inject constructor(@ApplicationContext context: Context) {
     fun reuse(entry: SearchEntry) {
         if (entry is SearchEntry.Collection && entry.item.type == com.enes.innertube.models.CollectionType.PODCAST) return
         if (_entries.value.none { it.key == entry.key }) return add(entry)
-        val uses = prefs.getInt(USES + entry.key, 0) + 1
+        val uses = prefs.safeGetInt(USES + entry.key, 0) + 1
         if (shouldRise(uses)) {
             prefs.edit().remove(USES + entry.key).apply()
             add(entry)

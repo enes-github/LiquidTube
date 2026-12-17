@@ -31,13 +31,13 @@ class PodcastStore @Inject constructor(@ApplicationContext context: Context) {
     private val places = MapSerializer(String.serializer(), EpisodeState.serializer())
 
     private val _followed = MutableStateFlow(
-        prefs.getString("shows", null)?.let { runCatching { json.decodeFromString(shows, it) }.getOrNull() }.orEmpty(),
+        prefs.safeGetString("shows", null)?.let { runCatching { json.decodeFromString(shows, it) }.getOrNull() }.orEmpty(),
     )
     /** Newest first. */
     val followed: StateFlow<List<Show>> = _followed.asStateFlow()
 
     private val _episodes = MutableStateFlow(
-        prefs.getString("episodes", null)?.let { runCatching { json.decodeFromString(places, it) }.getOrNull() }.orEmpty(),
+        prefs.safeGetString("episodes", null)?.let { runCatching { json.decodeFromString(places, it) }.getOrNull() }.orEmpty(),
     )
     val episodes: StateFlow<Map<String, EpisodeState>> = _episodes.asStateFlow()
 
@@ -72,10 +72,10 @@ class PodcastStore @Inject constructor(@ApplicationContext context: Context) {
 
     /** Topics you open or follow from move to the front. Kept on this phone. */
     fun liked(topic: String) {
-        prefs.edit().putInt("taste:$topic", prefs.getInt("taste:$topic", 0) + 1).apply()
+        prefs.edit().putInt("taste:$topic", prefs.safeGetInt("taste:$topic", 0) + 1).apply()
     }
 
-    fun taste(topic: String): Int = prefs.getInt("taste:$topic", 0)
+    fun taste(topic: String): Int = prefs.safeGetInt("taste:$topic", 0)
 
     /** Where to pick an episode up, or 0 to start from the beginning. */
     fun resumeAt(id: String): Long = _episodes.value[id]?.takeUnless { it.done }?.positionMs ?: 0L
