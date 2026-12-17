@@ -71,7 +71,7 @@ object AutoBackup {
 
     suspend fun runNow(context: Context): Result<Unit> {
         val file = temp(context)
-        val result = runCatching {
+        val result = runSuspendCatching {
             Backup.export(context, Uri.fromFile(file)).getOrThrow()
             sync(context).uploadBackup(file)
         }

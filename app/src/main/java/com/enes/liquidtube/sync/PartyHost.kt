@@ -1,5 +1,6 @@
 package com.enes.liquidtube.sync
 
+import com.enes.liquidtube.data.runSuspendCatching
 import androidx.compose.material.icons.rounded.Sensors
 import com.enes.liquidtube.ui.theme.upperInApp
 import androidx.compose.ui.unit.sp
@@ -111,7 +112,7 @@ internal fun PartyHost(connection: PlayerConnection, close: () -> Unit, group: B
     LaunchedEffect(mine?.code) { if (mine != null) songs.loadSuggestions() }
 
     suspend fun refresh() {
-        val asked = runCatching { sync.partyMine() }
+        val asked = runSuspendCatching { sync.partyMine() }
         // No answer (offline): keep what is shown rather than flip to "start".
         if (asked.isFailure && loaded) return
         val m = asked.getOrNull()

@@ -147,7 +147,7 @@ object InnerTube {
                 post("$MUSIC_API/visitor_id", YouTubeClient.WEB_REMIX, JsonObject(emptyMap()), includeVisitor = false)
                     .obj("responseContext")?.str("visitorData")
                     ?.let { URLDecoder.decode(it, "UTF-8") }
-            }.getOrNull()?.also { visitorData = it }
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.also { visitorData = it }
         }
     }
 
@@ -672,7 +672,7 @@ object InnerTube {
                     header(HttpHeaders.UserAgent, yt.userAgent)
                     header(HttpHeaders.Range, "bytes=1500000-1500001")
                 }.status.value
-            }.getOrNull()
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
             logger("premium probe ${yt.clientName}: mid-stream check http=$ok")
             if (ok != 206 && ok != 200) continue
 

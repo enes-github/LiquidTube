@@ -1,5 +1,6 @@
 package com.enes.liquidtube.sync
 
+import com.enes.liquidtube.data.runSuspendCatching
 import android.content.Context
 import android.media.AudioManager
 import android.os.Build
@@ -457,7 +458,7 @@ class ServerSync @Inject constructor(
             val query = "?device=${state.device}&type=phone&name=${URLEncoder.encode(deviceName, "UTF-8")}"
             try {
                 ServerApi.listen("/live$query", key, onOpen = { wait = 1_000L; failures = 0; _connected.value = true; lastReport = ""; scope.launch { sync() } }, onConnection = { line = it }) { event ->
-                    withContext(Dispatchers.Main) { runCatching { handle(event) }.onFailure { Log.w("LiquidTube", "Live event", it) } }
+                    withContext(Dispatchers.Main) { runSuspendCatching { handle(event) }.onFailure { Log.w("LiquidTube", "Live event", it) } }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1124,7 +1125,7 @@ class ServerSync @Inject constructor(
         if (!canShare) return
         youtube.withLock {
             val title = if (id == "LM") "Liked Songs" else ""
-            runCatching { uploadList(id, title, null) }.onFailure { Log.w("LiquidTube", "Upload of a list failed", it) }
+            runSuspendCatching { uploadList(id, title, null) }.onFailure { Log.w("LiquidTube", "Upload of a list failed", it) }
         }
         sync()
     }
@@ -1167,10 +1168,10 @@ class ServerSync @Inject constructor(
             }
             sync()
 
-            runCatching { uploadList("LM", "Liked Songs", null) }.onFailure { Log.w("LiquidTube", "Upload of likes failed", it) }
+            runSuspendCatching { uploadList("LM", "Liked Songs", null) }.onFailure { Log.w("LiquidTube", "Upload of likes failed", it) }
             val mixes = homeMixes.distinctBy { it.first }.filter { (id, _, _) -> id != "LM" && id != "SE" && !id.startsWith("PL") }.take(15)
             for ((id, title, thumbnail) in mixes) {
-                runCatching { uploadList(id, title, thumbnail, auto = true) }.onFailure { Log.w("LiquidTube", "Upload of a mix failed", it) }
+                runSuspendCatching { uploadList(id, title, thumbnail, auto = true) }.onFailure { Log.w("LiquidTube", "Upload of a mix failed", it) }
             }
             val playlists = runCatching { allItems("FEmusic_liked_playlists") }.getOrNull()
                 ?.filterIsInstance<CollectionItem>()
@@ -1178,7 +1179,7 @@ class ServerSync @Inject constructor(
                 ?.filter { (id, _, _) -> id != "LM" && id != "SE" && id.startsWith("PL") }
                 ?: return@withLock
             for ((id, title, thumbnail) in playlists) {
-                runCatching { uploadList(id, title, thumbnail) }.onFailure { Log.w("LiquidTube", "Upload of a playlist failed", it) }
+                runSuspendCatching { uploadList(id, title, thumbnail) }.onFailure { Log.w("LiquidTube", "Upload of a playlist failed", it) }
             }
             // Playlists that are gone from YouTube Music disappear from the web too.
             val kept = playlists.mapTo(HashSet()) { it.first } + "LM" + mixes.map { it.first }
@@ -1212,7 +1213,7 @@ class ServerSync @Inject constructor(
                 fun field(name: String) = action[name]?.prim?.contentOrNull.orEmpty()
                 val video = field("videoId")
                 val list = field("playlistId")
-                val outcome = runCatching {
+                val outcome = runSuspendCatching {
                     withContext(Dispatchers.IO) {
                         when (field("type")) {
                             "like" -> InnerTube.like(video, true)

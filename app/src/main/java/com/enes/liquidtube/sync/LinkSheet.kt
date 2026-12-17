@@ -1,5 +1,6 @@
 package com.enes.liquidtube.sync
 
+import com.enes.liquidtube.data.runSuspendCatching
 import androidx.compose.animation.togetherWith
 import com.enes.liquidtube.ui.theme.upperInApp
 import androidx.compose.animation.AnimatedContent
@@ -294,7 +295,7 @@ private fun PartyGuest(code: String, close: () -> Unit) {
         else -> tr("Couldn't reach the server", "Sunucuya ulaşılamadı")
     }
     suspend fun load() {
-        runCatching { sync.partyInfo(code) }.onSuccess { info = it; problem = null }.onFailure {
+        runSuspendCatching { sync.partyInfo(code) }.onSuccess { info = it; problem = null }.onFailure {
             if (info == null) problem = message(it)
             // It ended while you were in it.
             if ((it as? ServerApi.HttpError)?.code == 404) { sync.leftParty(); PartyState.toast(tr("The party has ended", "Parti sona erdi")) }
@@ -305,7 +306,7 @@ private fun PartyGuest(code: String, close: () -> Unit) {
     fun search() {
         if (query.isBlank()) return
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { InnerTube.searchSongs(query) } }
+            runSuspendCatching { withContext(Dispatchers.IO) { InnerTube.searchSongs(query) } }
                 .onSuccess { found = it; problem = null }.onFailure {
                     android.util.Log.w("LiquidTube", "party search", it)
                     problem = tr("Couldn't load songs", "Şarkılar yüklenemedi")
@@ -414,7 +415,7 @@ private fun PartyGuest(code: String, close: () -> Unit) {
                     Box(
                         Modifier.size(64.dp).bounceClick {
                             if (mayAdd) tab = if (tab == 2) 0 else 2
-                            else if (you != "requested") scope.launch { runCatching { sync.partyAsk(code) }.onFailure { problem = message(it) }; load() }
+                            else if (you != "requested") scope.launch { runSuspendCatching { sync.partyAsk(code) }.onFailure { problem = message(it) }; load() }
                         }.clip(CircleShape).background(if (tab == 2) c.accent else Color.White),
                         contentAlignment = Alignment.Center,
                     ) { Icon(if (mayAdd) Icons.Rounded.Add else Icons.Rounded.PersonAdd, tr("Add songs", "Şarkı ekle"), tint = if (tab == 2) Color.White else Color.Black, modifier = Modifier.size(30.dp)) }
@@ -447,7 +448,7 @@ private fun PartyGuest(code: String, close: () -> Unit) {
                 itemsIndexed(playlist, key = { i, s -> "pl-$i-" + s.id }) { i, song -> SongRow(song, onClick = { }, showDivider = i != playlist.lastIndex) }
             }
             2 -> partySongItems(songs, { song ->
-                runCatching { sync.partyAdd(code, song) }.onFailure { problem = message(it) }.isSuccess
+                runSuspendCatching { sync.partyAdd(code, song) }.onFailure { problem = message(it) }.isSuccess
             }, scope)
             else -> {
                 if (queued.isEmpty()) item(key = "nothing") { Status(tr("Nothing queued yet.", "Sırada henüz bir şey yok.")) }
@@ -474,7 +475,7 @@ private fun SharedList(id: String, connection: PlayerConnection, close: () -> Un
     val sync = rememberServerSync()
     var list by remember(id) { mutableStateOf<Triple<String, String, List<SongItem>>?>(null) }
     var failed by remember(id) { mutableStateOf(false) }
-    LaunchedEffect(id) { runCatching { sync.shared(id) }.onSuccess { list = it }.onFailure { failed = true } }
+    LaunchedEffect(id) { runSuspendCatching { sync.shared(id) }.onSuccess { list = it }.onFailure { failed = true } }
 
     val (title, by, songs) = list ?: Triple(tr("Playlist", "Liste"), "", emptyList())
     Header(title, if (by.isEmpty()) "" else tr("Shared by", "Paylaşan") + " " + by, close)

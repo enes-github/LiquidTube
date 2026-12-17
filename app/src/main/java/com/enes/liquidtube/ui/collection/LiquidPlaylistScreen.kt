@@ -1,5 +1,6 @@
 package com.enes.liquidtube.ui.collection
 
+import com.enes.liquidtube.data.runSuspendCatching
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.border
 import com.enes.liquidtube.sync.accentCapsule
@@ -156,7 +157,7 @@ fun LiquidPlaylistScreen(id: String, onBack: () -> Unit) {
             if (own == null) gone = true
             else { list = SharedPlaylist(own.title, status.account, true, true, emptyList(), own.songs.map { it to status.account }, false, own.cover); gone = false; problem = null }
         } else {
-            runCatching { sync.sharedPlaylist(id) }.onSuccess { list = it; gone = false; problem = null; SharedCache.savePlaylist(context, id, it) }
+            runSuspendCatching { sync.sharedPlaylist(id) }.onSuccess { list = it; gone = false; problem = null; SharedCache.savePlaylist(context, id, it) }
                 .onFailure {
                     if ((it as? ServerApi.HttpError)?.code == 404) gone = true
                     // No connection: the copy from the last visit, with the songs that aren't downloaded greyed out.
@@ -165,7 +166,7 @@ fun LiquidPlaylistScreen(id: String, onBack: () -> Unit) {
         }
     }
     fun act(then: () -> Unit = {}, work: suspend () -> Unit) {
-        scope.launch { runCatching { work() }.onSuccess { problem = null; then() }.onFailure { problem = failed(it) } }
+        scope.launch { runSuspendCatching { work() }.onSuccess { problem = null; then() }.onFailure { problem = failed(it) } }
     }
     fun toast(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
 
@@ -568,7 +569,7 @@ private fun InviteDialog(id: String, title: String, inIt: List<String>, close: (
                             else Text(
                                 tr("Add", "Ekle"), style = AppTheme.type.subhead.copy(fontWeight = FontWeight.Bold), color = Color.White,
                                 modifier = Modifier.bounceClick {
-                                    scope.launch { runCatching { sync.invite(id, who) }.onSuccess { added = added + who; problem = null }.onFailure { problem = failed(it) } }
+                                    scope.launch { runSuspendCatching { sync.invite(id, who) }.onSuccess { added = added + who; problem = null }.onFailure { problem = failed(it) } }
                                 }.accentCapsule().padding(horizontal = 18.dp, vertical = 8.dp),
                             )
                         }

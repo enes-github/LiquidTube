@@ -1,5 +1,6 @@
 package com.enes.liquidtube.premium
 
+import com.enes.liquidtube.data.runSuspendCatching
 import android.util.Log
 import com.enes.liquidtube.data.SettingsStore
 import com.enes.innertube.InnerTube
@@ -73,7 +74,7 @@ class PremiumStreams @Inject constructor(
     /** Load the player and mint a token ahead of time, so the first song isn't kept waiting. */
     suspend fun warmUp() {
         if (!InnerTube.isLoggedIn || !settings.premiumAudio.value) return
-        runCatching {
+        runSuspendCatching {
             player.ensure()
             val id = dataSyncId ?: InnerTube.dataSyncId()?.also { dataSyncId = it } ?: InnerTube.currentVisitorData() ?: return
             minter.mint(id)

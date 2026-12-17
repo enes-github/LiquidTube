@@ -1,5 +1,6 @@
 package com.enes.liquidtube.sync
 
+import com.enes.liquidtube.data.runSuspendCatching
 import androidx.compose.foundation.background
 import com.enes.liquidtube.ui.theme.upperInApp
 import androidx.compose.foundation.layout.Row
@@ -62,7 +63,7 @@ internal class PartySongs(private val code: String, private val sync: ServerSync
         job?.cancel()
         job = scope.launch {
             searching = true
-            runCatching { withContext(Dispatchers.IO) { InnerTube.searchSongs(text) } }
+            runSuspendCatching { withContext(Dispatchers.IO) { InnerTube.searchSongs(text) } }
                 .onSuccess { results = it.take(25); problem = null }
                 .onFailure { problem = tr("Couldn't load songs", "Şarkılar yüklenemedi") }
             searching = false

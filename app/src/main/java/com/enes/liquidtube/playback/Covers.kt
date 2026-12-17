@@ -1,5 +1,6 @@
 package com.enes.liquidtube.playback
 
+import com.enes.liquidtube.data.runSuspendCatching
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,7 +64,7 @@ object Covers {
         if (!isVideoFrame(song.thumbnailUrl) || song.episode || song.id.startsWith("local:") || song.id.startsWith("radio:")) return song.thumbnailUrl
         found[song.id]?.let { return it.ifEmpty { song.thumbnailUrl } }
         val query = "${TwinMatcher.clean(song.title)} ${song.artists.substringBefore(',')}".trim()
-        val cover = runCatching { withContext(Dispatchers.IO) { TwinMatcher.pickCover(song, InnerTube.searchSongs(query)) } }
+        val cover = runSuspendCatching { withContext(Dispatchers.IO) { TwinMatcher.pickCover(song, InnerTube.searchSongs(query)) } }
             .getOrElse { return song.thumbnailUrl }   // offline: try again another time
         put(song.id, cover.orEmpty())
         return cover ?: song.thumbnailUrl

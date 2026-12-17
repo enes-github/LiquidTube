@@ -1,5 +1,6 @@
 package com.enes.liquidtube.sync
 
+import com.enes.liquidtube.data.runSuspendCatching
 import androidx.compose.foundation.layout.widthIn
 import com.enes.liquidtube.ui.theme.upperInApp
 import androidx.compose.material.icons.rounded.Celebration
@@ -399,7 +400,7 @@ fun ColumnScope.LiquidAccountPage() {
         busy = true
         message = null
         scope.launch {
-            runCatching { block() }.onFailure { message = problem(it) }
+            runSuspendCatching { block() }.onFailure { message = problem(it) }
             busy = false
         }
     }

@@ -1,5 +1,6 @@
 package com.enes.liquidtube.sync
 
+import com.enes.liquidtube.data.runSuspendCatching
 import androidx.compose.material.icons.rounded.PlayArrow
 import com.enes.liquidtube.ui.components.Artwork
 import androidx.compose.foundation.border
@@ -189,12 +190,12 @@ fun rememberSharedPlaylists(): List<SharedSummary> {
     var together by remember { mutableStateOf(SharedCache.summaries(context)) }
     LaunchedEffect(status.signedIn, bump) {
         if (!status.signedIn) { together = emptyList(); return@LaunchedEffect }
-        runCatching { sync.sharedPlaylists() }.onSuccess { fresh ->
+        runSuspendCatching { sync.sharedPlaylists() }.onSuccess { fresh ->
             together = fresh
             SharedCache.saveSummaries(context, fresh)
             // Their songs too, so each one opens offline (the ones not downloaded show greyed out).
             fresh.take(40).filter { SharedCache.playlist(context, it.id) == null }.forEach { s ->
-                runCatching { sync.sharedPlaylist(s.id) }.onSuccess { SharedCache.savePlaylist(context, s.id, it) }
+                runSuspendCatching { sync.sharedPlaylist(s.id) }.onSuccess { SharedCache.savePlaylist(context, s.id, it) }
             }
         }
     }
@@ -327,7 +328,7 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
     LaunchedEffect(status.signedIn, bump) {
         // Looked at again every little while: what friends play moves on.
         while (status.signedIn) {
-            runCatching { sync.friendsRaw() }.onSuccess { raw ->
+            runSuspendCatching { sync.friendsRaw() }.onSuccess { raw ->
                 FriendsCache.saveFriends(context, raw)
                 parseFriends(raw).let { data = it; share = it.share }
             }.onFailure { note = failed(it) }
@@ -336,7 +337,7 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
         }
     }
     fun act(done: String? = null, work: suspend () -> Unit) {
-        scope.launch { runCatching { work() }.onSuccess { note = done }.onFailure { note = failed(it) } }
+        scope.launch { runSuspendCatching { work() }.onSuccess { note = done }.onFailure { note = failed(it) } }
     }
 
     val ask = {
@@ -577,7 +578,7 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
                             }
                             Action(tr("Mix", "Karışım"), strong = false) {
                                 scope.launch {
-                                    runCatching { sync.friendMix(friend.name) }.onSuccess { mix ->
+                                    runSuspendCatching { sync.friendMix(friend.name) }.onSuccess { mix ->
                                         if (mix.isEmpty()) note = tr("Nothing to mix yet", "Henüz karıştırılacak bir şey yok") else { connection.play(mix); close() }
                                     }.onFailure {
                                         note = if ((it as? ServerApi.HttpError)?.code == 409) {

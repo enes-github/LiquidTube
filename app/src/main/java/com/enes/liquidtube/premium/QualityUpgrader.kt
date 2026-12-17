@@ -1,5 +1,6 @@
 package com.enes.liquidtube.premium
 
+import com.enes.liquidtube.data.runSuspendCatching
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
@@ -68,7 +69,7 @@ class QualityUpgrader @Inject constructor(
         job = scope.launch {
             delay(60_000) // let playback and the Offline Mix settle first
             while (isActive) {
-                runCatching { pass() }.onFailure { Log.w(JsHost.TAG, "Upgrade pass failed: ${it.message}") }
+                runSuspendCatching { pass() }.onFailure { Log.w(JsHost.TAG, "Upgrade pass failed: ${it.message}") }
                 delay(20 * 60_000L)
             }
         }

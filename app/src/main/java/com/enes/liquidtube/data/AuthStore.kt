@@ -67,7 +67,7 @@ class AuthStore @Inject constructor(
 
     private fun refreshAccount() {
         scope.launch {
-            runCatching { InnerTube.accountInfo() }
+            runSuspendCatching { InnerTube.accountInfo() }
                 .onSuccess { info ->
                     if (info != null) {
                         _account.value = info

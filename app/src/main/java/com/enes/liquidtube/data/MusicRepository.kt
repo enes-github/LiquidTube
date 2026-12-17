@@ -27,9 +27,10 @@ class MusicRepository {
     private val lyricsCache = ConcurrentHashMap<String, Lyrics>()
     private val noLyrics = ConcurrentHashMap.newKeySet<String>()
 
-    private suspend fun <T> io(name: String, block: suspend () -> T): Result<T> =
+    @androidx.annotation.VisibleForTesting
+    internal suspend fun <T> io(name: String, block: suspend () -> T): Result<T> =
         withContext(Dispatchers.IO) {
-            runCatching { block() }.onFailure {
+            runSuspendCatching { block() }.onFailure {
                 Log.e(TAG, "$name failed", it)
                 // A network-level failure may mean the connection just dropped: have it checked.
                 if (it is java.io.IOException || it.cause is java.io.IOException) onNetworkError?.invoke()

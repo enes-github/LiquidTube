@@ -1,5 +1,6 @@
 package com.enes.liquidtube.ui.radio
 
+import com.enes.liquidtube.data.runSuspendCatching
 import androidx.compose.foundation.background
 import com.enes.liquidtube.ui.theme.capitalizedInApp
 import com.enes.liquidtube.ui.theme.upperInApp
@@ -265,7 +266,7 @@ internal fun StationList(kind: String, connection: PlayerConnection, close: () -
         val typed = query.trim().length >= 2
         if (kind == "search" && typed) delay(350)
         failed = false
-        found = runCatching {
+        found = runSuspendCatching {
             when {
                 kind == "search" && typed -> RadioApi.live(near = false, q = query.trim(), limit = 40).second
                 kind == "search" -> RadioApi.live(near = true, limit = 50).second      // nothing typed: the stations people listen to, yours first

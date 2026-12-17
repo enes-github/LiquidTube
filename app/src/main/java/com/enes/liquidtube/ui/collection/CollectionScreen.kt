@@ -1,5 +1,6 @@
 package com.enes.liquidtube.ui.collection
 
+import com.enes.liquidtube.data.runSuspendCatching
 import com.enes.liquidtube.ui.components.BackButtonTop
 import com.enes.liquidtube.ui.components.SwipeToEnqueue
 import com.enes.liquidtube.ui.theme.upperInApp
@@ -855,7 +856,7 @@ private fun PageActions(page: BrowsePage, backdrop: GlassBackdrop, tint: Color, 
                         onConfirm = { name ->
                             scope.launch {
                                 val title = name.ifBlank { page.title }
-                                runCatching {
+                                runSuspendCatching {
                                     if (share) sync.createShared(title, page.songs) else com.enes.liquidtube.sync.MINE + sync.createAccountPlaylist(title, page.songs)
                                 }.onSuccess { id ->
                                     com.enes.liquidtube.ui.navigation.PendingNav.link.value = "together" to id

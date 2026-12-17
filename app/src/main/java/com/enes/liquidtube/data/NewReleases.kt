@@ -140,7 +140,7 @@ object NewReleases {
     }
 
     suspend fun check(context: Context): Int = withContext(Dispatchers.IO) {
-        runCatching { checkPodcasts(context) }.onFailure { Log.w(TAG, "New episodes: ${it.message}") }
+        runSuspendCatching { checkPodcasts(context) }.onFailure { Log.w(TAG, "New episodes: ${it.message}") }
         val entry = EntryPointAccessors.fromApplication(context.applicationContext, ReleaseEntryPoint::class.java)
         val repository = entry.repository()
         val settings = entry.settings()
@@ -236,7 +236,7 @@ interface ReleaseEntryPoint {
 }
 
 class ReleaseWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = runCatching {
+    override suspend fun doWork(): Result = runSuspendCatching {
         NewReleases.check(applicationContext)
         Result.success()
     }.getOrElse { Result.retry() }

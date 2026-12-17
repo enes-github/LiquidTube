@@ -1,5 +1,6 @@
 package com.enes.liquidtube.playback
 
+import com.enes.liquidtube.data.runSuspendCatching
 import com.enes.liquidtube.ui.theme.tr
 import android.content.ComponentName
 import android.content.Context
@@ -224,9 +225,9 @@ class PlayerConnection @Inject constructor(
             network.online.collect { online ->
                 // Never let a hiccup here (e.g. the queue changing under us while the app is
                 // in the background / the phone is dozing) take the whole app down.
-                runCatching {
+                runSuspendCatching {
                     if (online) flushHistory()
-                    val c = controller?.takeIf { it.connected } ?: return@runCatching
+                    val c = controller?.takeIf { it.connected } ?: return@runSuspendCatching
                     adaptToConnection(c, online)
                 }.onFailure { Log.w(TAG, "Connection change failed", it) }
             }
@@ -470,7 +471,7 @@ class PlayerConnection @Inject constructor(
                     scope.launch {
                         delay(2_500) // give the connection check a moment
                         val now = controller?.takeIf { it.connected } ?: return@launch
-                        runCatching {
+                        runSuspendCatching {
                             if (!network.online.value) {
                                 adaptToConnection(now, false)
                                 if (!skipUnplayable(now)) toast(tr("You’re offline — no downloaded songs to play", "Çevrimdışısınız — çalacak indirilmiş şarkı yok"))

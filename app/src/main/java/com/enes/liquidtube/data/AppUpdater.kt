@@ -344,7 +344,7 @@ private data class GhAsset(
 )
 
 class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = runCatching {
+    override suspend fun doWork(): Result = runSuspendCatching {
         AppUpdater.check(applicationContext, notify = true)
         Result.success()
     }.getOrElse { Result.retry() }
