@@ -68,7 +68,7 @@ fun RemoteMiniContent(device: RemoteDevice, compact: Boolean) {
     }
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            Artwork(state.song.thumbnailUrl, Modifier.size(if (compact) 40.dp else 44.dp), corner = if (compact) 20.dp else 10.dp)
+            Artwork(com.enes.liquidtube.playback.knownCover(state.song), Modifier.size(if (compact) 40.dp else 44.dp), corner = if (compact) 20.dp else 10.dp)
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
                 Text(state.song.title, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)

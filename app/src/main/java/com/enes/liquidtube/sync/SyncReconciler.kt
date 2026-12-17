@@ -10,6 +10,7 @@ import com.enes.liquidtube.data.SettingsStore
 import com.enes.liquidtube.ui.theme.AccentPalette
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -39,6 +40,7 @@ internal class SyncReconciler(
             if (state.get("favorite", song.id) == null && !(first && state.records.containsKey("favorite\n${song.id}"))) {
                 state.put("favorite", song.id, buildJsonObject { put("song", song.json()); put("addedAt", now - i) }, stamp)
             }
+            else refreshCover(state, "favorite", song)
         }
         val kept = favorites.mapTo(HashSet()) { it.id }
         if (!first) state.live("favorite").filter { it.key !in kept }.forEach { state.put("favorite", it.key, JsonNull, now, deleted = true) }
@@ -49,6 +51,7 @@ internal class SyncReconciler(
             if (at > (state.get("recent", song.id)?.value?.long("playedAt") ?: 0L)) {
                 state.put("recent", song.id, buildJsonObject { put("song", song.json()); put("playedAt", at) }, at)
             }
+            else refreshCover(state, "recent", song)
         }
 
         val known = HashMap<String, SongItem>()
@@ -65,6 +68,20 @@ internal class SyncReconciler(
         collectSearches(state, first, now)
         collectPodcasts(state, first, now)
         return state.copy(imported = true, seenSearch = searches.entries.value.firstOrNull()?.syncKey.orEmpty())
+    }
+
+    /**
+     * A song already on the account with a video frame whose release cover has since been found: the record goes up
+     * again with the album picture (everything else as it was; one step newer so the server takes it).
+     */
+    private fun refreshCover(state: SyncState, kind: String, song: SongItem) {
+        val record = state.get(kind, song.id) ?: return
+        val value = record.value as? JsonObject ?: return
+        val sent = (value["song"] as? JsonObject)?.get("thumbnailUrl")?.prim?.contentOrNull
+        val cover = com.enes.liquidtube.playback.Covers.forUpload(song).thumbnailUrl ?: return
+        if (sent == cover || !com.enes.liquidtube.playback.Covers.isVideoFrame(sent) || com.enes.liquidtube.playback.Covers.isVideoFrame(cover)) return
+        val sentSong = value["song"] as? JsonObject ?: return
+        state.put(kind, song.id, JsonObject(value + ("song" to JsonObject(sentSong + ("thumbnailUrl" to JsonPrimitive(cover))))), record.updatedAt + 1)
     }
 
     private fun collectPodcasts(state: SyncState, first: Boolean, now: Long) {

@@ -1,5 +1,6 @@
 package com.enes.liquidtube.sync
 
+import com.enes.liquidtube.playback.Covers
 import com.enes.liquidtube.data.runSuspendCatching
 import android.content.Context
 import android.media.AudioManager
@@ -26,6 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -343,6 +345,15 @@ class ServerSync @Inject constructor(
             // So does a like (favoriting a song likes it on YouTube Music).
             launch {
                 library.favorites.drop(1).debounce(5_000).collect { refreshList("LM") }
+            }
+            // A release cover found for a song already sent (it reached us as its video): send the album picture now,
+            // not a video frame, to the live state, Continue, Recently Played and friends.
+            launch {
+                Covers.arrived.collect { id -> if (player.get().current.value?.id == id) runCatching { report(); remember() } }
+            }
+            launch {
+                Covers.arrived.filter { id -> library.recents.value.any { it.id == id } || library.favorites.value.any { it.id == id } }
+                    .debounce(2_000).collect { sync() }
             }
             // Signing in to YouTube Music fills the web at once.
             launch {
@@ -714,7 +725,7 @@ class ServerSync @Inject constructor(
         com.enes.liquidtube.data.Usage.feature("party_start")
         val body = buildJsonObject {
             put("device", state.device); put("name", deviceName); put("approve", true)
-            put("songs", syncJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(SongItem.serializer()), songs.filterNot { com.enes.liquidtube.data.LocalMusic.isLocal(it.id) }.take(200)))
+            put("songs", syncJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(SongItem.serializer()), songs.filterNot { com.enes.liquidtube.data.LocalMusic.isLocal(it.id) }.take(200).map(Covers::forUpload)))
             put("invite", JsonArray(invite.map { JsonPrimitive(it) }))
             if (group) put("mode", "group")
         }
@@ -772,7 +783,7 @@ class ServerSync @Inject constructor(
                 if (songs.isNotEmpty() && (signature != lastSignature || jumped || now - lastSent > 8_000)) {
                     runCatching {
                         api("/party/state", buildJsonObject {
-                            put("songs", syncJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(SongItem.serializer()), songs))
+                            put("songs", syncJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(SongItem.serializer()), songs.map(Covers::forUpload)))
                             put("index", 0); put("playing", playing); put("positionMs", pos)
                         })
                     }
@@ -924,7 +935,7 @@ class ServerSync @Inject constructor(
     suspend fun shareLink(title: String, songs: List<SongItem>): String? = runCatching {
         val body = buildJsonObject {
             put("title", title)
-            put("songs", syncJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(SongItem.serializer()), Outbound.songs(songs).take(500)))
+            put("songs", syncJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(SongItem.serializer()), Outbound.songs(songs).take(500).map(Covers::forUpload)))
         }.toString()
         web + "/share/" + ServerApi.call("/share", token, body)["id"]!!.jsonPrimitive.content
     }.getOrNull()
@@ -970,7 +981,7 @@ class ServerSync @Inject constructor(
         val playing = p.isPlaying.value
         val hosting = hostingParty != null
         val queueNow = if (hosting) p.upNext.value.filter { Outbound.allowed(it.song.id) }.take(30) else emptyList()
-        val signature = "${song?.id}|$playing|${p.durationMs.value / 1000}|" + queueNow.joinToString(",") { it.song.id + (it.song.addedBy ?: "") }
+        val signature = "${song?.id}|${song?.let(Covers::coverFor)}|$playing|${p.durationMs.value / 1000}|" + queueNow.joinToString(",") { it.song.id + (it.song.addedBy ?: "") }
         if (signature == lastReport && System.currentTimeMillis() - lastReportAt < 10_000) return
         lastReport = signature
         lastReportAt = System.currentTimeMillis()
@@ -980,9 +991,9 @@ class ServerSync @Inject constructor(
         val body = buildJsonObject {
             put("device", state.device)
             if (song == null) put("state", JsonNull)
-            else put("state", syncJson.encodeToJsonElement(RemoteState(song, playing, p.positionMs.value, p.durationMs.value, volume)))
+            else put("state", syncJson.encodeToJsonElement(RemoteState(Covers.forUpload(song), playing, p.positionMs.value, p.durationMs.value, volume)))
             if (hosting && song != null) put("queue", JsonArray(queueNow.map { e ->
-                buildJsonObject { put("id", e.song.id); put("title", e.song.title); put("artists", e.song.artists); put("thumbnailUrl", e.song.thumbnailUrl); put("by", e.song.addedBy); put("auto", e.auto) }
+                buildJsonObject { put("id", e.song.id); put("title", e.song.title); put("artists", e.song.artists); put("thumbnailUrl", Covers.forUpload(e.song).thumbnailUrl); put("by", e.song.addedBy); put("auto", e.auto) }
             }))
         }.toString()
         scope.launch { runCatching { ServerApi.call("/live/state", key, body) } }
@@ -1001,7 +1012,7 @@ class ServerSync @Inject constructor(
         listened = listened || playing
         if (!listened) return
         val song = p.current.value ?: return
-        val signature = "${song.id}|$playing"
+        val signature = "${song.id}|${Covers.coverFor(song)}|$playing"
         val now = System.currentTimeMillis()
         if (signature == lastSession && !(playing && now - lastSessionAt > 20_000)) return
         lastSession = signature

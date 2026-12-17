@@ -54,7 +54,7 @@ import java.time.Duration
 /** A small LiquidTube server in memory: the sync rule of the real one, and canned answers for the rest. */
 class FakeServer {
     val calls = mutableListOf<Triple<String, String?, String?>>()     // path, token, body
-    private val records = LinkedHashMap<String, SyncRecord>()
+    val records = LinkedHashMap<String, SyncRecord>()
     private val versions = HashMap<String, Long>()
     private var version = 0L
     var failWith: Int? = null

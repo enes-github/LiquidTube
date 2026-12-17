@@ -47,6 +47,21 @@ object Covers {
     /** The same by id and the picture it has (for the notification, which only knows the media item). */
     fun coverFor(id: String, own: String?): String? = if (!isVideoFrame(own)) own else found[id]?.takeIf { it.isNotEmpty() } ?: own
 
+    /**
+     * [song] as it goes to the account (live state, Continue, Recently Played, friends, shared lists): with the release
+     * cover when one is known, so others see the album and not a video frame. A file on the phone never sends a
+     * picture.
+     */
+    fun forUpload(song: SongItem): SongItem {
+        if (com.enes.liquidtube.data.LocalMusic.isLocal(song.id)) return if (song.thumbnailUrl == null) song else song.copy(thumbnailUrl = null)
+        val cover = coverFor(song)
+        return if (cover == song.thumbnailUrl) song else song.copy(thumbnailUrl = cover)
+    }
+
+    /** Ids whose release cover was just found: what was already sent for them can be sent again with it. */
+    val arrived: kotlinx.coroutines.flow.SharedFlow<String> get() = _arrived
+    private val _arrived = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 64)
+
     /** Records a cover found elsewhere (e.g. the studio version picked for a music video). */
     fun remember(id: String, url: String?) {
         if (url == null || isVideoFrame(url) || found[id] == url) return
@@ -56,6 +71,7 @@ object Covers {
     private fun put(id: String, url: String) {
         found[id] = url
         runCatching { shown[id] = url }
+        if (url.isNotEmpty()) _arrived.tryEmit(id)
         if (url.isNotEmpty()) runCatching { file?.let { synchronized(this) { it.appendText("$id\t$url\n") } } }
     }
 
@@ -75,6 +91,18 @@ object Covers {
 
     /** For tests. */
     internal fun clear() { found.clear(); runCatching { shown.clear() } }
+}
+
+/**
+ * [song]'s cover for a list row: the release cover when one is already known (redraws when one arrives), without
+ * looking it up (a long list would send a search per row).
+ */
+@Composable
+fun knownCover(song: SongItem?): String? {
+    if (song == null) return null
+    val own = song.thumbnailUrl
+    if (!Covers.isVideoFrame(own)) return own
+    return Covers.observed(song.id)?.takeIf { it.isNotEmpty() } ?: Covers.coverFor(song)
 }
 
 /** [song]'s cover for a screen: the release cover when its item only has a video frame (looked up once, then remembered). */

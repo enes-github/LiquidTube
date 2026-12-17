@@ -475,7 +475,7 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
             }
             note?.let { Status(it) }
             val shown = data
-            SocialArt(shown?.friends?.firstNotNullOfOrNull { (it.now ?: it.last)?.thumbnailUrl })
+            SocialArt(com.enes.liquidtube.playback.knownCover(shown?.friends?.firstNotNullOfOrNull { it.now ?: it.last }))
             val itemFade = androidx.compose.animation.core.tween<Float>(400, easing = SocialEasing)
             val itemMove = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(400, easing = SocialEasing)
             LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 72.dp)) {
@@ -600,7 +600,7 @@ internal fun ColumnScope.FriendsPage(connection: PlayerConnection, close: () -> 
                             Modifier.padding(top = 12.dp).fillMaxWidth().bounceClick { connection.play(listOf(song), 0); close() }.clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = if (c.isDark) 0.07f else 0.0f)).padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Artwork(song.thumbnailUrl, Modifier.size(58.dp), corner = 12.dp, small = true)
+                            Artwork(com.enes.liquidtube.playback.knownCover(song), Modifier.size(58.dp), corner = 12.dp, small = true)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(song.title, style = AppTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold), color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)

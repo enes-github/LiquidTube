@@ -302,7 +302,7 @@ fun ContinueCard() {
                     .clip(RoundedCornerShape(16.dp)).background(c.elevated).padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                com.enes.liquidtube.ui.components.Artwork(song.thumbnailUrl, Modifier.size(60.dp), corner = 10.dp, small = true)
+                com.enes.liquidtube.ui.components.Artwork(com.enes.liquidtube.playback.knownCover(song), Modifier.size(60.dp), corner = 10.dp, small = true)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(

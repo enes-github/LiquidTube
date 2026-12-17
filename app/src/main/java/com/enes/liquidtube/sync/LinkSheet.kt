@@ -258,7 +258,7 @@ internal fun Line(song: SongItem, onClick: (() -> Unit)? = null, trailing: @Comp
         Modifier.fillMaxWidth().then(if (onClick != null) Modifier.bounceClick(onClick = onClick) else Modifier).padding(horizontal = 20.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Artwork(song.thumbnailUrl, Modifier.size(48.dp), corner = 7.dp, small = true)
+        Artwork(com.enes.liquidtube.playback.knownCover(song), Modifier.size(48.dp), corner = 7.dp, small = true)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(song.title, style = AppTheme.type.body, color = c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -317,7 +317,8 @@ private fun PartyGuest(code: String, close: () -> Unit) {
     val party = info
     val host = party?.get("host")?.jsonPrimitive?.contentOrNull.orEmpty()
     val nowSong = (party?.get("now") as? kotlinx.serialization.json.JsonObject)?.get("song")?.let { it as? kotlinx.serialization.json.JsonObject }?.song()
-    SocialArt(nowSong?.thumbnailUrl)
+    val nowCover = com.enes.liquidtube.playback.knownCover(nowSong)
+    SocialArt(nowCover)
     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 20.dp, top = SocialTop), verticalAlignment = Alignment.CenterVertically) {
         SocialBackButton(close)
     }
@@ -386,7 +387,7 @@ private fun PartyGuest(code: String, close: () -> Unit) {
                             .background(Brush.linearGradient(if (isGroup) listOf(Color(0xFF7B61FF), Color(0xFF3EC6FF)) else listOf(Color(0xFFFF6A88), Color(0xFFFA2D48)))),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (nowSong?.thumbnailUrl != null) Artwork(nowSong.thumbnailUrl, Modifier.fillMaxSize(), corner = 0.dp)
+                        if (nowCover != null) Artwork(nowCover, Modifier.fillMaxSize(), corner = 0.dp)
                         else Icon(if (isGroup) Icons.Rounded.Group else Icons.Rounded.Celebration, null, tint = Color.White, modifier = Modifier.size(72.dp))
                     }
                 }

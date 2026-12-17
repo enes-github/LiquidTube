@@ -214,7 +214,7 @@ fun LibraryScreen(onOpenList: (String) -> Unit, onOpenLibrary: (String) -> Unit)
                             Modifier.width(250.dp).bounceClick { connection.play(listOf(song), 0) }.clip(RoundedCornerShape(18.dp)).background(c.fill).padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Artwork(song.thumbnailUrl, Modifier.size(56.dp), corner = 10.dp, small = true)
+                            Artwork(com.enes.liquidtube.playback.knownCover(song), Modifier.size(56.dp), corner = 10.dp, small = true)
                             Spacer(Modifier.width(11.dp))
                             Column(Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {

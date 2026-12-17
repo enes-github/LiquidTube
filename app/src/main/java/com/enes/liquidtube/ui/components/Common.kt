@@ -286,7 +286,7 @@ fun SongRow(
             .padding(start = Gutter),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (leading != null) leading() else Artwork(song.thumbnailUrl, Modifier.size(46.dp), corner = 6.dp, small = true)
+        if (leading != null) leading() else Artwork(com.enes.liquidtube.playback.knownCover(song), Modifier.size(46.dp), corner = 6.dp, small = true)
         Spacer(Modifier.width(13.dp))
         Box(Modifier.weight(1f).height(if (leading != null) 50.dp else 60.dp)) {
             Row(
@@ -343,7 +343,7 @@ fun SongCard(song: SongItem, modifier: Modifier = Modifier, onClick: () -> Unit)
     val menus = LocalMenus.current
     Column(modifier.pressMenu(onClick = onClick, menu = { menus?.song(song) })) {
         Box {
-            Artwork(song.thumbnailUrl, Modifier.fillMaxWidth().aspectRatio(1f), corner = 10.dp)
+            Artwork(com.enes.liquidtube.playback.knownCover(song), Modifier.fillMaxWidth().aspectRatio(1f), corner = 10.dp)
             NowPlayingBadge(song.id, Modifier.align(Alignment.BottomStart).padding(8.dp))
         }
         Spacer(Modifier.height(7.dp))

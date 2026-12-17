@@ -81,7 +81,8 @@ data class SyncState(
     fun get(kind: String, key: String): SyncRecord? = records["$kind\n$key"]?.takeIf { !it.deleted }
 }
 
-fun SongItem.json(): JsonElement = syncJson.encodeToJsonElement(this)
+/** A song as the account gets it: with its release cover when one is known (see Covers.forUpload). */
+fun SongItem.json(): JsonElement = syncJson.encodeToJsonElement(com.enes.liquidtube.playback.Covers.forUpload(this))
 fun JsonElement.song(): SongItem? = runCatching { syncJson.decodeFromJsonElement<SongItem>(this) }.getOrNull()
 
 // ---------------------------------------------------------------- search entries

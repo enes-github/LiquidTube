@@ -254,7 +254,7 @@ private fun TopSongsCard(s: ReplayStats) {
         s.songs.take(5).forEachIndexed { i, (song, ms) ->
             Row(Modifier.padding(vertical = 7.dp).rise(120 + i * 110), verticalAlignment = Alignment.CenterVertically) {
                 Text("${i + 1}", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black, modifier = Modifier.width(34.dp))
-                Artwork(song.thumbnailUrl, Modifier.size(60.dp), corner = 8.dp)
+                Artwork(com.enes.liquidtube.playback.knownCover(song), Modifier.size(60.dp), corner = 8.dp)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(song.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -134,7 +134,8 @@ internal fun PartyHost(connection: PlayerConnection, close: () -> Unit, group: B
 
     // A group session is the same invite and answer flow, with everyone's phone playing the host's music.
     val isGroup = mine?.group ?: group
-    SocialArt(nowPlaying?.thumbnailUrl)
+    val nowCover = com.enes.liquidtube.playback.knownCover(nowPlaying)
+    SocialArt(nowCover)
     val party = mine
     SessionBar(
         when {
@@ -190,7 +191,7 @@ internal fun PartyHost(connection: PlayerConnection, close: () -> Unit, group: B
                                     .background(Brush.linearGradient(if (isGroup) listOf(Color(0xFF7B61FF), Color(0xFF3EC6FF)) else listOf(Color(0xFFFF6A88), Color(0xFFFA2D48)))),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (nowPlaying?.thumbnailUrl != null) com.enes.liquidtube.ui.components.Artwork(nowPlaying!!.thumbnailUrl, Modifier.fillMaxSize(), corner = 0.dp)
+                                if (nowCover != null) com.enes.liquidtube.ui.components.Artwork(nowCover, Modifier.fillMaxSize(), corner = 0.dp)
                                 else Icon(if (isGroup) Icons.Rounded.Group else Icons.Rounded.Celebration, null, tint = Color.White, modifier = Modifier.size(72.dp))
                             }
                             Spacer(Modifier.height(14.dp))

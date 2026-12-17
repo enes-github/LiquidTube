@@ -169,6 +169,35 @@ class PlaybackServiceAutoTest {
         assertTrue("the live state names the car's song: $states", states.any { it.contains("\"road\"") })
     }
 
+    @Test fun friendsAndContinueGetTheAlbumCoverOnceItIsFound() {
+        com.enes.liquidtube.playback.Covers.clear()
+        app.getSharedPreferences("server_sync", Context.MODE_PRIVATE).edit().putString("token", "tok").putString("account", "maya").putString("owner", "maya").commit()
+        val server = FakeServer()
+        ServerApi.transport = { p, t, b, d -> server.handle(p, t, b, d) }
+        val sync: ServerSync = h.serverSync()
+        app.sync = sync
+        sync.start()
+        startService(); settle()
+        val car = car()
+        val frame = "https://i.ytimg.com/vi/vidAAAAAAAA/hqdefault.jpg"
+        val album = "https://lh3.googleusercontent.com/the-album=w544-h544"
+        val video = SongItem("vidAAAAAAAA", "Song", "Band", thumbnailUrl = frame)
+        car.setMediaItems(listOf(video.toMediaItem())); car.prepare(); car.play(); settle(60)
+        idle(6_000); settle(30)
+        assertTrue("first the video frame: ${server.bodies("/live/state")}", server.bodies("/live/state").any { it.contains(frame) })
+        com.enes.liquidtube.playback.Covers.remember(video.id, album)
+        settle(30); idle(3_000); settle(30)
+        val states = server.bodies("/live/state")
+        assertTrue("the live state is sent again with the album cover: $states", states.last().contains(album) && !states.last().contains(frame))
+        idle(6_000); settle(30)
+        val sessions = server.records.filterKeys { it.startsWith("session\n") }.values
+        assertTrue("Continue (session) is on the account: ${server.records.keys}", sessions.isNotEmpty())
+        assertTrue("Continue carries the album cover: $sessions", sessions.all { it.value.toString().contains(album) && !it.value.toString().contains(frame) })
+        val recent = server.records["recent\n${video.id}"]
+        assertTrue("Recently Played carries the album cover: $recent", recent != null && recent.value.toString().contains(album))
+        com.enes.liquidtube.playback.Covers.clear()
+    }
+
     @Test fun aSongTheCarListedBeforeOurProcessDiedStillPlays() {
         val service = startService(); settle()
         val car = car()

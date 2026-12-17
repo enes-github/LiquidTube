@@ -194,7 +194,7 @@ private fun CompactSongRow(song: SongItem, modifier: Modifier, onClick: () -> Un
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
-            Artwork(song.thumbnailUrl, Modifier.size(50.dp), corner = 7.dp, small = true)
+            Artwork(com.enes.liquidtube.playback.knownCover(song), Modifier.size(50.dp), corner = 7.dp, small = true)
             NowPlayingBadge(song.id, Modifier.align(Alignment.Center))
         }
         Spacer(Modifier.width(12.dp))

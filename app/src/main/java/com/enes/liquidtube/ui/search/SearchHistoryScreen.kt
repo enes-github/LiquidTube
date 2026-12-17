@@ -307,7 +307,7 @@ private fun HistoryEntryRowBody(
                 entry.item.thumbnailUrl, Modifier.size(46.dp),
                 corner = if (entry.item.type == CollectionType.ARTIST) 23.dp else 6.dp, small = true,
             )
-            is SearchEntry.Song -> Artwork(entry.song.thumbnailUrl, Modifier.size(46.dp), corner = 6.dp, small = true)
+            is SearchEntry.Song -> Artwork(com.enes.liquidtube.playback.knownCover(entry.song), Modifier.size(46.dp), corner = 6.dp, small = true)
             is SearchEntry.Genre -> {
                 val cat = categoryNamed(entry.name)
                 Box(
