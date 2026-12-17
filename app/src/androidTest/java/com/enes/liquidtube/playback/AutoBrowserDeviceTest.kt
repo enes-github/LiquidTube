@@ -81,8 +81,7 @@ class AutoBrowserDeviceTest {
     }
 
     @Test fun junkPlayRequestsDontTakeTheServiceDown() {
-        // (An id that is no song at all fails the request in the session; an in-process Media3 controller then
-        // crashes on its own guessed state, a Media3 issue a car in its own process doesn't hit. Not sent here.)
+        // (Ids that are no song at all: anIdThatIsNoSongDoesNotCrashAControllerInOurProcess.)
         val junk = listOf(
             MediaItem.Builder().setMediaId("local:999999999").build(),
             MediaItem.Builder().setMediaId("radio:nope~!!!").build(),
@@ -93,6 +92,24 @@ class AutoBrowserDeviceTest {
             Thread.sleep(1_500)
             assertTrue("still connected after '${j.mediaId.take(20)}'", onMain { browser.isConnected })
         }
+    }
+
+    @Test fun anIdThatIsNoSongDoesNotCrashAControllerInOurProcess() {
+        // This browser lives in the app's own process, like PlayerConnection. The session can't play these ids, so
+        // the request failed there and Media3 1.5.1 then crashed the in-process controllers on the state they had guessed.
+        // Now such items never reach the player, so nothing fails.
+        for (id in listOf("nope", "\u0000", "x".repeat(3_000))) {
+            onMain { browser.setMediaItems(listOf(MediaItem.Builder().setMediaId(id).build())); browser.prepare(); browser.play() }
+            Thread.sleep(1_500)
+            assertTrue("still connected after '${id.take(20)}'", onMain { browser.isConnected })
+        }
+        val song = PlayerConnection.run { com.enes.innertube.models.SongItem("fJ9rUzIMcZQ", "Bohemian Rhapsody", "Queen").toMediaItem() }
+        onMain { browser.setMediaItems(listOf(song)); browser.prepare() }
+        // Junk added after a real song is left out too.
+        onMain { browser.addMediaItems(listOf(MediaItem.Builder().setMediaId("nope").build(), MediaItem.Builder().setMediaId("\u0000").build())) }
+        Thread.sleep(1_500)
+        assertTrue("still connected after adding junk", onMain { browser.isConnected })
+        waitFor("a real song still reaches the app's controller", 20_000) { connection.current.value?.id == "fJ9rUzIMcZQ" }
     }
 
     @Test fun theAppsViewFollowsWhatTheCarPlays() {

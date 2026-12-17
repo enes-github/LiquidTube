@@ -33,6 +33,7 @@ class CarLibraryTest {
     }
     @After fun tearDown() = h.release()
 
+    private val nothingPlaying = { androidx.media3.session.MediaSession.MediaItemsWithStartPosition(emptyList(), -1, androidx.media3.common.C.TIME_UNSET) }
     private fun ids(parent: String) = car.children(parent, null).get(10, TimeUnit.SECONDS).value!!.map { it.mediaId }
 
     @Test fun rootAndFolders() {
@@ -56,24 +57,44 @@ class CarLibraryTest {
 
     @Test fun aTappedSongPlaysItsWholeList() {
         ids("recents")
-        val r = car.resolve(listOf(MediaItem.Builder().setMediaId("a").build()), 0, 5_000).get(10, TimeUnit.SECONDS)
+        val r = car.resolve(listOf(MediaItem.Builder().setMediaId("a").build()), 0, 5_000, nothingPlaying).get(10, TimeUnit.SECONDS)
         assertEquals(listOf("b", "a"), r.mediaItems.map { it.mediaId })
         assertEquals(1, r.startIndex)
         assertEquals(5_000L, r.startPositionMs)
         assertNotNull(r.mediaItems[0].localConfiguration)
     }
 
-    @Test fun unknownAndCompleteItemsPassThrough() {
-        val bare = MediaItem.Builder().setMediaId("zzz").build()
-        val r = car.resolve(listOf(bare), 0, 0).get(10, TimeUnit.SECONDS)
-        assertEquals(listOf("zzz"), r.mediaItems.map { it.mediaId })
+    @Test fun completeItemsPassThroughAndAnIdThatIsNoSongKeepsWhatPlays() {
         val full = MediaItem.Builder().setMediaId("q").setUri("https://x").build()
         assertEquals(full, car.complete(full))
+        // An item the player can't load never reaches it (it threw in the session, which crashed our own controller).
+        val playing = androidx.media3.session.MediaSession.MediaItemsWithStartPosition(listOf(full), 0, 1_234L)
+        val bare = MediaItem.Builder().setMediaId("zzz").build()
+        val r = car.resolve(listOf(bare), 0, 0) { playing }.get(10, TimeUnit.SECONDS)
+        assertEquals(listOf("q"), r.mediaItems.map { it.mediaId })
+        assertEquals(0, r.startIndex)
+        assertEquals(1_234L, r.startPositionMs)
+        assertTrue(car.completeAll(listOf(bare, MediaItem.Builder().setMediaId("\u0000").build())).isEmpty())
+    }
+
+    @Test fun junkInAListIsLeftOutAndTheStartFollowsTheSong() {
+        val song = car.complete(MediaItem.Builder().setMediaId("fJ9rUzIMcZQ").build())
+        assertNotNull(song.localConfiguration)
+        val junk = MediaItem.Builder().setMediaId("nope").build()
+        val r = car.resolve(listOf(junk, song, junk), 1, 7_000, nothingPlaying).get(10, TimeUnit.SECONDS)
+        assertEquals(listOf("fJ9rUzIMcZQ"), r.mediaItems.map { it.mediaId })
+        assertEquals(0, r.startIndex)
+        assertEquals(7_000L, r.startPositionMs)
+        // The start was junk: play the rest from its beginning.
+        val s = car.resolve(listOf(song, junk), 1, 7_000, nothingPlaying).get(10, TimeUnit.SECONDS)
+        assertEquals(0, s.startIndex)
+        assertEquals(0L, s.startPositionMs)
+        assertEquals(listOf("fJ9rUzIMcZQ"), car.completeAll(listOf(junk, song)).map { it.mediaId })
     }
 
     @Test fun voiceSearchWithoutAConnectionPlaysNothing() {
         val q = MediaItem.Builder().setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery("tarkan").build()).build()
-        val r = car.resolve(listOf(q), 0, 0).get(10, TimeUnit.SECONDS)
+        val r = car.resolve(listOf(q), 0, 0, nothingPlaying).get(10, TimeUnit.SECONDS)
         assertTrue(r.mediaItems.isEmpty())
         val page = car.searchResult("nothing", 0, 10, null).get().value!!
         assertTrue(page.isEmpty())

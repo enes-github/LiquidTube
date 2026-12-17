@@ -134,7 +134,9 @@ class CarLibrary(
      * Items from a browser arrive as bare ids. Turn them into playable items; a single tapped
      * song expands into its whole list. A voice query ("play X") becomes a search.
      */
-    fun resolve(items: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+    fun resolve(
+        items: List<MediaItem>, startIndex: Int, startPositionMs: Long, current: () -> MediaSession.MediaItemsWithStartPosition,
+    ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
         scope.launch {
             val query = items.singleOrNull()?.requestMetadata?.searchQuery
@@ -151,10 +153,31 @@ class CarLibrary(
                 future.set(MediaSession.MediaItemsWithStartPosition(list.map { full(it) }, index, startPositionMs))
                 return@launch
             }
-            future.set(MediaSession.MediaItemsWithStartPosition(items.map(::complete), startIndex, startPositionMs))
+            future.set(playable(items.map(::complete), startIndex, startPositionMs, current))
         }
         return future
     }
+
+    /**
+     * Only what the player can load. An item left without an address (an id that is no song) made ExoPlayer throw
+     * inside the session, and Media3 1.5.1 then crashed every controller in our own process (PlayerConnection) on the
+     * state it had guessed for the request. Such items are left out; if none is left, what was playing stays.
+     */
+    fun playable(
+        items: List<MediaItem>, startIndex: Int, startPositionMs: Long, current: () -> MediaSession.MediaItemsWithStartPosition,
+    ): MediaSession.MediaItemsWithStartPosition {
+        val kept = items.filter { it.localConfiguration != null }
+        if (kept.size == items.size) return MediaSession.MediaItemsWithStartPosition(items, startIndex, startPositionMs)
+        if (kept.isEmpty()) return current()
+        val start = items.getOrNull(startIndex)
+        val index = start?.let { s -> kept.indexOfFirst { it === s } } ?: -1
+        return if (index >= 0) MediaSession.MediaItemsWithStartPosition(kept, index, startPositionMs)
+        else MediaSession.MediaItemsWithStartPosition(kept, 0, 0L)
+    }
+
+    /** [complete] for added items, leaving out any the player could not load (see [playable]). */
+    fun completeAll(items: List<MediaItem>): MutableList<MediaItem> =
+        items.map(::complete).filter { it.localConfiguration != null }.toMutableList()
 
     /**
      * Fill in a bare item from what we've listed (our own app sends complete items). A car keeps its lists while our

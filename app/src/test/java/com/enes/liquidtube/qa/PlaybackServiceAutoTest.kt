@@ -182,6 +182,28 @@ class PlaybackServiceAutoTest {
         assertEquals("Bohemian Rhapsody", conn.current.value?.title)
     }
 
+    @Test fun aJunkIdFromTheCarDoesNotCrashTheAppsController() {
+        val service = startService(); settle()
+        val car = car()
+        val errors = mutableListOf<Throwable>()
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> errors += e }
+        try {
+            for (junk in listOf("nope", "radio:nope~!!!", "local:999999999", "\u0000", "x".repeat(3_000))) {
+                runCatching { car.setMediaItems(listOf(MediaItem.Builder().setMediaId(junk).build())); car.prepare(); car.play(); settle() }
+                    .onFailure { errors += it }
+            }
+        } finally { Thread.setDefaultUncaughtExceptionHandler(old) }
+        assertTrue("crashed: ${errors.map { it.toString() }}", errors.isEmpty())
+        assertTrue("the car is still connected", car.isConnected)
+        val c = appController()
+        assertTrue("the app's controller is still connected", c is MediaController && c.isConnected)
+        // and a real song still plays afterwards
+        car.setMediaItems(listOf(s("after").toMediaItem())); car.prepare(); settle()
+        assertEquals("after", sessionPlayer(service).currentMediaItem?.mediaId)
+        assertEquals("after", conn.current.value?.id)
+    }
+
     // ------------------------------------------------------------ initialize() from everywhere at once
 
     @Test fun initializeSpamMakesOneControllerAndCountsOnce() {

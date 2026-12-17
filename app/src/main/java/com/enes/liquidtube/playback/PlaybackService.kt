@@ -404,11 +404,18 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
         override fun onAddMediaItems(
             mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>,
         ): com.google.common.util.concurrent.ListenableFuture<MutableList<MediaItem>> =
-            com.google.common.util.concurrent.Futures.immediateFuture(mediaItems.map(car::complete).toMutableList())
+            com.google.common.util.concurrent.Futures.immediateFuture(car.completeAll(mediaItems))
 
         override fun onSetMediaItems(
             mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long,
-        ) = car.resolve(mediaItems, startIndex, startPositionMs)
+        ) = car.resolve(mediaItems, startIndex, startPositionMs) { queueNow(mediaSession.player) }
+
+        /** The queue as it is, for a request that had nothing playable in it: replacing it with itself changes nothing. */
+        private fun queueNow(player: Player) = MediaSession.MediaItemsWithStartPosition(
+            (0 until player.mediaItemCount).map(player::getMediaItemAt),
+            if (player.mediaItemCount == 0) androidx.media3.common.C.INDEX_UNSET else player.currentMediaItemIndex,
+            if (player.mediaItemCount == 0) androidx.media3.common.C.TIME_UNSET else player.currentPosition,
+        )
 
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(favoriteCommand).add(repeatCommand).build()
