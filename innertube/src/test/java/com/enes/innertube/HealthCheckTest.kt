@@ -4,6 +4,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 import java.net.HttpURLConnection
 import java.net.URL
@@ -12,8 +14,17 @@ import java.net.URL
  * Live checks against YouTube Music (run daily by .github/workflows/health.yml).
  * YouTube changes its internal API without notice; these catch it before users do.
  * Signed out, like a fresh install.
+ *
+ * They go to the internet, so an ordinary test run skips them. Run them with
+ * `./gradlew :innertube:testDebugUnitTest -Pinnertube.liveTests=true` (innertube/build.gradle.kts hands the flag to
+ * the test JVM as the system property `innertube.liveTests`).
  */
 class HealthCheckTest {
+
+    @Before
+    fun onlyWhenAskedFor() {
+        assumeTrue("live YouTube Music checks: run with -Pinnertube.liveTests=true", System.getProperty("innertube.liveTests") == "true")
+    }
 
     @Test
     fun search() = runBlocking {

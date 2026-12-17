@@ -33,7 +33,7 @@ jobs:
       - name: Run the checks
         id: tests
         continue-on-error: true
-        run: ./gradlew :innertube:testDebugUnitTest --no-daemon
+        run: ./gradlew :innertube:testDebugUnitTest -Pinnertube.liveTests=true --no-daemon
 
       - name: Check the online services
         id: online
