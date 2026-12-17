@@ -14,7 +14,7 @@ import org.junit.Test
 import kotlin.random.Random
 
 /** The frame-time changes keep the look: the drawn karaoke fill equals the old per-word colours, and caches cache. */
-@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.QaRunner::class)
 @org.robolectric.annotation.Config(sdk = [34], application = android.app.Application::class)
 class PerfLogicTest {
     /** dim 0.42 under, white at fill f over it ⇒ 0.42 + 0.58 f: the alpha the old AnnotatedString gave each word. */

@@ -24,6 +24,7 @@ import org.junit.Test
 import kotlin.random.Random
 
 /** The fixes of the first round, each checked from the outside. */
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class FixesTest {
     private val file = SongItem("local:42", "Voice memo", "Me", thumbnailUrl = "content://media/external/audio/albumart/1")
     private val station = SongItem("radio:uuid~aHR0cHM6Ly9wcml2YXRl", "Station", "TR")

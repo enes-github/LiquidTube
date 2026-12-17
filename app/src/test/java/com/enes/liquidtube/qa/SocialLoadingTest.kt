@@ -48,7 +48,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
 /** The social pages' first frame: from what was saved, never a default the server then flips; and the back gesture's rules. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class SocialLogicTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
@@ -125,7 +125,7 @@ class SocialLogicTest {
 }
 
 /** The Friends page drawn before the server answers (it never does here): only saved values or placeholders show. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 @Config(sdk = [34], application = QaApp::class)
 class SocialLoadingTest {

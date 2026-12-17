@@ -20,6 +20,7 @@ import java.lang.reflect.Proxy
  * The pure parts of the app's motion: the page curve, and the sideways slide between social pages by their order.
  * Composable-only motion (GroupStrip, NavHost, menus) is reviewed by reading; see the report.
  */
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class AnimationLogicTest {
 
     private fun pushEasing(): Easing {

@@ -23,7 +23,7 @@ import java.security.MessageDigest
 import java.time.Duration
 
 /** SponsorBlock, the account server's real HTTP path and the usage counters, against [FakeWeb]. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class NetworkPaths2Test {
     private val app: Application get() = ApplicationProvider.getApplicationContext()

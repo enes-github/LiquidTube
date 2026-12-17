@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /** The studio-audio lookup's memory (no lookups: every case here is answered from what is already known). */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class RoboTwinsTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()

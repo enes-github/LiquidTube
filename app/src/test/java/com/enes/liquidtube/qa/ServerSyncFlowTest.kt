@@ -27,7 +27,6 @@ import com.enes.liquidtube.sync.sharedPlaylists
 import com.enes.liquidtube.sync.showFriends
 import com.enes.liquidtube.sync.similarAccounts
 import com.enes.liquidtube.sync.syncJson
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -86,7 +85,7 @@ class FakeServer {
     fun has(id: String) = records.containsKey(id) && records[id]?.deleted == false
 }
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 @Config(sdk = [34], application = Application::class)
 class ServerSyncFlowTest {
@@ -114,7 +113,7 @@ class ServerSyncFlowTest {
     @After fun tearDown() {
         ServerApi.transport = null
         PartyState.leave()
-        runCatching { runBlocking { sync.endGroupFollowing(tell = false) } }
+        runCatching { mainBlocking { sync.endGroupFollowing(tell = false) } }
         sync.stopAlong()
         h.release()
     }
@@ -122,7 +121,7 @@ class ServerSyncFlowTest {
     // ------------------------------------------------------------ hosting a group session
 
     /** Found again by the Friends page (every 15 s), a group session must stay one: it used to cancel the host's reports. */
-    @Test fun groupSessionFoundAgainKeepsReportingToTheGuests() = runBlocking {
+    @Test fun groupSessionFoundAgainKeepsReportingToTheGuests() = mainBlocking {
         server.answers["/party/mine"] = { buildJsonObject { put("party", buildJsonObject { put("code", "G1"); put("mode", "group") }) } }
         sync.watchParty("G1", group = true)
         val job = { sync.getField("groupReportJob") as kotlinx.coroutines.Job? }
@@ -140,7 +139,7 @@ class ServerSyncFlowTest {
 
     // ------------------------------------------------------------ sync
 
-    @Test fun firstSyncTakesTheServersRecordsThenSendsOurs() = runBlocking {
+    @Test fun firstSyncTakesTheServersRecordsThenSendsOurs() = mainBlocking {
         server.put(SyncRecord("favorite", "fromweb", buildJsonObject { put("song", s("fromweb").json()); put("addedAt", 5) }, 100))
         h.library.toggleFavorite(s("mine"))
         h.library.addRecent(s("played"))
@@ -156,7 +155,7 @@ class ServerSyncFlowTest {
         assertEquals(before + 1, server.calls.size)
     }
 
-    @Test fun filesAndStationsNeverReachTheServer() = runBlocking {
+    @Test fun filesAndStationsNeverReachTheServer() = mainBlocking {
         // Even if one slipped into a store (an old backup, a bug), the gate keeps it here.
         h.library.applySync(listOf(SongItem("local:1", "memo", "me")), emptyList(), emptyMap(), mapOf("local:1" to 3), emptyMap(), emptyMap(), emptyMap())
         sync.sync()
@@ -166,7 +165,7 @@ class ServerSyncFlowTest {
         assertTrue(server.has("favorite\nok"))
     }
 
-    @Test fun unauthorisedSignsOutOtherErrorsMarkFailed() = runBlocking {
+    @Test fun unauthorisedSignsOutOtherErrorsMarkFailed() = mainBlocking {
         server.failWith = 500
         sync.sync()
         assertTrue(sync.status.value.failed)
@@ -176,7 +175,7 @@ class ServerSyncFlowTest {
         assertFalse(sync.status.value.signedIn)
     }
 
-    @Test fun deletionsGoUpAndComeDown() = runBlocking {
+    @Test fun deletionsGoUpAndComeDown() = mainBlocking {
         h.library.toggleFavorite(s("x"))
         sync.sync()
         h.library.toggleFavorite(s("x"))
@@ -211,7 +210,7 @@ class ServerSyncFlowTest {
         setField("lastReport", ""); report(); idleMain(); idleFor(100)
         val hosted = server.bodies("/live/state").last()
         assertTrue(hosted.contains("\"queue\"")); assertFalse(hosted.contains("local:"))
-        runBlocking { sync.endParty() }
+        mainBlocking { sync.endParty() }
     }
 
     private fun setField(name: String, v: Any?) = sync.setField(name, v)
@@ -268,7 +267,7 @@ class ServerSyncFlowTest {
 
     // ------------------------------------------------------------ parties and groups
 
-    @Test fun hostingAPartyAndItsCalls() = runBlocking {
+    @Test fun hostingAPartyAndItsCalls() = mainBlocking {
         server.answers["/party/mine"] = { buildJsonObject { put("party", buildJsonObject { put("code", "M1") }) } }
         server.answers["/party/P1/suggest"] = { buildJsonObject { put("songs", buildJsonArray { add(buildJsonObject { put("song", s("sg").json()); put("likedBy", buildJsonArray { add(JsonPrimitive("maya")); add(buildJsonObject { }) }) }); add(JsonPrimitive(1)) }) } }
         server.answers["/party/P1/ask"] = { buildJsonObject { put("state", "member") } }
@@ -326,13 +325,13 @@ class ServerSyncFlowTest {
     @Test fun groupHostSaysNothingWhileAFilePlays() {
         server.answers["/party"] = { buildJsonObject { put("code", "G2") } }
         h.connection.play(listOf(SongItem("local:1", "memo", "me"), s("next"))); idleMain()
-        runBlocking { sync.beginParty(listOf(s("next")), emptyList(), group = true) }
+        mainBlocking { sync.beginParty(listOf(s("next")), emptyList(), group = true) }
         idleFor(3_000)
         assertTrue("the guests were told something plays while the host plays a file", server.bodies("/party/state").isEmpty())
         h.connection.playAt(1); idleMain()
         idleFor(1_500)
         assertTrue(server.bodies("/party/state").last().contains("\"next\""))
-        runBlocking { sync.endParty() }
+        mainBlocking { sync.endParty() }
     }
 
     @Test fun listenAlongFollowsUntilThePartyIsGone() {
@@ -348,7 +347,7 @@ class ServerSyncFlowTest {
         server.failWith = null
     }
 
-    @Test fun addingToAGroupAsAFollower() = runBlocking {
+    @Test fun addingToAGroupAsAFollower() = mainBlocking {
         sync.joinGroup("G3", "g", "h")
         sync.addToGroup(s("x"))
         server.failWith = 404; sync.addToGroup(s("y")); server.failWith = 409; sync.addToGroup(s("y")); server.failWith = 403; sync.addToGroup(s("y")); server.failWith = 0; sync.addToGroup(s("y"))
@@ -360,7 +359,7 @@ class ServerSyncFlowTest {
 
     // ------------------------------------------------------------ friends and shared playlists (Together)
 
-    @Test fun togetherCallsParseHostileReplies() = runBlocking {
+    @Test fun togetherCallsParseHostileReplies() = mainBlocking {
         server.answers["/collab/C1"] = { buildJsonObject {
             put("title", "Shared"); put("by", "maya"); put("mine", true); put("member", true)
             put("members", buildJsonArray { add(JsonPrimitive("maya")); add(buildJsonObject { }) })
@@ -398,7 +397,7 @@ class ServerSyncFlowTest {
         assertTrue(sync.together.value > 0)
     }
 
-    @Test fun accountCallsWithHostileReplies() = runBlocking {
+    @Test fun accountCallsWithHostileReplies() = mainBlocking {
         server.answers["/sessions"] = { buildJsonObject { put("sessions", buildJsonArray {
             add(buildJsonObject { put("id", "1"); put("seen", 5) }); add(buildJsonObject { put("id", "2"); put("current", true) })
         }) } }

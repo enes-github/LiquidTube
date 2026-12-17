@@ -20,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class FuzzAndOffersTest {
     // ------------------------------------------------------------ Continue Listening offers
 

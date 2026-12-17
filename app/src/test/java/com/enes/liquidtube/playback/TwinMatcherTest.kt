@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class TwinMatcherTest {
     private fun song(id: String, title: String, artists: String, dur: String, type: String) =
         SongItem(id = id, title = title, artists = artists, durationText = dur, videoType = type)

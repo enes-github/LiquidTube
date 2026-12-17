@@ -16,7 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** A song that never starts is rescued (fresh start, then skip); a failed download can be downloaded again. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class SelfHealTest {
     @Test fun aSongStuckAtZeroIsRestartedThenSkipped() {

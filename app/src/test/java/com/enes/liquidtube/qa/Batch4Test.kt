@@ -22,7 +22,7 @@ import org.robolectric.annotation.Config
 import kotlin.math.log10
 
 /** The owner's December batch: notification buttons, studio versions, swipes, history order, A–Z, crossfade. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class Batch4Test {
     // ------------------------------------------------------------ notification Repeat button

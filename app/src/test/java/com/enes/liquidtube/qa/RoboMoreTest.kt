@@ -62,7 +62,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 import java.lang.reflect.Proxy
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class RoboMoreTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()

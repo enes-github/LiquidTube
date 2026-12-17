@@ -18,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** The code that talks to web services over java.net.URL, against [FakeWeb]: good answers, errors, garbage. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class NetworkPathsTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()

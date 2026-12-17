@@ -32,7 +32,7 @@ import org.robolectric.annotation.Config
 import java.util.Locale
 
 /** The UI audit's fixes that can be checked without a screen: case, counts, layout sums, motion tokens. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class AuditFixesTest {
     @After fun reset() { AppLanguage.code = ""; Motion.setReduced(false) }
@@ -97,7 +97,7 @@ class AuditFixesTest {
 }
 
 /** A still screen asks for no frames: endless animations stop where they cannot be seen or nothing plays. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class IdleFramesTest {
     @get:Rule val rule = createComposeRule()
@@ -130,7 +130,7 @@ class IdleFramesTest {
 }
 
 /** A theme change crossfades every colour over 300 ms and ends exactly on the new palette (instant with Remove animations). */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class ThemeCrossfadeTest {
     @get:Rule val rule = createComposeRule()

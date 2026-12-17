@@ -1,3 +1,4 @@
+import java.time.Duration
 import java.util.Properties
 
 plugins {
@@ -135,6 +136,14 @@ dependencies {
     ksp(libs.room.compiler)
 }
 
+// test-only: names the tests HangGuard reported hung, even ones whose JVM it had to halt
+val qaHangDir = layout.buildDirectory.dir("test-hangs").get().asFile
+val qaHangReport = tasks.register("qaHangReport") {
+    doLast {
+        qaHangDir.listFiles()?.sorted()?.forEach { logger.error("HUNG TEST: ${it.readLines().firstOrNull()} (stacks: $it)") }
+    }
+}
+
 // test-only: let JaCoCo see classes loaded by Robolectric's sandbox class loader (coverage report only)
 tasks.withType<Test>().configureEach {
     // test-only: `-Pqa.ignoreFailures` still writes the coverage report when a test fails
@@ -144,6 +153,17 @@ tasks.withType<Test>().configureEach {
     // stays as for one class.
     forkEvery = 1
     maxParallelForks = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+    // test-only: a hang can't stall the run. Each test has HangGuard (qa/HangGuard.kt, `-Pqa.testTimeoutSec`); the
+    // whole task is stopped after `-Pqa.testTaskTimeoutMin` minutes as a last resort.
+    timeout.set(Duration.ofMinutes(providers.gradleProperty("qa.testTaskTimeoutMin").orNull?.toLongOrNull() ?: 30))
+    providers.gradleProperty("qa.testTimeoutSec").orNull?.let { systemProperty("qa.testTimeoutSec", it) }
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+    // test-only: HangGuard writes build/test-hangs/<test>.txt; a JVM it had to halt loses its report (qaHangReport)
+    doFirst { qaHangDir.deleteRecursively() }
+    finalizedBy(qaHangReport)
     doFirst {
         extensions.findByType(org.gradle.testing.jacoco.plugins.JacocoTaskExtension::class.java)?.apply {
             isIncludeNoLocationClasses = true

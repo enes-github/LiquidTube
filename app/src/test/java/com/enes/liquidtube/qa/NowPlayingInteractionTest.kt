@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
 /** Now Playing driven by taps: transport buttons, the queue panel, lyrics, shuffle and repeat, against the fake player. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 @Config(sdk = [34], application = QaApp::class)
 class NowPlayingInteractionTest {

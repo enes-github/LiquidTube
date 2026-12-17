@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class SocialWordsTest {
     private val kinds = listOf("friend_request", "friend_accepted", "collab_invited", "collab_joined", "collab_added", "party_invited", "party_request", "party_accepted", "group_invited", "group_request", "group_accepted")
 

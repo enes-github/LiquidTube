@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Ignore
 import org.junit.Test
 
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class ReleaseNotesHostileTest {
     private fun pick(body: String, lang: String) = ReleaseNotes.forLanguage(body, lang)
 

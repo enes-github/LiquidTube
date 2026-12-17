@@ -24,7 +24,7 @@ import java.net.Socket
 /**
  * The phone's little web server for Cast speakers, driven over the loopback interface only (no outside network).
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class RoboCastServerTest {
     private val mp4 = ByteArray(100_000) { (it % 251).toByte() }.also { "ftyp".toByteArray().copyInto(it, 4) }

@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class AppUpdaterVersionTest {
     private fun newer(r: String, l: String) = AppUpdater.isNewer(r, l)
 

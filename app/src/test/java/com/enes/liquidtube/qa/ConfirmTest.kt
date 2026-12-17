@@ -42,7 +42,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
 /** The confirmation before anything that loses data or affects others: nothing happens until the red button. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class ConfirmTest {
     @get:Rule val rule = createComposeRule()
@@ -102,7 +102,7 @@ class ConfirmTest {
 }
 
 /** Destructive actions in the Friends dialog ask first, and the server hears nothing until the answer is yes. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 @Config(sdk = [34], application = QaApp::class, qualifiers = "w411dp-h891dp")   // a phone-sized screen: the friend card is on it
 class SocialConfirmTest {
@@ -165,7 +165,7 @@ class SocialConfirmTest {
 }
 
 /** A pushed page's back button and large title sit on one row (the title to its right, centred with it). */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class HeaderRowTest {
     @get:Rule val rule = createComposeRule()

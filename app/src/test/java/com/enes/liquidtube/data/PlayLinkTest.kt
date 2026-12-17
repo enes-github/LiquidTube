@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** "Play in LiquidTube" links from LiquidSurf: /liquidtube/webplayer/play/<kind>/<id>. */
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class PlayLinkTest {
     private fun p(path: String?) = PlayLink.parse(path)
     private val base = "/liquidtube/webplayer/play/"

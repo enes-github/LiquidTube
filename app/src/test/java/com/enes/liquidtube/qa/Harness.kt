@@ -24,6 +24,7 @@ import com.enes.liquidtube.premium.QualityUpgrader
 import com.enes.liquidtube.sync.ServerSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.robolectric.Shadows.shadowOf
@@ -125,4 +126,26 @@ class PlaybackHarness(val context: Context, online: Boolean = true) {
         runCatching { downloads.cache.release() }
         runCatching { downloads.manager.release() }
     }
+}
+
+/**
+ * `runBlocking` for Robolectric's main thread. `runBlocking` there parks the thread that runs the main looper, so any
+ * coroutine of the app waiting to come back to `Dispatchers.Main` never does; if it holds a lock the test then asks
+ * for (ServerSync's sync mutex), the test hangs forever. This starts [block] on the main thread and keeps the looper
+ * running until it is done, failing after [timeoutMs].
+ */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+fun <T> mainBlocking(timeoutMs: Long = 60_000, block: suspend CoroutineScope.() -> T): T {
+    check(Looper.myLooper() == Looper.getMainLooper()) { "mainBlocking runs on the main thread" }
+    val job = CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate).async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { block() }
+    val until = System.currentTimeMillis() + timeoutMs
+    while (!job.isCompleted) {
+        if (System.currentTimeMillis() > until) {
+            job.cancel()
+            throw AssertionError("mainBlocking: not done after ${timeoutMs}ms")
+        }
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(10))
+        Thread.sleep(2)
+    }
+    return job.getCompleted()
 }

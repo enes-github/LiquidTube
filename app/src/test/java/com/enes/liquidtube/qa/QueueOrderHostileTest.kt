@@ -10,6 +10,7 @@ import kotlin.random.Random
  * Product rule: songs the listener picks (Play Next / Add to Queue) always play before the songs autoplay added,
  * in the order they were picked. In a party each person's picks stay together, the host's first.
  */
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class QueueOrderHostileTest {
 
     // ------------------------------------------------------------ insertAfterChosen

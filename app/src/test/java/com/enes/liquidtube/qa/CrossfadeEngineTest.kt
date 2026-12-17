@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
  * The two-player crossfade with fake players and a fake clock. The playing song must never be re-prepared, seeked or
  * reloaded at the crossfade start (that was the audible cut); the next song starts in the other player and the roles flip.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class CrossfadeEngineTest {
     private var clock = 0L

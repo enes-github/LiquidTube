@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
 /** PlayerConnection against a fake player (the seam [com.enes.liquidtube.playback.PlayerConnection.attach]). */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 @Config(sdk = [34], application = Application::class)
 class PlayerConnectionTest {

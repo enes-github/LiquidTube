@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class ReleaseNotesTest {
     private val marked = """
         <!-- lang:en -->

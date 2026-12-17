@@ -9,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Ignore
 import org.junit.Test
 
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class TwinMatcherHostileTest {
     private val omv = "MUSIC_VIDEO_TYPE_OMV"
     private val atv = "MUSIC_VIDEO_TYPE_ATV"

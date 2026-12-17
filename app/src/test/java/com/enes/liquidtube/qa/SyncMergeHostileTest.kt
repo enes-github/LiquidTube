@@ -28,6 +28,7 @@ import org.junit.Ignore
 import org.junit.Test
 
 /** Must match shared/merge.ts of the web repository: same rule on server and every client. */
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class SyncMergeHostileTest {
     private fun rec(kind: String, key: String, value: JsonElement, at: Long, deleted: Boolean = false) = SyncRecord(kind, key, value, at, deleted)
     private fun n(v: Long) = buildJsonObject { put("n", v) }

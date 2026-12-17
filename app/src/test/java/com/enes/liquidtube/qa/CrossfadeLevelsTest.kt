@@ -11,6 +11,7 @@ import kotlin.math.abs
  * The crossfade's numbers every 50 ms, as the service applies them: the ending song goes 1 → 0, the new one 0 → 1, power
  * stays constant, and the time both are above half volume is short. Printed so a listening test can be compared.
  */
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class CrossfadeLevelsTest {
     @Test fun twelveSecondFadeEvery50ms() {
         val fade = 12_000L

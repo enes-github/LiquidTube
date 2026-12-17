@@ -3,6 +3,7 @@ package com.enes.liquidtube.playback
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class QueueOrderTest {
     @Test fun goesBehindChosenSongsAndAheadOfAutoplay() {
         // now, mine1, auto1, auto2
@@ -27,6 +28,7 @@ class QueueOrderTest {
     }
 }
 
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class PartyOrderTest {
     // by: who added each queue item after the current one (null = the host); auto: added by autoplay
     private fun at(by: List<String?>, auto: List<Boolean>, who: String?) = QueueOrder.partyIndex(listOf<String?>(null) + by, listOf(false) + auto, 0, who)

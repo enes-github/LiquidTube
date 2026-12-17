@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class StationShapingTest {
     private fun s(id: String, title: String = id, artists: String = "A") = SongItem(id, title, artists)
 

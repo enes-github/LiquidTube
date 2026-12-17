@@ -60,7 +60,7 @@ import org.robolectric.annotation.Config
  * Every shared building block rendered once, light and dark, with hostile data (empty, very long, unicode): none may
  * crash, and the texts must show. Pictures are not loaded (no network): Coil fails quietly.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class ComposeRenderTest {
     @get:Rule val rule = createComposeRule()

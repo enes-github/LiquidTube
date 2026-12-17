@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** Friends' inner pages paint the screen's background behind themselves, so a back swipe never shows two pages' text at once. */
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class SocialSlidePageTest {
     @Test fun backdropLinesUpWithTheScreen() {
         // Screen 1080x2400; the sliding area starts 300 px down (status bar, padding); the page is 1080x2000.

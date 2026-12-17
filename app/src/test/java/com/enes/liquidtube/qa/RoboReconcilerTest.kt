@@ -32,7 +32,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** The bridge between the app's stores and the sync records (SyncReconciler), with real stores on Robolectric. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class RoboReconcilerTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()

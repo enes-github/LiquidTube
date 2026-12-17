@@ -59,7 +59,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** Compose UI tests on Robolectric: real layout, real pointer input, no device. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class ComposeUiTest {
     @get:Rule val rule = createComposeRule()

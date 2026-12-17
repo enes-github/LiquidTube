@@ -23,7 +23,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** The background checks (friend notices, new releases, app updates) with a fake server and no internet. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = QaApp::class)
 class BackgroundJobsTest {
     private val app get() = ApplicationProvider.getApplicationContext<QaApp>()

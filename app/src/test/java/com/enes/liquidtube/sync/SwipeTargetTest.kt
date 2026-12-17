@@ -11,6 +11,7 @@ import org.junit.Before
 import org.junit.Test
 
 /** Swiping a song adds it to the party or group session's queue only while you are in one; leaving or the end brings back the normal queue. */
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class SwipeTargetTest {
     private val song = SongItem(id = "abc", title = "Song", artists = "Artist")
     private val episode = song.copy(id = "ep", episode = true)

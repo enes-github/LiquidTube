@@ -30,7 +30,7 @@ import org.robolectric.annotation.Config
 import java.time.Duration
 
 /** The playback service started for real (Hilt faked by [QaApp]): its two players, session, buttons, recovery, noisy output. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = QaApp::class)
 class PlaybackServiceTest {
     private val app get() = ApplicationProvider.getApplicationContext<QaApp>()

@@ -8,7 +8,6 @@ import com.enes.innertube.TestHttp
 import com.enes.liquidtube.sync.ServerApi
 import com.enes.liquidtube.sync.ServerSync
 import com.enes.liquidtube.sync.SyncRecord
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.After
@@ -26,7 +25,7 @@ import java.time.Duration
  * The phone's YouTube Music side of sync: changes made on the web (like, add, create, rename, delete…) are applied
  * through InnerTube, and the library snapshot is sent. InnerTube is answered by [TestHttp], the server by [FakeServer].
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class ServerSyncYouTubeTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
@@ -56,7 +55,7 @@ class ServerSyncYouTubeTest {
     private fun action(key: String, vararg kv: Pair<String, String>) =
         server.put(SyncRecord("action", key, buildJsonObject { kv.forEach { (k, v) -> put(k, v) }; put("at", System.currentTimeMillis()) }, 1))
 
-    @Test fun webChangesAreAppliedThroughYouTubeMusic() = runBlocking {
+    @Test fun webChangesAreAppliedThroughYouTubeMusic() {
         assertTrue("signed in to YouTube Music", h.auth.isLoggedIn.value)
         sync.setShareYouTube(true)
         idleFor(1_500)
@@ -67,30 +66,30 @@ class ServerSyncYouTubeTest {
         action("a5", "type" to "rename", "playlistId" to "PL1", "title" to "New name")
         action("a6", "type" to "create", "title" to "Made on the web")
         action("a7", "type" to "delete", "playlistId" to "PL2")
-        sync.sync()
+        mainBlocking { sync.sync() }
         idleFor(3_000)
         val calls = yt.toList()
         assertTrue("like sent: $calls", calls.any { "like/like" in it })
         assertTrue(calls.any { "like/removelike" in it })
         assertTrue(calls.any { "browse/edit_playlist" in it || "edit_playlist" in it })
         assertTrue(calls.any { "playlist/create" in it }); assertTrue(calls.any { "playlist/delete" in it })
-        sync.sync(); idleFor(1_000)
+        mainBlocking { sync.sync() }; idleFor(1_000)
         assertFalse("done changes are cleared on the server", server.has("action\na1"))
     }
 
-    @Test fun aChangeThatKeepsFailingIsDroppedButNoConnectionWaits() = runBlocking {
+    @Test fun aChangeThatKeepsFailingIsDroppedButNoConnectionWaits() {
         sync.setShareYouTube(true); idleFor(1_000)
         ytAnswer = { 400 to "{\"error\":{}}" }
         action("b1", "type" to "like", "videoId" to "v9")
-        sync.sync(); idleFor(2_000)
+        mainBlocking { sync.sync() }; idleFor(2_000)
         assertTrue("tried", yt.any { "like/like" in it })
         ytAnswer = { throw java.io.IOException("offline") }
         action("b2", "type" to "like", "videoId" to "v10")
-        sync.sync(); idleFor(2_000)
+        mainBlocking { sync.sync() }; idleFor(2_000)
         assertTrue("still waiting for a connection", server.has("action\nb2"))
     }
 
-    @Test fun snapshotAsksForHomeHistoryLibraryAndPlaylists() = runBlocking {
+    @Test fun snapshotAsksForHomeHistoryLibraryAndPlaylists() {
         sync.setShareYouTube(true)
         idleFor(3_000)
         val calls = yt.toList()

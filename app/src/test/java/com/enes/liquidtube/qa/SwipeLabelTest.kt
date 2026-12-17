@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
  * The labels behind a swiped row, in all four languages at normal and the largest font size (1.3): each one either fits
  * beside its icon on one line, or the strip shows the icon alone (never a clipped or "…" label). Short words are used.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)   // real font metrics for real widths
 @Config(sdk = [34], application = Application::class, qualifiers = "w320dp-h640dp-xhdpi")
 class SwipeLabelTest {

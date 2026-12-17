@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
  * Artwork choice: a song whose item only has a frame of its video gets the release's square cover (as on the web);
  * a song with album art keeps it; with no release cover the video frame stays. Also for a guard-swapped music video.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class CoversTest {
     private val app: Application get() = ApplicationProvider.getApplicationContext()

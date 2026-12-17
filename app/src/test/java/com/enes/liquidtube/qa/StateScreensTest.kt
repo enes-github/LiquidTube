@@ -53,6 +53,7 @@ class StateScreensTest(private val dark: Boolean, private val lang: String) {
         fun params() = listOf(arrayOf<Any>(true, "en"), arrayOf<Any>(false, "tr"))
     }
 
+    @get:Rule val hangGuard = HangGuard()
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
     private lateinit var h: PlaybackHarness
     private val app get() = ApplicationProvider.getApplicationContext<QaApp>()

@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 import java.util.concurrent.TimeUnit
 
 /** The library Android Auto browses (no YouTube: the network is closed, so those folders come back empty). */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class CarLibraryTest {
     private lateinit var h: PlaybackHarness

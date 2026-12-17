@@ -12,6 +12,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** Silence detection on decoded PCM, and the intro/break segments found from timed lyrics. */
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class AudioAnalysisTest {
 
     // ------------------------------------------------------------ SilenceDetector

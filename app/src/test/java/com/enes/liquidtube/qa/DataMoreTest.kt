@@ -27,7 +27,7 @@ import org.robolectric.shadows.ShadowNetworkCapabilities
 import java.io.File
 
 /** The connection watcher (real checks against [FakeWeb]) and the crash/problem reports. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class DataMoreTest {
     private val context: Application get() = ApplicationProvider.getApplicationContext()

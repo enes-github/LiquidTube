@@ -23,7 +23,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** Rows give the A–Z index its room while it shows, so a duration or ••• never sits under the letters. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(QaRunner::class)
 @Config(sdk = [34], application = Application::class)
 class AlphabetRoomTest {
     @get:Rule val rule = createComposeRule()

@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@org.junit.runner.RunWith(com.enes.liquidtube.qa.TimedRunner::class)
 class CrossfadeTest {
     @Test fun curveIsEqualPowerAndClamped() {
         assertEquals(0f, Crossfade.curve(-1f), 0f); assertEquals(1f, Crossfade.curve(2f), 1e-6f)
