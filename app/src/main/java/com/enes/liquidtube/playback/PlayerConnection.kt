@@ -380,6 +380,10 @@ class PlayerConnection @Inject constructor(
     /** The direction Next or Previous asked for, used by the song change it causes. */
     private var pendingDirection: Boolean? = null
     private var countedId: String? = null
+    /** The song restoreSession put back, until its own song change arrives. */
+    private var restoredId: String? = null
+    /** That song while it sits there paused: it reaches Recently Played (and the counts) only if it plays. */
+    private var unplayedRestore: SongItem? = null
     /** When the current song was asked for, to time how long it takes to start. */
     private var askedAt = 0L
 
@@ -388,6 +392,10 @@ class PlayerConnection @Inject constructor(
             sync(player)
             // Counted once it is really playing: a queue restored at launch is not a play.
             val song = if (player.isPlaying) player.currentMediaItem?.toSong() else null
+            if (song != null && unplayedRestore?.id == song.id) {
+                unplayedRestore = null
+                library.addRecent(song)
+            }
             if (song != null && song.id != countedId) {
                 countedId = song.id
                 if (askedAt > 0) {
@@ -431,7 +439,14 @@ class PlayerConnection @Inject constructor(
                     val c = controller
                     if (at > 0 && c != null && c.currentPosition < 3_000) c.seekTo(at)
                 }
-                library.addRecent(it)
+                // The queue put back at launch (paused) isn't a play: it counts once it really plays (onEvents).
+                if (restoredId == it.id && reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+                    restoredId = null
+                    unplayedRestore = it
+                } else {
+                    unplayedRestore = null
+                    library.addRecent(it)
+                }
                 if (!com.enes.liquidtube.data.LocalMusic.isLocal(it.id)) playCache.remember(it)
             }
             maybeExtendQueue()
@@ -634,6 +649,7 @@ class PlayerConnection @Inject constructor(
         if (songs.isEmpty()) return
         val index = sessionPrefs.getInt(KEY_INDEX, 0).coerceIn(songs.indices)
         val position = sessionPrefs.getLong(KEY_POSITION, 0L)
+        restoredId = songs[index].id
         c.setMediaItems(QueueFlags.rebuild(songs, sessionPrefs.getString(KEY_QUEUE_FLAGS, null)), index, position)
         c.shuffleModeEnabled = false // smart shuffle lives in the queue order itself
         c.repeatMode = sessionPrefs.getInt(KEY_REPEAT, Player.REPEAT_MODE_OFF)

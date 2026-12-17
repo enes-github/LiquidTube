@@ -45,7 +45,9 @@ class PlaybackServiceTest {
     @Before fun setUp() {
         NoNetwork.install()
         app.harness = PlaybackHarness(app)
-        controller = Robolectric.buildService(PlaybackService::class.java).create()
+        // onCreate connects the app's own controller (PlayerConnection.initialize): Robolectric's bindService must reach
+        // the session (unregistered, it connects with a null name and Media3 throws).
+        controller = createPlaybackService(app)
         service = controller.get()
         idle()
     }

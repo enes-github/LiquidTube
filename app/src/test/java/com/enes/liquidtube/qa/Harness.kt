@@ -149,3 +149,20 @@ fun <T> mainBlocking(timeoutMs: Long = 60_000, block: suspend CoroutineScope.() 
     }
     return job.getCompleted()
 }
+
+/**
+ * Creates the playback service so that its own posted `PlayerConnection.initialize()` really connects: Robolectric's
+ * bindService answers with a binder that forwards to the service's session binder, looked up when first used (the
+ * session exists only once onCreate has run, and Robolectric runs the posted bind inside `create()`).
+ */
+fun createPlaybackService(app: android.app.Application): org.robolectric.android.controller.ServiceController<com.enes.liquidtube.playback.PlaybackService> {
+    val sc = org.robolectric.Robolectric.buildService(com.enes.liquidtube.playback.PlaybackService::class.java)
+    val service = sc.get()
+    val forward = object : android.os.Binder() {
+        private val target by lazy { service.onBind(android.content.Intent(androidx.media3.session.MediaSessionService.SERVICE_INTERFACE))!! }
+        override fun onTransact(code: Int, data: android.os.Parcel, reply: android.os.Parcel?, flags: Int): Boolean =
+            target.transact(code, data, reply, flags)
+    }
+    shadowOf(app).setComponentNameAndServiceForBindService(android.content.ComponentName(app, com.enes.liquidtube.playback.PlaybackService::class.java), forward)
+    return sc.create()
+}
