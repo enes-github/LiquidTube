@@ -169,6 +169,19 @@ class PlaybackServiceAutoTest {
         assertTrue("the live state names the car's song: $states", states.any { it.contains("\"road\"") })
     }
 
+    @Test fun aSongTheCarListedBeforeOurProcessDiedStillPlays() {
+        val service = startService(); settle()
+        val car = car()
+        // only an id and a title: what a car (or the Assistant) sends for an item from a list this process never made
+        val bare = MediaItem.Builder().setMediaId("fJ9rUzIMcZQ")
+            .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle("Bohemian Rhapsody").setArtist("Queen").build()).build()
+        car.setMediaItems(listOf(bare)); car.prepare(); car.play(); settle()
+        val p = sessionPlayer(service)
+        assertEquals("the tap plays", "fJ9rUzIMcZQ", p.currentMediaItem?.mediaId)
+        assertNotNull("with an address the player can load", p.currentMediaItem?.localConfiguration)
+        assertEquals("Bohemian Rhapsody", conn.current.value?.title)
+    }
+
     // ------------------------------------------------------------ initialize() from everywhere at once
 
     @Test fun initializeSpamMakesOneControllerAndCountsOnce() {

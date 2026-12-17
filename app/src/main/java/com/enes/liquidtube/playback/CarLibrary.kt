@@ -104,6 +104,9 @@ class CarLibrary(
 
     private val parentOf = ConcurrentHashMap<String, String>()
 
+    /** A YouTube video id. */
+    private val PLAYABLE_ID = Regex("[A-Za-z0-9_-]{11}")
+
     // ------------------------------------------------------------------ search
 
     fun search(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: LibraryParams?): ListenableFuture<LibraryResult<Void>> {
@@ -153,9 +156,19 @@ class CarLibrary(
         return future
     }
 
-    /** Fill in a bare item from what we've listed (our own app sends complete items). */
-    fun complete(item: MediaItem): MediaItem =
-        if (item.localConfiguration != null) item else songs[item.mediaId]?.let { full(it) } ?: item
+    /**
+     * Fill in a bare item from what we've listed (our own app sends complete items). A car keeps its lists while our
+     * process dies and comes back, so a tapped song can be one this process never listed: it is still a song id, and
+     * plays from it (a bare item has no address and the player refused it, so the tap did nothing).
+     */
+    fun complete(item: MediaItem): MediaItem {
+        if (item.localConfiguration != null) return item
+        songs[item.mediaId]?.let { return full(it) }
+        val id = item.mediaId
+        if (!PLAYABLE_ID.matches(id) && !com.enes.liquidtube.data.LocalMusic.isLocal(id)) return item
+        val meta = item.mediaMetadata
+        return full(SongItem(id, meta.title?.toString().orEmpty(), meta.artist?.toString().orEmpty(), thumbnailUrl = meta.artworkUri?.toString()))
+    }
 
     private fun full(song: SongItem): MediaItem = with(PlayerConnection) { song.toMediaItem() }
 
