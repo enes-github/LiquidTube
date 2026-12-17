@@ -31,3 +31,6 @@
 
 # Cast (beta): the options class is only named in the manifest.
 -keep class com.enes.liquidtube.playback.cast.CastOptionsProvider { *; }
+
+# Compose Animation's shared-transition observer, reached by name to stop it keeping old screens (SharedTransitionNoLeak.kt).
+-keep class androidx.compose.animation.SharedTransitionScopeKt { public static *** getSharedTransitionObserver(); }

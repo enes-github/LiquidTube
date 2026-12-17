@@ -13,7 +13,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -419,7 +418,7 @@ fun AppScaffold(connection: PlayerConnection) {
         LocalOverlay provides overlay,
         LocalMenus provides menus,
     ) {
-        SharedTransitionLayout(Modifier.fillMaxSize()) {
+        com.enes.liquidtube.ui.components.SharedTransitionLayoutNoLeak(Modifier.fillMaxSize()) {
           Box(Modifier.fillMaxSize().pageBackground()) {
             // "Update available" sheet; shows itself when a newer LiquidTube is out.
             com.enes.liquidtube.ui.components.UpdateSheet()
