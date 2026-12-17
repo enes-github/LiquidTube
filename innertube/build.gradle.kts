@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
@@ -20,7 +22,11 @@ android {
         jvmTarget = "17"
     }
     // Health checks talk to the real YouTube Music: let them print why they failed.
-    testOptions.unitTests.all { it.testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }
+    testOptions.unitTests.all {
+        it.testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+        // test-only: a hung test (a request that never answers) stops the run instead of stalling it
+        it.timeout.set(Duration.ofMinutes(10))
+    }
 }
 
 dependencies {
