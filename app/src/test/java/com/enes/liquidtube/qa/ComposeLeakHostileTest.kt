@@ -14,7 +14,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
-import com.enes.liquidtube.ui.components.SharedTransitionLayoutNoLeak
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -26,7 +25,8 @@ import java.lang.ref.WeakReference
 /**
  * Screens that leave must be freed. On the emulator, turning the phone 12 times kept 8 MainActivity instances
  * (LeakCanary: Compose Animation's app-wide shared-transition observer held each old SharedTransitionScope and,
- * through it, the whole old screen), the heap filled to its limit and the app stopped answering.
+ * through it, the whole old screen), the heap filled to its limit and the app stopped answering. Fixed by
+ * Compose Animation 1.8 (BOM 2025.06.01); this keeps it fixed.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @RunWith(QaRunner::class)
@@ -52,36 +52,21 @@ class ComposeLeakHostileTest {
         return ref
     }
 
-    private fun observerMaps(): List<Any?> {
-        val obs = Class.forName("androidx.compose.animation.SharedTransitionScopeKt").getMethod("getSharedTransitionObserver").invoke(null)!!
-        val vec = obs.getField("observedScopeMaps")!!
-        val content = vec.getField("content") as Array<*>
-        val size = vec.javaClass.getMethod("getSize").invoke(vec) as Int
-        return content.take(size).map { m -> runCatching { m!!.getField("onChanged")!!.getField("this\$0") }.getOrNull() }
-    }
-
-    /** The scopes Compose's app-wide shared-transition observer still holds (through each one's onChanged). */
-    private fun heldScopes(): List<Any?> {
+    /** The scopes Compose's shared-transition observer still holds (through each one's onChanged). */
+    private fun heldScopes(scope: Any): List<Any?> {
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2_000))
-        val obs = Class.forName("androidx.compose.animation.SharedTransitionScopeKt").getMethod("getSharedTransitionObserver").invoke(null)!!
+        val obs = scope.javaClass.methods.first { it.name.startsWith("getObserverForTest") }.invoke(scope)!!
         val vec = obs.getField("observedScopeMaps")!!
         val content = vec.getField("content") as Array<*>
         val size = vec.javaClass.getMethod("getSize").invoke(vec) as Int
         return content.take(size).map { m -> runCatching { m!!.getField("onChanged")!!.getField("this\$0") }.getOrNull() }
     }
 
-    @Test fun theAppsSharedTransitionLayoutLetsGoOfItsScreen() {
-        val ref = leaves { content -> SharedTransitionLayoutNoLeak { content() } }
-        val scope = ref?.get()
-        assertNotNull(scope)
-        assertTrue("the observer still holds the screen that left", heldScopes().none { it === scope })
-    }
-
-    /** The library bug itself: if this starts failing, Compose fixed it and SharedTransitionLayoutNoLeak can go. */
-    @Test fun composeAnimationsOwnLayoutKeepsItsScreen() {
+    /** Compose Animation 1.7 signed a scope up again while it was taken apart; 1.8 stops observing once disposed. */
+    @Test fun sharedTransitionLayoutLetsGoOfItsScreen() {
         val ref = leaves { content -> SharedTransitionLayout { content() } }
         val scope = ref?.get()
         assertNotNull(scope)
-        assertTrue("Compose Animation still holds the scope after it left (see SharedTransitionNoLeak.kt)", heldScopes().any { it === scope })
+        assertTrue("the observer still holds the screen that left", heldScopes(scope!!).none { it === scope })
     }
 }
