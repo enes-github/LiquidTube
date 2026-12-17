@@ -112,10 +112,37 @@ class AutoBrowserDeviceTest {
         waitFor("a real song still reaches the app's controller", 20_000) { connection.current.value?.id == "fJ9rUzIMcZQ" }
     }
 
+    @Test fun aCommandTheSessionRefusesDoesNotCrashAControllerInOurProcess() {
+        // Commands that fail inside the session other than by a junk id: a start index past the list, replacing with
+        // something unplayable, seeking past the end. Media3 1.5.1 crashed in-process controllers on the state they had
+        // guessed for a refused command; 1.8 puts the controller back.
+        fun song(id: String, t: String) = PlayerConnection.run { com.enes.innertube.models.SongItem(id, t, "Queen").toMediaItem() }
+        val two = listOf(song("fJ9rUzIMcZQ", "Bohemian Rhapsody"), song("HgzGwKwLmgM", "Don't Stop Me Now"))
+        onMain { browser.setMediaItems(two); browser.prepare() }
+        waitFor("the session took the list", 20_000) { browser.currentMediaItem?.mediaId == "fJ9rUzIMcZQ" }
+        val refused = listOf<() -> Unit>(
+            { browser.setMediaItems(two, 7, 0L) },
+            { browser.replaceMediaItem(0, MediaItem.Builder().setMediaId("nope").build()) },
+            { browser.replaceMediaItems(0, 2, listOf(MediaItem.Builder().setMediaId("\u0000").build())) },
+            { browser.seekTo(1, Long.MAX_VALUE / 2) },
+        )
+        for ((i, command) in refused.withIndex()) {
+            runCatching { onMain(command) }
+            Thread.sleep(1_500)
+            assertTrue("browser still connected after command $i", onMain { browser.isConnected })
+            val seen = onMain { browser.mediaItemCount to browser.currentMediaItemIndex }
+            assertTrue("the browser's view is a real one after command $i: $seen", seen.first == 0 || seen.second in 0 until seen.first)
+        }
+        onMain { browser.setMediaItems(listOf(two[1])); browser.prepare() }
+        waitFor("a real song still reaches the app's controller", 20_000) { connection.current.value?.id == "HgzGwKwLmgM" }
+    }
+
     @Test fun theAppsViewFollowsWhatTheCarPlays() {
         val song = PlayerConnection.run { com.enes.innertube.models.SongItem("fJ9rUzIMcZQ", "Bohemian Rhapsody", "Queen").toMediaItem() }
         onMain { browser.setMediaItems(listOf(song)); browser.prepare(); browser.play() }
         waitFor("the app's own controller sees the car's song", 20_000) { connection.current.value?.id == "fJ9rUzIMcZQ" }
+        // After a cold start the restored queue (paused) can reach this controller just after its own play: wait for the car's.
+        waitFor("the car's play holds") { browser.playWhenReady }
         assertNotNull(onMain { browser.currentMediaItem })
         assertTrue(onMain { browser.playWhenReady })
         assertEquals(Player.REPEAT_MODE_OFF.let { onMain { browser.repeatMode } }, onMain { browser.repeatMode })
