@@ -208,6 +208,18 @@ private val RailItem = 58.dp        // one tab in the rail
 private val RailMargin = 14.dp
 private val LandMiniHeight = 58.dp
 
+/** Sizes of the landscape rail for the height there is: [item] per tab, the Search button and the gap between. */
+internal data class RailFit(val item: Dp, val search: Dp, val gap: Dp)
+
+internal fun railFit(height: Dp, tabs: Int): RailFit {
+    val full = RailItem * tabs + 8.dp + ChromeGap + RailWidth
+    if (height >= full) return RailFit(RailItem, RailWidth, ChromeGap)
+    val gap = 8.dp
+    val search = 52.dp.coerceAtLeast(minOf(RailWidth, height * 0.17f))
+    val item = ((height - search - gap - 8.dp) / tabs).coerceIn(36.dp, RailItem)
+    return RailFit(item, search, gap)
+}
+
 // Tablets in portrait: the mini-player + tab bar would otherwise stretch the whole width and
 // look stranded. Cap them to this and let the parent center them, like a phone-sized island.
 private val TabletChromeWidth = 540.dp
@@ -1107,29 +1119,36 @@ private fun SideChrome(
     miniArtModifier: Modifier,
 ) {
     Box(Modifier.fillMaxSize()) {
-        Column(
+        BoxWithConstraints(
             Modifier
-                .align(Alignment.CenterStart)
+                .fillMaxHeight()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
-                .padding(start = RailMargin),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(ChromeGap),
+                .padding(start = RailMargin, top = 8.dp, bottom = 8.dp),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            GlassTabRail(
-                backdrop = backdrop,
-                pagerState = pagerState,
-                onSelect = onSelect,
-                onPreview = onPreview,
-                modifier = Modifier.width(RailWidth).height(RailItem * BAR_TABS.size + 8.dp),
-            )
-            GlassCircleButton(
-                backdrop = backdrop,
-                icon = Icons.Rounded.Search,
-                description = "Search",
-                selected = pagerState.targetPage == Tab.Search.ordinal,
-                onClick = { onSelect(Tab.Search.ordinal) },
-                modifier = Modifier.size(RailWidth),
-            )
+            // Short landscape screens (most phones) can't fit the rail at its full size: the tabs and the
+            // Search button shrink together to the height there is, instead of being squeezed out of shape.
+            val fit = railFit(maxHeight, BAR_TABS.size)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(fit.gap),
+            ) {
+                GlassTabRail(
+                    backdrop = backdrop,
+                    pagerState = pagerState,
+                    onSelect = onSelect,
+                    onPreview = onPreview,
+                    modifier = Modifier.width(RailWidth).height(fit.item * BAR_TABS.size + 8.dp),
+                )
+                GlassCircleButton(
+                    backdrop = backdrop,
+                    icon = Icons.Rounded.Search,
+                    description = "Search",
+                    selected = pagerState.targetPage == Tab.Search.ordinal,
+                    onClick = { onSelect(Tab.Search.ordinal) },
+                    modifier = Modifier.size(fit.search),
+                )
+            }
         }
 
         AnimatedVisibility(
@@ -1187,7 +1206,8 @@ private fun GlassTabRail(
             val count = BAR_TABS.size
             val itemHeight = maxHeight / count
             val itemPx = with(density) { itemHeight.toPx() }
-            val named = labelsFit(RailWidth - 8.dp, 10f)
+            // Labels need room under the icon: on a short rail it shows icons only.
+            val named = labelsFit(RailWidth - 8.dp, 10f) && itemHeight >= 46.dp
             val railWidthHere = maxWidth
             val heightPx = itemPx * count
 
@@ -1236,14 +1256,16 @@ private fun GlassTabRail(
                         }
                     },
             ) {
-                // Glass lens / selection pill; a true circle when there are only icons.
+                // Glass lens / selection pill: as wide as the rail when the tabs have labels (so a long one
+                // like "Anasayfa" sits inside it), a true circle when there are only icons.
                 val round = minOf(railWidthHere, itemHeight)
+                val lensW = if (named) railWidthHere else round
                 val lensPx = with(density) { round.toPx() }
-                val insetPx = with(density) { ((railWidthHere - round) / 2).toPx() }
+                val insetPx = with(density) { ((railWidthHere - lensW) / 2).toPx() }
                 Box(
                     Modifier
                         .offset { IntOffset(insetPx.roundToInt(), (center - lensPx / 2).roundToInt()) }
-                        .size(round)
+                        .size(lensW, round)
                         .graphicsLayer {
                             alpha = indicatorAlpha
                             scaleX = 1f + 0.27f * lift
