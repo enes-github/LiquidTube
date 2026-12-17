@@ -5,7 +5,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,6 +33,11 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -69,6 +73,8 @@ fun SwipeToEnqueue(
     var armed by remember { mutableStateOf(false) }
     val enqueue by rememberUpdatedState(onEnqueue)
     val playNext by rememberUpdatedState(onPlayNext)
+    // Read live inside the gesture: a grid allows queueing only on its first page, which changes as it scrolls.
+    val rightAllowed by rememberUpdatedState(enqueueEnabled)
     val haptic = LocalHapticFeedback.current
     val iconScale by animateFloatAsState(if (armed) 1.2f else 1f, spring(dampingRatio = 0.42f, stiffness = 420f), label = "qscale")
 
@@ -77,36 +83,43 @@ fun SwipeToEnqueue(
             .fillMaxWidth()
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        val action = SwipeAction.at(offset.value, triggerPx)
-                        when (action) {
-                            SwipeAction.Enqueue -> enqueue()
-                            SwipeAction.PlayNext -> playNext?.invoke()
-                            SwipeAction.None -> Unit
+                val finish = {
+                    val action = SwipeAction.at(offset.value, triggerPx)
+                    when (action) {
+                        SwipeAction.Enqueue -> enqueue()
+                        SwipeAction.PlayNext -> playNext?.invoke()
+                        SwipeAction.None -> Unit
+                    }
+                    scope.launch {
+                        if (action != SwipeAction.None) {
+                            // Confirm: nudge to full, hold a beat, then ease home with a soft bounce.
+                            offset.animateTo(if (action == SwipeAction.Enqueue) maxPx else -maxPx, tween(120))
+                            offset.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 170f))
+                        } else {
+                            offset.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 260f))
                         }
-                        scope.launch {
-                            if (action != SwipeAction.None) {
-                                // Confirm: nudge to full, hold a beat, then ease home with a soft bounce.
-                                offset.animateTo(if (action == SwipeAction.Enqueue) maxPx else -maxPx, tween(120))
-                                offset.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 170f))
-                            } else {
-                                offset.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 260f))
-                            }
-                            armed = false
-                        }
-                    },
-                    onDragCancel = {
                         armed = false
-                        scope.launch { offset.animateTo(0f) }
-                    },
-                ) { change, dragAmount ->
-                    val next = SwipeAction.drag(offset.value, dragAmount, maxPx, leftAllowed = playNext != null, rightAllowed = enqueueEnabled) ?: return@detectHorizontalDragGestures
-                    change.consume()
-                    val nowArmed = SwipeAction.at(next, triggerPx) != SwipeAction.None
-                    if (nowArmed && !armed) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    armed = nowArmed
-                    scope.launch { offset.snapTo(next) }
+                    }
+                }
+                val move: (androidx.compose.ui.input.pointer.PointerInputChange, Float) -> Unit = { change, dragAmount ->
+                    val next = SwipeAction.drag(offset.value, dragAmount, maxPx, leftAllowed = playNext != null, rightAllowed = rightAllowed)
+                    if (next != null) {
+                        change.consume()
+                        val nowArmed = SwipeAction.at(next, triggerPx) != SwipeAction.None
+                        if (nowArmed && !armed) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        armed = nowArmed
+                        scope.launch { offset.snapTo(next) }
+                    }
+                }
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    // The row only takes a drag that starts in a direction it can act on. Any other drag is left
+                    // unconsumed, so a sideways grid around the row (Home's song pages) scrolls instead.
+                    val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                        if (if (over > 0) rightAllowed else playNext != null) { move(change, over) }
+                    } ?: return@awaitEachGesture
+                    val ended = horizontalDrag(start.id) { change -> move(change, change.positionChange().x) }
+                    if (ended || offset.value != 0f) finish() else { armed = false; scope.launch { offset.animateTo(0f) } }
                 }
             },
     ) {

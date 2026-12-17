@@ -192,6 +192,10 @@ class PlaybackService : androidx.media3.session.MediaLibraryService() {
         }
         startCrossfade()
         connection.favoriteChanged = { handler.post { refreshFavoriteButton() } }
+        // The app's own view of the player (listening activity for friends, Recently Played, Replay, the session other
+        // devices continue from) normally starts with the screen. Android Auto or a headset can start the music without
+        // the app ever being opened, so the service starts it too; it does nothing if it is already connected.
+        handler.post { connection.initialize() }
         refreshFavoriteButton()
         runCatching { setUpCast(dataSourceFactory) }.onFailure { Log.w(TAG, "Cast setup failed", it) }
     }
