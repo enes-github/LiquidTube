@@ -36,7 +36,8 @@ class MainActivity : ComponentActivity() {
             // yilansoft.com/liquidtube/webplayer/party/<code>, /share/<id> or /together/<id>
             val path = intent.data?.pathSegments.orEmpty()
             if (path.size == 4 && (path[2] == "party" || path[2] == "share" || path[2] == "together")) {
-                com.enes.liquidtube.ui.navigation.PendingNav.link.value = path[2] to path[3]
+                // A link whose id isn't a plain id (it could steer the calls made with your sign-in) opens nothing.
+                com.enes.liquidtube.data.PlayLink.session(path)?.let { com.enes.liquidtube.ui.navigation.PendingNav.link.value = it }
                 com.enes.liquidtube.data.Usage.feature("link_open")
                 intent.data = null
                 return

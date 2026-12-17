@@ -28,6 +28,18 @@ object PlayLink {
     /** Ids are YouTube ids, browse ids, playlist ids or station uuids: letters, digits, '-' and '_'. */
     private val ID = Regex("[A-Za-z0-9_-]{1,128}")
 
+    /**
+     * Party, share and together links: .../liquidtube/webplayer/(party|share|together)/<id> as decoded path segments.
+     * The id goes into the address of calls made with this phone's sign-in, so only a plain id is accepted: a link
+     * like party/..%2F..%2Fsessions must not send the request somewhere else.
+     */
+    fun session(segments: List<String>): Pair<String, String>? {
+        if (segments.size != 4 || segments[0] != "liquidtube" || segments[1] != "webplayer") return null
+        val kind = segments[2].takeIf { it == "party" || it == "share" || it == "together" } ?: return null
+        val id = segments[3].trim()
+        return if (ID.matches(id)) kind to id else null
+    }
+
     /** [path] is the link's path (encoded or not); a query string or fragment on it is ignored. */
     fun parse(path: String?): Link? {
         if (path.isNullOrBlank()) return null

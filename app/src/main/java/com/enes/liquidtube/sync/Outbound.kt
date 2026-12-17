@@ -38,9 +38,15 @@ internal object Outbound {
     }
 
     fun scrub(e: JsonElement): JsonElement? = when (e) {
-        is JsonObject -> if (ID_FIELDS.any { (e[it] as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.let(::isLocalId) == true }) null
+        is JsonObject -> if (ID_FIELDS.any { (e[it] as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.let { looksLikeId(it) && isLocalId(it) } == true }) null
             else JsonObject(e.mapValues { (_, v) -> scrub(v) ?: JsonNull })
         is JsonArray -> JsonArray(e.mapNotNull { scrub(it) })
-        is JsonPrimitive -> if (e.isString && isLocalId(e.content)) null else e
+        is JsonPrimitive -> if (e.isString && looksLikeId(e.content) && isLocalId(e.content)) null else e
     }
+
+    /**
+     * Ids and sync keys never hold a space: a title, artist or search like "radio: hits" or "Local: Natives" is words,
+     * not a file or a station, and goes as it is (it used to be blanked, losing the title or the search on the account).
+     */
+    private fun looksLikeId(s: String) = ' ' !in s
 }
