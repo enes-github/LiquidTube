@@ -643,16 +643,21 @@ class PlayerConnection @Inject constructor(
     /** After the app (and its player) restarted: put the last session back, paused. */
     private fun restoreSession(c: Player) {
         if (c.mediaItemCount > 0 || pending.isNotEmpty()) return
-        val songs = sessionPrefs.getString(KEY_QUEUE, null)
+        // A value of the wrong type (an old version, a hand-edited or damaged backup) must not stop the app at every
+        // start: what can't be read is forgotten.
+        fun <T> read(get: () -> T, fallback: T): T = runCatching(get).getOrElse { fallback }
+        val songs = read({ sessionPrefs.getString(KEY_QUEUE, null) }, null)
             ?.let { runCatching { sessionJson.decodeFromString(queueSerializer, it) }.getOrNull() }
             .orEmpty()
         if (songs.isEmpty()) return
-        val index = sessionPrefs.getInt(KEY_INDEX, 0).coerceIn(songs.indices)
-        val position = sessionPrefs.getLong(KEY_POSITION, 0L)
+        val index = read({ sessionPrefs.getInt(KEY_INDEX, 0) }, 0).coerceIn(songs.indices)
+        val position = read({ sessionPrefs.getLong(KEY_POSITION, 0L) }, 0L).coerceAtLeast(0L)
+        val repeat = read({ sessionPrefs.getInt(KEY_REPEAT, Player.REPEAT_MODE_OFF) }, Player.REPEAT_MODE_OFF)
+            .takeIf { it in Player.REPEAT_MODE_OFF..Player.REPEAT_MODE_ALL } ?: Player.REPEAT_MODE_OFF
         restoredId = songs[index].id
-        c.setMediaItems(QueueFlags.rebuild(songs, sessionPrefs.getString(KEY_QUEUE_FLAGS, null)), index, position)
+        c.setMediaItems(QueueFlags.rebuild(songs, read({ sessionPrefs.getString(KEY_QUEUE_FLAGS, null) }, null)), index, position)
         c.shuffleModeEnabled = false // smart shuffle lives in the queue order itself
-        c.repeatMode = sessionPrefs.getInt(KEY_REPEAT, Player.REPEAT_MODE_OFF)
+        c.repeatMode = repeat
         c.playWhenReady = false
         c.prepare()
         _current.value = songs[index]
@@ -912,6 +917,8 @@ class PlayerConnection @Inject constructor(
 
     fun playAt(index: Int) = withController { c ->
         if (memberBlocked()) return@withController
+        // A row drawn before the queue changed can name a place that is gone (a negative one throws in Media3).
+        if (index !in 0 until c.mediaItemCount) return@withController
         c.seekToDefaultPosition(index)
         c.play()
     }
@@ -1001,7 +1008,9 @@ class PlayerConnection @Inject constructor(
 
     /** Put a song back where it was (Undo after removing it from the queue). */
     fun insertQueueItem(index: Int, song: SongItem) = withController { c ->
-        c.addMediaItem(index.coerceIn(c.currentMediaItemIndex + 1, c.mediaItemCount), song.toMediaItem())
+        // The queue may have changed since the song was removed (a station stopped and emptied it): never an empty range.
+        val count = c.mediaItemCount
+        c.addMediaItem(index.coerceIn((c.currentMediaItemIndex + 1).coerceIn(0, count), count), song.toMediaItem())
     }
 
     fun removeQueueItem(index: Int) = withController { c ->
