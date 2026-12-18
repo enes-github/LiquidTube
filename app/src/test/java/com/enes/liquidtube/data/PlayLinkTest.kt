@@ -96,4 +96,20 @@ class PlayLinkTest {
         assertTrue(PlayLink.Link(Kind.EPISODE, "x").plays)
         assertFalse(PlayLink.Link(Kind.ALBUM, "x").plays)
     }
+
+    @Test fun unknownKindsAndBrokenLinksOpenHome() {
+        // docs/PLAY_IN_LIQUIDTUBE.md: any kind the app doesn't know opens its Home (new kinds may come).
+        assertTrue(PlayLink.opensHome(base + "video/abc"))
+        assertTrue(PlayLink.opensHome(base + "none/abc"))
+        assertTrue(PlayLink.opensHome(base + "concert/abc?x=1"))
+        assertTrue(PlayLink.opensHome(base + "song"))
+        assertTrue(PlayLink.opensHome(base + "song/ab%2Fc"))
+        assertTrue(PlayLink.opensHome(base))
+        // Real links play or open their page instead; other addresses are not play links at all.
+        assertFalse(PlayLink.opensHome(base + "song/abc"))
+        assertFalse(PlayLink.opensHome(base + "album/MPREb_1"))
+        assertFalse(PlayLink.opensHome(null))
+        assertFalse(PlayLink.opensHome("/liquidtube/webplayer/party/AB12"))
+        assertFalse(PlayLink.opensHome("/other/webplayer/play/song/abc"))
+    }
 }

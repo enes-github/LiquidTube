@@ -826,30 +826,15 @@ class PlayerConnection @Inject constructor(
     }
 
     /**
-     * Play [song] now and keep the queue: it goes in right after the song playing and starts, so Previous
-     * goes back to what was playing and the rest of the queue follows. ("Play in LiquidTube" links.)
-     * A live station or an empty player starts fresh instead, with the song's radio after it.
+     * "Play in LiquidTube" links: the song plays as a tap on it does, with its radio after it (an episode plays
+     * on its own, from where it was left). The song already playing just goes on.
      */
     fun playNow(song: SongItem) {
-        val wasOnAir = onAirFollowing   // an On Air station's queue is the station's, not yours to keep
+        val wasOnAir = onAirFollowing   // an On Air station's queue is the station's: start fresh even on its song
         leaveGroupForOwnMusic()
         withController { c ->
-            val cur = c.currentMediaItem?.mediaId
-            if (wasOnAir || c.mediaItemCount == 0 || cur == null || com.enes.liquidtube.data.RadioLive.isLive(cur) || cur == song.id) {
-                if (!wasOnAir && cur == song.id && c.mediaItemCount > 0) { c.play(); return@withController }
-                play(listOf(song), radio = !song.episode)
-                return@withController
-            }
-            if (!network.online.value && !isOffline(song)) {
-                toast(tr("You’re offline — only downloaded songs can play", "Çevrimdışısınız — yalnızca indirilen şarkılar çalabilir"))
-                return@withController
-            }
-            if (c.isPlaying) keepSlot(c)
-            val at = c.currentMediaItemIndex + 1
-            c.addMediaItem(at, song.toPickedMediaItem())
-            c.seekToDefaultPosition(at)
-            if (c.playbackState == Player.STATE_IDLE) c.prepare()
-            c.play()
+            if (!wasOnAir && c.mediaItemCount > 0 && c.currentMediaItem?.mediaId == song.id) { c.play(); return@withController }
+            play(listOf(song), radio = !song.episode)
         }
     }
 

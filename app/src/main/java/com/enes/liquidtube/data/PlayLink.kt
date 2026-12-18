@@ -5,7 +5,8 @@ package com.enes.liquidtube.data
  * https://yilansoft.com/liquidtube/webplayer/play/<kind>/<id>
  *
  * Songs and episodes play now, a station plays live, and podcasts, albums, playlists and artists open
- * their page. Anything else is not a play link (null), so a bad link does nothing instead of something wrong.
+ * their page. Anything else is not a play link (null), so a bad link never plays something wrong: the app just
+ * opens on Home ([opensHome]), as docs/PLAY_IN_LIQUIDTUBE.md says for kinds it doesn't know (new ones may come).
  */
 object PlayLink {
     enum class Kind { SONG, EPISODE, STATION, PODCAST, ALBUM, PLAYLIST, ARTIST }
@@ -53,6 +54,16 @@ object PlayLink {
         val id = p[4].trim()
         if (!ID.matches(id)) return null
         return Link(kind, id)
+    }
+
+    /**
+     * True for a /liquidtube/webplayer/play/... link (the app claims them all) that [parse] can't use: an unknown
+     * kind, a missing or bad id. The app opens on Home for it instead of leaving you where you were.
+     */
+    fun opensHome(path: String?): Boolean {
+        if (path == null || parse(path) != null) return false
+        val parts = path.substringBefore('#').substringBefore('?').split('/').filter { it.isNotEmpty() }
+        return parts.size >= 3 && parts.take(3).joinToString("/") == BASE
     }
 
     /** Percent-decoding that leaves '+' alone ('+' is not a space in a path); null when it is malformed. */

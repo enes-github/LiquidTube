@@ -48,6 +48,24 @@ class PlayerConnectionTest {
         assertTrue(c.isPlaying.value)
     }
 
+    @Test fun aPlayLinkPlaysLikeATapOnTheSong() {
+        // docs/PLAY_IN_LIQUIDTUBE.md: /play/song plays the song with its radio after it, as a tap does.
+        c.play(songs(3)); idleMain()
+        c.playNow(s("link")); idleMain()
+        assertEquals("link", p.current())
+        assertEquals("the old queue is replaced, as a tap does", listOf("link"), p.ids().take(1))
+        assertTrue(p.ids().none { it.startsWith("s") })
+        assertTrue(c.isPlaying.value)
+        // The song already playing just goes on (the queue stays).
+        c.play(songs(3)); idleMain()
+        c.playNow(s("s0")); idleMain()
+        assertEquals(listOf("s0", "s1", "s2"), p.ids())
+        assertEquals("s0", p.current())
+        // An episode plays on its own.
+        c.playNow(s("ep").copy(episode = true)); idleMain()
+        assertEquals(listOf("ep"), p.ids())
+    }
+
     @Test fun emptyPlayAndOutOfRangeStart() {
         c.play(emptyList()); idleMain()
         assertTrue(p.ids().isEmpty())

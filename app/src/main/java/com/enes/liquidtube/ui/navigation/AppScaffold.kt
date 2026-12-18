@@ -351,6 +351,16 @@ fun AppScaffold(connection: PlayerConnection) {
             }
         }
     }
+    // A "Play in LiquidTube" link of a kind this version doesn't know: the app's Home.
+    LaunchedEffect(Unit) {
+        PendingNav.openHome.collect { go ->
+            if (go) {
+                nowPlayingOpen = false
+                pagerState.animateScrollToPage(Tab.Home.ordinal, animationSpec = TabSpring)
+                PendingNav.openHome.value = false
+            }
+        }
+    }
     // App-icon shortcut: jump to the Search tab.
     LaunchedEffect(Unit) {
         PendingNav.openSearch.collect { go ->
@@ -1313,6 +1323,8 @@ private fun GlassTabRail(
 /** Navigation requested from outside the UI (a notification tap). */
 object PendingNav {
     val collection = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    /** A "Play in LiquidTube" link this version can't use (an unknown kind): go to Home. */
+    val openHome = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** App-icon shortcut asked to open Search. */
     val openSearch = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** The "Show more" history page asked the Search tab to run something. */

@@ -44,10 +44,13 @@ class MainActivity : ComponentActivity() {
             }
             // yilansoft.com/liquidtube/webplayer/play/<kind>/<id>: "Play in LiquidTube" from LiquidSurf.
             if (path.size >= 3 && path[2] == "play") {
-                com.enes.liquidtube.data.PlayLink.parse(intent.data?.encodedPath)?.let {
+                val encoded = intent.data?.encodedPath
+                com.enes.liquidtube.data.PlayLink.parse(encoded)?.let {
                     com.enes.liquidtube.ui.navigation.PendingNav.play.value = it
                     com.enes.liquidtube.data.Usage.feature("link_open")
                 }
+                // A kind this version doesn't know (newer ones may come) or a broken link: the app's Home.
+                if (com.enes.liquidtube.data.PlayLink.opensHome(encoded)) com.enes.liquidtube.ui.navigation.PendingNav.openHome.value = true
                 intent.data = null
                 return
             }
