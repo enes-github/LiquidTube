@@ -1256,16 +1256,18 @@ private fun GlassTabRail(
                         }
                     },
             ) {
-                // Glass lens / selection pill: as wide as the rail when the tabs have labels (so a long one
-                // like "Anasayfa" sits inside it), a true circle when there are only icons.
-                val round = minOf(railWidthHere, itemHeight)
-                val lensW = if (named) railWidthHere else round
+                // Glass lens: always a true circle. With labels it is as wide as the rail (so a long one like
+                // "Anasayfa" sits inside it) even when the rail had to shrink its tabs to fit a short screen;
+                // it may then reach a little past its tab, but never past the rail's own rounded ends.
+                val round = if (named) railWidthHere else minOf(railWidthHere, itemHeight)
                 val lensPx = with(density) { round.toPx() }
-                val insetPx = with(density) { ((railWidthHere - lensW) / 2).toPx() }
+                val insetPx = with(density) { ((railWidthHere - round) / 2).toPx() }
+                val edgePx = with(density) { 3.dp.toPx() }
+                val lensCenter = center.coerceIn(lensPx / 2 - edgePx, heightPx - lensPx / 2 + edgePx)
                 Box(
                     Modifier
-                        .offset { IntOffset(insetPx.roundToInt(), (center - lensPx / 2).roundToInt()) }
-                        .size(lensW, round)
+                        .offset { IntOffset(insetPx.roundToInt(), (lensCenter - lensPx / 2).roundToInt()) }
+                        .size(round)
                         .graphicsLayer {
                             alpha = indicatorAlpha
                             scaleX = 1f + 0.27f * lift
